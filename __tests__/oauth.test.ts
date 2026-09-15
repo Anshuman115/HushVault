@@ -65,3 +65,18 @@ test('exchanges a code and keeps the refresh token when refresh omits one', asyn
   expect(refreshed).toMatchObject({ accessToken: 'new-access', refreshToken: 'refresh' });
   expect(fetchImpl).toHaveBeenCalledTimes(2);
 });
+
+test('uses standard Base64 for HTTP Basic token authentication', async () => {
+  const request = await createPkceRequest(randomBytes);
+  const basicClient = { ...client, tokenAuthStyle: 'basic' as const };
+  const fetchImpl = jest.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ access_token: 'access' }),
+  });
+
+  await exchangeOAuthCode(basicClient, request, 'code', fetchImpl);
+
+  expect(fetchImpl.mock.calls[0][1].headers).toMatchObject({
+    Authorization: 'Basic cHVibGljLWNsaWVudDo=',
+  });
+});

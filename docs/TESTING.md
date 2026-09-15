@@ -36,7 +36,7 @@ npm run scan:em-dash
 
 ## Manual Android checks
 
-A physical device or emulator is still needed for picker behavior, biometric enrollment and fallback, private gallery visibility, large media memory use, recent-task screenshot protection, OAuth browser callbacks after client registration, and installing the signed release build. WebDAV provider integration is covered automatically against a real server (see above); a real remote WebDAV account and hosted consumer provider account have not been tested. These are recorded as manual checks rather than invented as passed results.
+A physical device or emulator is still needed for picker behavior, biometric enrollment and fallback, private gallery visibility, large media memory use, recent-task screenshot protection, OAuth browser callbacks after client registration, and installing the signed release build. WebDAV provider integration is covered automatically against a real server (see above); a real remote WebDAV account and hosted consumer provider account have not been tested. The 2026-09-15 Wi-Fi ADB attempt found no reachable device, so no APK was installed and no vault data was cleared. These are recorded as manual checks rather than invented as passed results.
 
 ## TDD evidence
 

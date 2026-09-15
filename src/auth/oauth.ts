@@ -84,7 +84,7 @@ export function parseOAuthCallback(
 
 function tokenRequestHeaders(client: OAuthClientConfig): Record<string, string> {
   if (client.tokenAuthStyle === 'basic') {
-    const credentials = base64Url(textToBytes(`${client.clientId}:`));
+    const credentials = bytesToBase64(textToBytes(`${client.clientId}:`));
     return { Authorization: `Basic ${credentials}` };
   }
   return { 'Content-Type': 'application/x-www-form-urlencoded' };
