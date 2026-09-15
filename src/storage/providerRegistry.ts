@@ -51,7 +51,7 @@ export const PROVIDER_DEFINITIONS: readonly ProviderDefinition[] = [
     id: 'encrypted-folder',
     label: 'Encrypted folder export',
     group: 'device',
-    description: 'Save encrypted objects to a folder you choose.',
+    description: 'Keep an extra encrypted copy in private app storage.',
     authMode: 'none',
     mark: 'encrypted-folder',
   },

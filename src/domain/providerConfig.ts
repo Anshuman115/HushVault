@@ -46,6 +46,10 @@ export type BoxProviderConfig = OAuthStorageCredentials & {
   uploadBase?: string;
 };
 
+export type EncryptedFolderProviderConfig = {
+  directory: string;
+};
+
 export type ProviderConfig =
   | { type: 'none' }
   | { type: 'webdav'; webdav: WebDavProviderConfig }
@@ -53,7 +57,8 @@ export type ProviderConfig =
   | { type: 's3'; s3: S3ProviderConfig }
   | { type: 'dropbox'; dropbox: DropboxProviderConfig }
   | { type: 'onedrive'; onedrive: OneDriveProviderConfig }
-  | { type: 'box'; box: BoxProviderConfig };
+  | { type: 'box'; box: BoxProviderConfig }
+  | { type: 'encrypted-folder'; encryptedFolder: EncryptedFolderProviderConfig };
 
 function isString(value: unknown): value is string {
   return typeof value === 'string';
@@ -104,6 +109,7 @@ export function parseProviderConfig(raw: string | null): ProviderConfig {
       dropbox?: Record<string, unknown>;
       onedrive?: Record<string, unknown>;
       box?: Record<string, unknown>;
+      encryptedFolder?: Record<string, unknown>;
     };
 
     if (
@@ -203,6 +209,16 @@ export function parseProviderConfig(raw: string | null): ProviderConfig {
       return {
         type: 'box',
         box: { folderId: value.box.folderId, ...boxCredentials },
+      };
+    }
+
+    if (
+      value.type === 'encrypted-folder' &&
+      isString(value.encryptedFolder?.directory)
+    ) {
+      return {
+        type: 'encrypted-folder',
+        encryptedFolder: { directory: value.encryptedFolder.directory },
       };
     }
 

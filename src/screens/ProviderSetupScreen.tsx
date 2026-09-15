@@ -21,6 +21,7 @@ import {
   saveProviderConfig,
 } from '../platform/providerConfig';
 import { connectOAuthProvider, disconnectProvider } from '../auth/providerAuth';
+import { prepareFolderExport } from '../platform/folderExport';
 import {
   PROVIDER_DEFINITIONS,
   ProviderId,
@@ -53,6 +54,7 @@ function providerIdForConfig(config: ProviderConfig): ProviderId | null {
   if (config.type === 'dropbox') return 'dropbox';
   if (config.type === 'onedrive') return 'onedrive';
   if (config.type === 'box') return 'box';
+  if (config.type === 'encrypted-folder') return 'encrypted-folder';
   if (config.type === 'webdav') return 'webdav';
   return config.s3.preset ?? 'amazon-s3';
 }
@@ -172,6 +174,14 @@ export function ProviderSetupScreen({
       if (provider === 'local') {
         await saveProviderConfig({ type: 'none' });
         setConfig({ type: 'none' });
+      } else if (provider === 'encrypted-folder') {
+        const directory = await prepareFolderExport();
+        const next: ProviderConfig = {
+          type: 'encrypted-folder',
+          encryptedFolder: { directory },
+        };
+        await saveProviderConfig(next);
+        setConfig(next);
       } else if (provider === 'webdav') {
         if (!webdavEndpoint || !webdavUsername || !webdavAppPassword)
           return Alert.alert(
@@ -311,6 +321,36 @@ export function ProviderSetupScreen({
             </SurfaceCard>
           </Pressable>
         </View>
+        {PROVIDER_DEFINITIONS.filter(
+          entry => entry.group === 'device' && entry.id !== 'local',
+        ).map(entry => (
+          <View
+            key={entry.id}
+            style={[styles.providerCell, wide && styles.providerCellWide]}
+          >
+            <Pressable
+              accessibilityRole="radio"
+              accessibilityLabel={entry.label}
+              accessibilityState={{ selected: provider === entry.id }}
+              onPress={() => selectProvider(entry.id)}
+            >
+              <SurfaceCard padded={false}>
+                <View style={styles.compactCard}>
+                  <ProviderMark name={entry.label} />
+                  <View style={styles.providerCopy}>
+                    <Text style={styles.providerName}>{entry.label}</Text>
+                    <Text style={styles.providerDescription}>{entry.description}</Text>
+                  </View>
+                  <Icon
+                    name={provider === entry.id ? 'check' : 'chevron'}
+                    size={18}
+                    color={colors.brand}
+                  />
+                </View>
+              </SurfaceCard>
+            </Pressable>
+          </View>
+        ))}
       </View>
 
       <ArchiveLabel>Connect an account</ArchiveLabel>
@@ -370,6 +410,16 @@ export function ProviderSetupScreen({
             hint="Use HTTPS and a dedicated app password."
           />
           <Button label="Save Connection" onPress={saveAdvanced} />
+        </SurfaceCard>
+      ) : null}
+
+      {provider === 'encrypted-folder' ? (
+        <SurfaceCard>
+          <Text style={styles.body}>
+            HushVault will keep a second encrypted copy in its private app
+            storage. This copy is local and does not use an online account.
+          </Text>
+          <Button label="Enable Encrypted Copy" onPress={saveAdvanced} />
         </SurfaceCard>
       ) : null}
 

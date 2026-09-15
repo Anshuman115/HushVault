@@ -13,10 +13,12 @@ import {
   S3Storage,
   WebDavStorage,
 } from './connectors';
+import { EncryptedFolderStorage } from './EncryptedFolderStorage';
 import { ProviderConfig } from '../domain/providerConfig';
 import { loadProviderConfig, saveProviderConfig } from '../platform/providerConfig';
 import { providerLabel } from './providerRegistry';
 import { StorageProvider } from './StorageProvider';
+import { folderExportFileSystem } from '../platform/folderExport';
 
 export type ResolvedStorageProvider = {
   provider: StorageProvider;
@@ -106,6 +108,14 @@ export async function resolveProviderForSync(
     return { provider: new OneDriveStorage(current.onedrive), label: 'OneDrive' };
   if (current.type === 'box')
     return { provider: new BoxStorage(current.box), label: 'Box' };
+  if (current.type === 'encrypted-folder')
+    return {
+      provider: new EncryptedFolderStorage(
+        current.encryptedFolder,
+        folderExportFileSystem,
+      ),
+      label: 'Encrypted folder export',
+    };
   return {
     provider: new S3Storage(current.s3),
     label: current.s3.preset

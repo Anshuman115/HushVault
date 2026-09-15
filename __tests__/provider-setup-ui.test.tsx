@@ -48,6 +48,7 @@ test('shows S3 service choices and keeps on-device storage visible', async () =>
   });
   if (!renderer) throw new Error('Renderer was not created');
   expect(renderer.root.findByProps({ children: 'On device only' })).toBeTruthy();
+  expect(renderer.root.findByProps({ children: 'Encrypted folder export' })).toBeTruthy();
   expect(renderer.root.findByProps({ children: 'Cloudflare R2' })).toBeTruthy();
   expect(renderer.root.findByProps({ children: 'Backblaze B2' })).toBeTruthy();
   expect(renderer.root.findByProps({ children: 'Wasabi' })).toBeTruthy();

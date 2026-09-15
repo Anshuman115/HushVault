@@ -62,4 +62,47 @@ describe('provider config', () => {
       config,
     );
   });
+
+  it('round trips refreshable consumer credentials', () => {
+    const config: ProviderConfig = {
+      type: 'onedrive',
+      onedrive: {
+        accessToken: 'access',
+        refreshToken: 'refresh',
+        expiresAt: 4_000_000,
+        accountLabel: 'person@example.com',
+        rootPath: 'HushVault',
+      },
+    };
+    expect(parseProviderConfig(serializeProviderConfig(config))).toEqual(
+      config,
+    );
+  });
+
+  it('round trips an S3 preset without changing its endpoint contract', () => {
+    const config: ProviderConfig = {
+      type: 's3',
+      s3: {
+        endpoint: 'https://r2.example.com',
+        bucket: 'hushvault',
+        region: 'auto',
+        accessKeyId: 'key',
+        secretAccessKey: 'secret',
+        preset: 'cloudflare-r2',
+      },
+    };
+    expect(parseProviderConfig(serializeProviderConfig(config))).toEqual(
+      config,
+    );
+  });
+
+  it('round trips an encrypted folder export config', () => {
+    const config: ProviderConfig = {
+      type: 'encrypted-folder',
+      encryptedFolder: { directory: '/private/HushVaultExport' },
+    };
+    expect(parseProviderConfig(serializeProviderConfig(config))).toEqual(
+      config,
+    );
+  });
 });
