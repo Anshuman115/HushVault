@@ -31,7 +31,9 @@ export type S3ProviderConfig = {
   preset?: S3PresetId;
 };
 
-export type DropboxProviderConfig = OAuthStorageCredentials;
+export type DropboxProviderConfig = OAuthStorageCredentials & {
+  rootPath?: string;
+};
 
 export type OneDriveProviderConfig = OAuthStorageCredentials & {
   rootPath: string;
@@ -163,10 +165,20 @@ export function parseProviderConfig(raw: string | null): ProviderConfig {
     }
 
     const dropboxCredentials = readOAuthCredentials(value.dropbox);
-    if (value.type === 'dropbox' && dropboxCredentials) {
+  if (value.type === 'dropbox' && dropboxCredentials) {
+      if (
+        value.dropbox?.rootPath !== undefined &&
+        !isString(value.dropbox.rootPath)
+      )
+        return { type: 'none' };
       return {
         type: 'dropbox',
-        dropbox: dropboxCredentials,
+        dropbox: {
+          ...dropboxCredentials,
+          ...(value.dropbox?.rootPath
+            ? { rootPath: value.dropbox.rootPath }
+            : {}),
+        },
       };
     }
 

@@ -479,6 +479,7 @@ export class S3Storage implements StorageProvider {
 
 export type DropboxConfig = {
   accessToken: string;
+  rootPath?: string;
   /** Test-only override; production always uses the real Dropbox RPC API. */
   apiBase?: string;
   /** Test-only override; production always uses the real Dropbox content API. */
@@ -514,6 +515,11 @@ export class DropboxStorage implements StorageProvider {
 
   private authHeader(): string {
     return `Bearer ${this.config.accessToken}`;
+  }
+
+  private remotePath(name: string): string {
+    const root = (this.config.rootPath ?? '').replace(/^\/+|\/+$/g, '');
+    return `/${[root, name].filter(Boolean).join('/')}`;
   }
 
   private async rpc(endpoint: string, args: unknown): Promise<Response> {
@@ -557,7 +563,7 @@ export class DropboxStorage implements StorageProvider {
     bytes: Uint8Array,
     metadata: StorageMetadata = {},
   ): Promise<void> {
-    const response = await this.contentUpload(`/${id}`, bytes);
+    const response = await this.contentUpload(this.remotePath(id), bytes);
     if (!response.ok)
       throw new Error(`Dropbox upload failed (${response.status})`);
     await this.setMetadata(id, metadata);
@@ -569,7 +575,7 @@ export class DropboxStorage implements StorageProvider {
       method: 'POST',
       headers: {
         Authorization: this.authHeader(),
-        'Dropbox-API-Arg': JSON.stringify({ path: `/${id}` }),
+        'Dropbox-API-Arg': JSON.stringify({ path: this.remotePath(id) }),
       },
     });
     if (!response.ok)
@@ -578,7 +584,11 @@ export class DropboxStorage implements StorageProvider {
   }
 
   async list(): Promise<string[]> {
-    const response = await this.rpc('files/list_folder', { path: '' });
+    const root = (this.config.rootPath ?? '').replace(/^\/+|\/+$/g, '');
+    const prefix = root ? `${root}/` : '';
+    const response = await this.rpc('files/list_folder', {
+      path: root ? `/${root}` : '',
+    });
     if (!response.ok)
       throw new Error(`Dropbox list failed (${response.status})`);
     const body = (await response.json()) as {
@@ -587,22 +597,25 @@ export class DropboxStorage implements StorageProvider {
     const names = body.entries
       .filter(entry => entry['.tag'] === 'file')
       .map(entry => entry.name)
+      .map(name => (name.startsWith(prefix) ? name.slice(prefix.length) : name))
       .filter(name => !name.endsWith(METADATA_SUFFIX));
     return names.sort();
   }
 
   async delete(id: string): Promise<void> {
-    const response = await this.rpc('files/delete_v2', { path: `/${id}` });
+    const response = await this.rpc('files/delete_v2', {
+      path: this.remotePath(id),
+    });
     if (!response.ok && response.status !== 409)
       throw new Error(`Dropbox delete failed (${response.status})`);
     await this.rpc('files/delete_v2', {
-      path: `/${id}${METADATA_SUFFIX}`,
+      path: this.remotePath(`${id}${METADATA_SUFFIX}`),
     }).catch(() => undefined);
   }
 
   async setMetadata(id: string, metadata: StorageMetadata): Promise<void> {
     const response = await this.contentUpload(
-      `/${id}${METADATA_SUFFIX}`,
+      this.remotePath(`${id}${METADATA_SUFFIX}`),
       new TextEncoder().encode(JSON.stringify(metadata)),
     );
     if (!response.ok)
@@ -615,7 +628,7 @@ export class DropboxStorage implements StorageProvider {
       headers: {
         Authorization: this.authHeader(),
         'Dropbox-API-Arg': JSON.stringify({
-          path: `/${id}${METADATA_SUFFIX}`,
+          path: this.remotePath(`${id}${METADATA_SUFFIX}`),
         }),
       },
     });
