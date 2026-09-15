@@ -32,29 +32,29 @@ export function ProviderMark({ name }: { name: string }) {
       ) : name === 'OneDrive' ? (
         <Icon name="cloud" size={28} color="#0078D4" />
       ) : name === 'Box' ? (
-        <View style={[styles.vendor, { backgroundColor: '#0061D5' }]}>
+        <View style={[styles.vendor, styles.vendorBlue]}>
           <Text style={styles.vendorText}>BOX</Text>
         </View>
       ) : name === 'WebDAV' ? (
         <Text style={styles.dav}>DAV</Text>
       ) : name === 'Amazon S3' ? (
-        <View style={[styles.s3, { backgroundColor: '#D97706' }]}>
+        <View style={[styles.s3, styles.s3Amazon]}>
           <Text style={styles.s3Text}>S3</Text>
         </View>
       ) : name === 'Cloudflare R2' ? (
-        <View style={[styles.s3, { backgroundColor: '#F38020' }]}>
+        <View style={[styles.s3, styles.s3Cloudflare]}>
           <Text style={styles.s3Text}>R2</Text>
         </View>
       ) : name === 'Backblaze B2' ? (
-        <View style={[styles.s3, { backgroundColor: '#E94E1B' }]}>
+        <View style={[styles.s3, styles.s3Backblaze]}>
           <Text style={styles.s3Text}>B2</Text>
         </View>
       ) : name === 'Wasabi' ? (
-        <View style={[styles.s3, { backgroundColor: '#6C9E3D' }]}>
+        <View style={[styles.s3, styles.s3Wasabi]}>
           <Text style={styles.s3Text}>W</Text>
         </View>
       ) : name === 'MinIO or custom S3' ? (
-        <View style={[styles.s3, { backgroundColor: '#C72C48' }]}>
+        <View style={[styles.s3, styles.s3Minio]}>
           <Text style={styles.s3Text}>M</Text>
         </View>
       ) : name === 'Encrypted folder export' ? (
@@ -95,5 +95,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  vendorBlue: { backgroundColor: '#0061D5' },
   vendorText: { fontSize: 10, fontWeight: '800', color: '#ffffff' },
+  s3Amazon: { backgroundColor: '#D97706' },
+  s3Cloudflare: { backgroundColor: '#F38020' },
+  s3Backblaze: { backgroundColor: '#E94E1B' },
+  s3Wasabi: { backgroundColor: '#6C9E3D' },
+  s3Minio: { backgroundColor: '#C72C48' },
 });
