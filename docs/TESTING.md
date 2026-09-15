@@ -44,4 +44,4 @@ Core slices were developed with a failing test first, followed by minimal implem
 
 ## Environment note
 
-The VPS this project was originally built on had Node 22 and npm 12 but no `java`, `gradle`, `ANDROID_HOME`, or `adb`. On the current workstation, Java 17, the Android SDK, and `adb` with a connected device are all present, and an Android build was attempted (see `BUILD_STATUS.md` for the exact result).
+The VPS this project was originally built on had Node 22 and npm 12 but no `java`, `gradle`, `ANDROID_HOME`, or `adb`. On the current workstation, Java 17, the Android SDK, and `adb` are present. The Android debug build passes, but the Wi-Fi ADB device was not reachable on 2026-09-15.

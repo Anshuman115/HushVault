@@ -46,8 +46,8 @@ An independent review initially failed the staged snapshot for release builds us
 
 ## Known limitations
 
-- No APK or AAB was produced because Java, the Android SDK, adb, and an emulator or device are absent on this VPS.
-- Google Drive, WebDAV, and S3 adapters are configuration and error boundaries only. No credentials or fake network success are included.
+- Historical VPS limitation: no APK or AAB was produced there because Java, the Android SDK, adb, and an emulator or device were absent.
+- Live consumer-provider OAuth callbacks still need registered client IDs and real accounts. No credentials or fake network success are included.
 - Video detail shows metadata rather than playback in this low-RAM MVP.
 - Biometric, picker, gallery indexing, screenshot protection, large media behavior, and release signing still need a physical Android or CI validation pass.
 - Lock timeout selection is in-session and defaults to five minutes. A future version should persist the preference.
