@@ -37,7 +37,9 @@ export async function waitForOAuthCallback(
     const timeout = setTimeout(
       () =>
         finish(() =>
-          reject(new OAuthPlatformError('Sign-in timed out. Please try again.')),
+          reject(
+            new OAuthPlatformError('Sign-in timed out. Please try again.'),
+          ),
         ),
       timeoutMs,
     );

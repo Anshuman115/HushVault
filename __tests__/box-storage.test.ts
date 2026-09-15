@@ -1,9 +1,6 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import {
-  BoxStorage,
-  ConnectorNotReadyError,
-} from '../src/storage/connectors';
+import { BoxStorage, ConnectorNotReadyError } from '../src/storage/connectors';
 
 const TOKEN = 'test-access-token';
 
@@ -15,7 +12,10 @@ function readBody(req: http.IncomingMessage): Promise<Buffer> {
   });
 }
 
-function parseMultipart(body: Buffer, contentType: string): { name: string; bytes: Buffer } {
+function parseMultipart(
+  body: Buffer,
+  contentType: string,
+): { name: string; bytes: Buffer } {
   const boundary = /boundary=([^;]+)/.exec(contentType)?.[1];
   if (!boundary) throw new Error('Multipart boundary missing');
   const parts = body.toString('binary').split(`--${boundary}`);
@@ -61,14 +61,16 @@ function startServer(): Promise<{
       );
       const id = `box-${parsed.name}`;
       files.set(parsed.name, { id, bytes: parsed.bytes });
-      res.writeHead(201, { 'Content-Type': 'application/json' }).end(
-        JSON.stringify({ entries: [{ id, name: parsed.name }] }),
-      );
+      res
+        .writeHead(201, { 'Content-Type': 'application/json' })
+        .end(JSON.stringify({ entries: [{ id, name: parsed.name }] }));
       return;
     }
     const contentMatch = /^\/files\/([^/]+)\/content$/.exec(pathname);
     if (req.method === 'GET' && contentMatch) {
-      const file = [...files.values()].find(item => item.id === contentMatch[1]);
+      const file = [...files.values()].find(
+        item => item.id === contentMatch[1],
+      );
       if (!file) {
         res.writeHead(404).end();
         return;
@@ -78,7 +80,9 @@ function startServer(): Promise<{
     }
     const deleteMatch = /^\/files\/([^/]+)$/.exec(pathname);
     if (req.method === 'DELETE' && deleteMatch) {
-      const entry = [...files.entries()].find(([, file]) => file.id === deleteMatch[1]);
+      const entry = [...files.entries()].find(
+        ([, file]) => file.id === deleteMatch[1],
+      );
       if (!entry) {
         res.writeHead(404).end();
         return;

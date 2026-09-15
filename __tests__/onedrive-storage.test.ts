@@ -34,23 +34,23 @@ function startServer(): Promise<{
         return;
       }
       const uploadMatch =
-        /^\/me\/drive\/root:\/HushVault\/([^/]+):\/content$/.exec(
-          pathname,
-        );
+        /^\/me\/drive\/root:\/HushVault\/([^/]+):\/content$/.exec(pathname);
       if (req.method === 'PUT' && uploadMatch) {
         const name = decodeURIComponent(uploadMatch[1]);
         const id = `drive-${name}`;
         files.set(name, { id, bytes: body });
-        res.writeHead(200, { 'Content-Type': 'application/json' }).end(
-          JSON.stringify({ id, name }),
-        );
+        res
+          .writeHead(200, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ id, name }));
         return;
       }
       const contentMatch = /^\/me\/drive\/items\/([^/]+)\/content$/.exec(
         pathname,
       );
       if (req.method === 'GET' && contentMatch) {
-        const file = [...files.values()].find(item => item.id === contentMatch[1]);
+        const file = [...files.values()].find(
+          item => item.id === contentMatch[1],
+        );
         if (!file) {
           res.writeHead(404).end();
           return;
@@ -60,7 +60,9 @@ function startServer(): Promise<{
       }
       const deleteMatch = /^\/me\/drive\/items\/([^/]+)$/.exec(pathname);
       if (req.method === 'DELETE' && deleteMatch) {
-        const entry = [...files.entries()].find(([, file]) => file.id === deleteMatch[1]);
+        const entry = [...files.entries()].find(
+          ([, file]) => file.id === deleteMatch[1],
+        );
         if (!entry) {
           res.writeHead(404).end();
           return;
@@ -85,7 +87,10 @@ function startServer(): Promise<{
 
 describe('OneDriveStorage', () => {
   it('rejects use with no credentials configured', async () => {
-    const storage = new OneDriveStorage({ accessToken: '', rootPath: 'HushVault' });
+    const storage = new OneDriveStorage({
+      accessToken: '',
+      rootPath: 'HushVault',
+    });
     await expect(storage.list()).rejects.toBeInstanceOf(ConnectorNotReadyError);
   });
 

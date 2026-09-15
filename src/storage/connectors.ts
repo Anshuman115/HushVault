@@ -825,7 +825,9 @@ export class BoxStorage implements StorageProvider {
 
   private async listItems(): Promise<BoxItem[]> {
     const response = await fetch(
-      `${this.apiBase}/folders/${encodeURIComponent(this.config.folderId)}/items`,
+      `${this.apiBase}/folders/${encodeURIComponent(
+        this.config.folderId,
+      )}/items`,
       { headers: this.authHeaders() },
     );
     if (response.status === 401 || response.status === 403)
@@ -900,7 +902,8 @@ export class BoxStorage implements StorageProvider {
       `${this.apiBase}/files/${encodeURIComponent(file.id)}/content`,
       { headers: this.authHeaders() },
     );
-    if (!response.ok) throw new Error(`Box download failed (${response.status})`);
+    if (!response.ok)
+      throw new Error(`Box download failed (${response.status})`);
     return new Uint8Array(await response.arrayBuffer());
   }
 

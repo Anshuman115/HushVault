@@ -40,7 +40,8 @@ async function authorizedJson(
       ...(init.headers ?? {}),
     },
   });
-  if (!response.ok) throw new Error(`Provider request failed (${response.status})`);
+  if (!response.ok)
+    throw new Error(`Provider request failed (${response.status})`);
   return (await response.json()) as Record<string, unknown>;
 }
 
@@ -57,14 +58,26 @@ async function accountLabel(
       box: 'https://api.box.com/2.0/users/me',
     };
     const body = providerId === 'dropbox' ? JSON.stringify({}) : undefined;
-    const payload = await authorizedJson(endpoints[providerId], accessToken, fetchImpl, {
-      method: providerId === 'dropbox' ? 'POST' : 'GET',
-      ...(body
-        ? { body, headers: { 'Content-Type': 'application/json' } }
-        : {}),
-    });
-    const candidates = [payload.email, payload.mail, payload.login, payload.name];
-    return candidates.find(value => typeof value === 'string') as string | undefined;
+    const payload = await authorizedJson(
+      endpoints[providerId],
+      accessToken,
+      fetchImpl,
+      {
+        method: providerId === 'dropbox' ? 'POST' : 'GET',
+        ...(body
+          ? { body, headers: { 'Content-Type': 'application/json' } }
+          : {}),
+      },
+    );
+    const candidates = [
+      payload.email,
+      payload.mail,
+      payload.login,
+      payload.name,
+    ];
+    return candidates.find(value => typeof value === 'string') as
+      | string
+      | undefined;
   } catch {
     return undefined;
   }
@@ -83,7 +96,11 @@ async function ensureGoogleFolder(
     fetchImpl,
   );
   const existing = Array.isArray(search.files) ? search.files[0] : undefined;
-  if (existing && typeof existing === 'object' && typeof existing.id === 'string')
+  if (
+    existing &&
+    typeof existing === 'object' &&
+    typeof existing.id === 'string'
+  )
     return existing.id;
   const created = await authorizedJson(
     'https://www.googleapis.com/drive/v3/files',
@@ -165,7 +182,11 @@ async function ensureBoxFolder(
           value.type === 'folder',
       )
     : undefined;
-  if (existing && typeof existing === 'object' && typeof existing.id === 'string')
+  if (
+    existing &&
+    typeof existing === 'object' &&
+    typeof existing.id === 'string'
+  )
     return existing.id;
   const created = await authorizedJson(
     'https://api.box.com/2.0/folders',
@@ -240,7 +261,12 @@ export async function connectOAuthProvider(
   const callbackPromise = waitForCallback();
   await openUrl(buildAuthorizationUrl(client, request));
   const callback = parseOAuthCallback(await callbackPromise, request.state);
-  const tokens = await exchangeOAuthCode(client, request, callback.code, fetchImpl);
+  const tokens = await exchangeOAuthCode(
+    client,
+    request,
+    callback.code,
+    fetchImpl,
+  );
   const label = await accountLabel(providerId, tokens.accessToken, fetchImpl);
   const labeledTokens = { ...tokens, accountLabel: label };
   let folder: string;

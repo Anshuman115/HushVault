@@ -58,7 +58,10 @@ export type ProviderConfig =
   | { type: 'dropbox'; dropbox: DropboxProviderConfig }
   | { type: 'onedrive'; onedrive: OneDriveProviderConfig }
   | { type: 'box'; box: BoxProviderConfig }
-  | { type: 'encrypted-folder'; encryptedFolder: EncryptedFolderProviderConfig };
+  | {
+      type: 'encrypted-folder';
+      encryptedFolder: EncryptedFolderProviderConfig;
+    };
 
 function isString(value: unknown): value is string {
   return typeof value === 'string';
@@ -165,13 +168,15 @@ export function parseProviderConfig(raw: string | null): ProviderConfig {
           region: value.s3!.region as string,
           accessKeyId: value.s3!.accessKeyId as string,
           secretAccessKey: value.s3!.secretAccessKey as string,
-          ...(value.s3!.preset ? { preset: value.s3!.preset as S3PresetId } : {}),
+          ...(value.s3!.preset
+            ? { preset: value.s3!.preset as S3PresetId }
+            : {}),
         },
       };
     }
 
     const dropboxCredentials = readOAuthCredentials(value.dropbox);
-  if (value.type === 'dropbox' && dropboxCredentials) {
+    if (value.type === 'dropbox' && dropboxCredentials) {
       if (
         value.dropbox?.rootPath !== undefined &&
         !isString(value.dropbox.rootPath)

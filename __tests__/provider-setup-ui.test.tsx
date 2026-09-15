@@ -34,11 +34,21 @@ test('shows consumer sign-in cards without raw access-token fields', async () =>
     renderer = renderProviderSetup();
   });
   if (!renderer) throw new Error('Renderer was not created');
-  expect(renderer.root.findByProps({ children: 'Continue with Google' })).toBeTruthy();
-  expect(renderer.root.findByProps({ children: 'Continue with Dropbox' })).toBeTruthy();
-  expect(renderer.root.findByProps({ children: 'Continue with OneDrive' })).toBeTruthy();
-  expect(renderer.root.findByProps({ children: 'Continue with Box' })).toBeTruthy();
-  expect(renderer.root.findAllByProps({ label: 'Access token' })).toHaveLength(0);
+  expect(
+    renderer.root.findByProps({ children: 'Continue with Google' }),
+  ).toBeTruthy();
+  expect(
+    renderer.root.findByProps({ children: 'Continue with Dropbox' }),
+  ).toBeTruthy();
+  expect(
+    renderer.root.findByProps({ children: 'Continue with OneDrive' }),
+  ).toBeTruthy();
+  expect(
+    renderer.root.findByProps({ children: 'Continue with Box' }),
+  ).toBeTruthy();
+  expect(renderer.root.findAllByProps({ label: 'Access token' })).toHaveLength(
+    0,
+  );
 });
 
 test('shows S3 service choices and keeps on-device storage visible', async () => {
@@ -47,8 +57,12 @@ test('shows S3 service choices and keeps on-device storage visible', async () =>
     renderer = renderProviderSetup();
   });
   if (!renderer) throw new Error('Renderer was not created');
-  expect(renderer.root.findByProps({ children: 'On device only' })).toBeTruthy();
-  expect(renderer.root.findByProps({ children: 'Encrypted folder export' })).toBeTruthy();
+  expect(
+    renderer.root.findByProps({ children: 'On device only' }),
+  ).toBeTruthy();
+  expect(
+    renderer.root.findByProps({ children: 'Encrypted folder export' }),
+  ).toBeTruthy();
   expect(renderer.root.findByProps({ children: 'Cloudflare R2' })).toBeTruthy();
   expect(renderer.root.findByProps({ children: 'Backblaze B2' })).toBeTruthy();
   expect(renderer.root.findByProps({ children: 'Wasabi' })).toBeTruthy();

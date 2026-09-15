@@ -51,7 +51,11 @@ test('exchanges a code and keeps the refresh token when refresh omits one', asyn
     .fn()
     .mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600 }),
+      json: async () => ({
+        access_token: 'access',
+        refresh_token: 'refresh',
+        expires_in: 3600,
+      }),
     })
     .mockResolvedValueOnce({
       ok: true,
@@ -62,7 +66,10 @@ test('exchanges a code and keeps the refresh token when refresh omits one', asyn
   const refreshed = await refreshOAuthToken(client, exchanged, fetchImpl);
 
   expect(exchanged.accessToken).toBe('access');
-  expect(refreshed).toMatchObject({ accessToken: 'new-access', refreshToken: 'refresh' });
+  expect(refreshed).toMatchObject({
+    accessToken: 'new-access',
+    refreshToken: 'refresh',
+  });
   expect(fetchImpl).toHaveBeenCalledTimes(2);
 });
 

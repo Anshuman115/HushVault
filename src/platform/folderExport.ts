@@ -5,7 +5,11 @@ type NativeFileSystem = {
   DocumentDirectoryPath: string;
   exists(path: string): Promise<boolean>;
   mkdir(path: string): Promise<void>;
-  writeFile(path: string, content: string, encoding: 'base64' | 'utf8'): Promise<void>;
+  writeFile(
+    path: string,
+    content: string,
+    encoding: 'base64' | 'utf8',
+  ): Promise<void>;
   readFile(path: string, encoding: 'base64' | 'utf8'): Promise<string>;
   readDir(path: string): Promise<Array<{ name: string }>>;
   unlink(path: string): Promise<void>;

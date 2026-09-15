@@ -70,7 +70,8 @@ function accountLabelForConfig(config: ProviderConfig): string {
     return config.dropbox.accountLabel ?? 'Connected account';
   if (config.type === 'onedrive')
     return config.onedrive.accountLabel ?? 'Connected account';
-  if (config.type === 'box') return config.box.accountLabel ?? 'Connected account';
+  if (config.type === 'box')
+    return config.box.accountLabel ?? 'Connected account';
   return 'Connected account';
 }
 
@@ -148,7 +149,9 @@ export function ProviderSetupScreen({
     } catch (error) {
       Alert.alert(
         'Sign-in unavailable',
-        error instanceof Error ? error.message : 'Could not connect this provider.',
+        error instanceof Error
+          ? error.message
+          : 'Could not connect this provider.',
       );
     } finally {
       setConnecting(null);
@@ -160,7 +163,10 @@ export function ProviderSetupScreen({
       await disconnectProvider();
       setConfig({ type: 'none' });
       setProvider('local');
-      Alert.alert('Disconnected', 'Your local vault is unchanged. Remote files were not deleted.');
+      Alert.alert(
+        'Disconnected',
+        'Your local vault is unchanged. Remote files were not deleted.',
+      );
     } catch (error) {
       Alert.alert(
         'Could not disconnect',
@@ -224,7 +230,10 @@ export function ProviderSetupScreen({
         await saveProviderConfig(next);
         setConfig(next);
       } else return;
-      Alert.alert('Saved', 'Use Sync now in Settings to send your encrypted backup.');
+      Alert.alert(
+        'Saved',
+        'Use Sync now in Settings to send your encrypted backup.',
+      );
     } catch (error) {
       Alert.alert(
         'Could not save',
@@ -235,7 +244,8 @@ export function ProviderSetupScreen({
 
   function renderConsumerCard(entry: (typeof consumerProviders)[number]) {
     const connected = providerIsConnected(config, entry.id);
-    const action = CONSUMER_ACTIONS[entry.label] ?? `Continue with ${entry.label}`;
+    const action =
+      CONSUMER_ACTIONS[entry.label] ?? `Continue with ${entry.label}`;
     return (
       <View
         key={entry.id}
@@ -247,13 +257,21 @@ export function ProviderSetupScreen({
               <ProviderMark name={entry.label} />
               <View style={styles.providerCopy}>
                 <Text style={styles.providerName}>{entry.label}</Text>
-                <Text style={styles.providerDescription}>{entry.description}</Text>
+                <Text style={styles.providerDescription}>
+                  {entry.description}
+                </Text>
               </View>
             </View>
             {connected ? (
               <>
-                <Text style={styles.connectedText}>{accountLabelForConfig(config)}</Text>
-                <Button label="Disconnect" variant="ghost" onPress={disconnect} />
+                <Text style={styles.connectedText}>
+                  {accountLabelForConfig(config)}
+                </Text>
+                <Button
+                  label="Disconnect"
+                  variant="ghost"
+                  onPress={disconnect}
+                />
               </>
             ) : (
               <Button
@@ -339,7 +357,9 @@ export function ProviderSetupScreen({
                   <ProviderMark name={entry.label} />
                   <View style={styles.providerCopy}>
                     <Text style={styles.providerName}>{entry.label}</Text>
-                    <Text style={styles.providerDescription}>{entry.description}</Text>
+                    <Text style={styles.providerDescription}>
+                      {entry.description}
+                    </Text>
                   </View>
                   <Icon
                     name={provider === entry.id ? 'check' : 'chevron'}
@@ -354,7 +374,9 @@ export function ProviderSetupScreen({
       </View>
 
       <ArchiveLabel>Connect an account</ArchiveLabel>
-      <View style={styles.providerGrid}>{consumerProviders.map(renderConsumerCard)}</View>
+      <View style={styles.providerGrid}>
+        {consumerProviders.map(renderConsumerCard)}
+      </View>
 
       <ArchiveLabel>Advanced storage</ArchiveLabel>
       <View style={styles.providerGrid}>
@@ -374,7 +396,9 @@ export function ProviderSetupScreen({
                   <ProviderMark name={entry.label} />
                   <View style={styles.providerCopy}>
                     <Text style={styles.providerName}>{entry.label}</Text>
-                    <Text style={styles.providerDescription}>{entry.description}</Text>
+                    <Text style={styles.providerDescription}>
+                      {entry.description}
+                    </Text>
                   </View>
                   <Icon
                     name={provider === entry.id ? 'check' : 'chevron'}
@@ -460,7 +484,11 @@ export function ProviderSetupScreen({
           <Text style={styles.body}>
             Your vault stays on this device. No files are sent to a provider.
           </Text>
-          <Button label="Keep On Device" variant="secondary" onPress={saveAdvanced} />
+          <Button
+            label="Keep On Device"
+            variant="secondary"
+            onPress={saveAdvanced}
+          />
         </SurfaceCard>
       ) : null}
 

@@ -15,7 +15,10 @@ import {
 } from './connectors';
 import { EncryptedFolderStorage } from './EncryptedFolderStorage';
 import { ProviderConfig } from '../domain/providerConfig';
-import { loadProviderConfig, saveProviderConfig } from '../platform/providerConfig';
+import {
+  loadProviderConfig,
+  saveProviderConfig,
+} from '../platform/providerConfig';
 import { providerLabel } from './providerRegistry';
 import { StorageProvider } from './StorageProvider';
 import { folderExportFileSystem } from '../platform/folderExport';
@@ -46,8 +49,7 @@ function oauthEntry(config: ProviderConfig): OAuthEntry | null {
     return { providerId: 'dropbox', tokens: config.dropbox };
   if (config.type === 'onedrive')
     return { providerId: 'onedrive', tokens: config.onedrive };
-  if (config.type === 'box')
-    return { providerId: 'box', tokens: config.box };
+  if (config.type === 'box') return { providerId: 'box', tokens: config.box };
   return null;
 }
 
@@ -56,7 +58,10 @@ function updateOAuthConfig(
   tokens: OAuthTokens,
 ): ProviderConfig {
   if (config.type === 'google-drive')
-    return { type: 'google-drive', googleDrive: { ...config.googleDrive, ...tokens } };
+    return {
+      type: 'google-drive',
+      googleDrive: { ...config.googleDrive, ...tokens },
+    };
   if (config.type === 'dropbox')
     return { type: 'dropbox', dropbox: { ...config.dropbox, ...tokens } };
   if (config.type === 'onedrive')
@@ -105,7 +110,10 @@ export async function resolveProviderForSync(
   if (current.type === 'dropbox')
     return { provider: new DropboxStorage(current.dropbox), label: 'Dropbox' };
   if (current.type === 'onedrive')
-    return { provider: new OneDriveStorage(current.onedrive), label: 'OneDrive' };
+    return {
+      provider: new OneDriveStorage(current.onedrive),
+      label: 'OneDrive',
+    };
   if (current.type === 'box')
     return { provider: new BoxStorage(current.box), label: 'Box' };
   if (current.type === 'encrypted-folder')

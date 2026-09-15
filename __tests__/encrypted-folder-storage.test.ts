@@ -23,7 +23,8 @@ function createFakeFileSystem(): FolderStorageFileSystem & {
     },
     async readBytes(path) {
       const value = files.get(path);
-      if (!(value instanceof Uint8Array)) throw new Error('Bytes were not found');
+      if (!(value instanceof Uint8Array))
+        throw new Error('Bytes were not found');
       return value.slice();
     },
     async readText(path) {
@@ -54,14 +55,20 @@ test('encrypted folder storage writes ciphertext and metadata sidecars without p
   });
   expect(fileSystem.writes).toEqual([
     ['/backup/random-object-id', new Uint8Array([9, 8, 7])],
-    ['/backup/random-object-id.meta.json', '{"mimeType":"image/jpeg","size":"3"}'],
+    [
+      '/backup/random-object-id.meta.json',
+      '{"mimeType":"image/jpeg","size":"3"}',
+    ],
   ]);
   expect(await storage.list()).toEqual(['random-object-id']);
 });
 
 test('encrypted folder storage removes both object and metadata files', async () => {
   const fileSystem = createFakeFileSystem();
-  const storage = new EncryptedFolderStorage({ directory: '/backup' }, fileSystem);
+  const storage = new EncryptedFolderStorage(
+    { directory: '/backup' },
+    fileSystem,
+  );
   await storage.upload('object-1', new Uint8Array([1]));
   await storage.delete('object-1');
   await expect(storage.list()).resolves.toEqual([]);

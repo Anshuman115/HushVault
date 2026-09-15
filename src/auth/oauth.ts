@@ -82,7 +82,9 @@ export function parseOAuthCallback(
   return { code, state };
 }
 
-function tokenRequestHeaders(client: OAuthClientConfig): Record<string, string> {
+function tokenRequestHeaders(
+  client: OAuthClientConfig,
+): Record<string, string> {
   if (client.tokenAuthStyle === 'basic') {
     const credentials = bytesToBase64(textToBytes(`${client.clientId}:`));
     return { Authorization: `Basic ${credentials}` };
@@ -142,7 +144,10 @@ export async function exchangeOAuthCode(
   return parseTokenResponse(response);
 }
 
-export function tokenNeedsRefresh(tokens: OAuthTokens, now = Date.now()): boolean {
+export function tokenNeedsRefresh(
+  tokens: OAuthTokens,
+  now = Date.now(),
+): boolean {
   return Boolean(tokens.expiresAt && tokens.expiresAt - now <= 5 * 60 * 1000);
 }
 
@@ -151,7 +156,8 @@ export async function refreshOAuthToken(
   tokens: OAuthTokens,
   fetchImpl: typeof fetch = fetch,
 ): Promise<OAuthTokens> {
-  if (!tokens.refreshToken) throw new Error('OAuth refresh token is unavailable');
+  if (!tokens.refreshToken)
+    throw new Error('OAuth refresh token is unavailable');
   const response = await fetchImpl(client.tokenEndpoint, {
     method: 'POST',
     headers: tokenRequestHeaders(client),

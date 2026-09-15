@@ -33,9 +33,17 @@ export const S3_PRESETS: Record<S3PresetId, S3Preset> = {
     region: 'us-east-1',
   },
   'cloudflare-r2': { label: 'Cloudflare R2', endpoint: '', region: 'auto' },
-  'backblaze-b2': { label: 'Backblaze B2', endpoint: '', region: 'us-west-004' },
+  'backblaze-b2': {
+    label: 'Backblaze B2',
+    endpoint: '',
+    region: 'us-west-004',
+  },
   wasabi: { label: 'Wasabi', endpoint: '', region: 'us-east-1' },
-  'minio-custom': { label: 'MinIO or custom S3', endpoint: '', region: 'us-east-1' },
+  'minio-custom': {
+    label: 'MinIO or custom S3',
+    endpoint: '',
+    region: 'us-east-1',
+  },
 };
 
 export const PROVIDER_DEFINITIONS: readonly ProviderDefinition[] = [
@@ -95,16 +103,16 @@ export const PROVIDER_DEFINITIONS: readonly ProviderDefinition[] = [
     authMode: 'webdav',
     mark: 'webdav',
   },
-  ...(
-    Object.entries(S3_PRESETS) as [S3PresetId, S3Preset][]
-  ).map(([id, preset]) => ({
-    id,
-    label: preset.label,
-    group: 'advanced' as const,
-    description: 'Use an S3-compatible encrypted bucket.',
-    authMode: 's3' as const,
-    mark: id,
-  })),
+  ...(Object.entries(S3_PRESETS) as [S3PresetId, S3Preset][]).map(
+    ([id, preset]) => ({
+      id,
+      label: preset.label,
+      group: 'advanced' as const,
+      description: 'Use an S3-compatible encrypted bucket.',
+      authMode: 's3' as const,
+      mark: id,
+    }),
+  ),
 ];
 
 export function providerDefinition(id: ProviderId): ProviderDefinition {

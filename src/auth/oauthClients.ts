@@ -27,8 +27,7 @@ export const OAUTH_CLIENTS: Record<OAuthProviderId, OAuthClientConfig> = {
     providerId: 'onedrive',
     authorizationEndpoint:
       'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
-    tokenEndpoint:
-      'https://login.microsoftonline.com/common/oauth2/v2.0/token',
+    tokenEndpoint: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
     clientId: '',
     redirectUri,
     scopes: ['Files.ReadWrite.AppFolder', 'User.Read', 'offline_access'],

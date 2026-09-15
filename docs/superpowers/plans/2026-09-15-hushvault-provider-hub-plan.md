@@ -28,10 +28,12 @@
 ### Task 1: Add the PKCE OAuth core
 
 **Files:**
+
 - Create: `src/auth/oauth.ts`
 - Test: `__tests__/oauth.test.ts`
 
 **Interfaces:**
+
 - Produces `OAuthProviderId`, `OAuthClientConfig`, `OAuthTokens`, `PkceRequest`, `createPkceRequest`, `buildAuthorizationUrl`, `parseOAuthCallback`, `exchangeOAuthCode`, `tokenNeedsRefresh`, and `refreshOAuthToken` for later auth and UI tasks.
 - Consumes `secureRandomBytes`, `bytesToBase64`, `textToBytes`, and the platform `fetch` implementation.
 
@@ -116,12 +118,29 @@ export type PkceRequest = {
   verifier: string;
   challenge: string;
 };
-export async function createPkceRequest(randomBytes?: RandomBytes): Promise<PkceRequest>;
-export function buildAuthorizationUrl(client: OAuthClientConfig, request: PkceRequest): string;
-export function parseOAuthCallback(url: string, expectedState: string): { code: string; state: string };
-export async function exchangeOAuthCode(client: OAuthClientConfig, request: PkceRequest, code: string, fetchImpl?: typeof fetch): Promise<OAuthTokens>;
+export async function createPkceRequest(
+  randomBytes?: RandomBytes,
+): Promise<PkceRequest>;
+export function buildAuthorizationUrl(
+  client: OAuthClientConfig,
+  request: PkceRequest,
+): string;
+export function parseOAuthCallback(
+  url: string,
+  expectedState: string,
+): { code: string; state: string };
+export async function exchangeOAuthCode(
+  client: OAuthClientConfig,
+  request: PkceRequest,
+  code: string,
+  fetchImpl?: typeof fetch,
+): Promise<OAuthTokens>;
 export function tokenNeedsRefresh(tokens: OAuthTokens, now?: number): boolean;
-export async function refreshOAuthToken(client: OAuthClientConfig, tokens: OAuthTokens, fetchImpl?: typeof fetch): Promise<OAuthTokens>;
+export async function refreshOAuthToken(
+  client: OAuthClientConfig,
+  tokens: OAuthTokens,
+  fetchImpl?: typeof fetch,
+): Promise<OAuthTokens>;
 ```
 
 Use SHA-256 and base64url encoding for the challenge. Reject missing code, missing access token, non-OK token responses, and refresh responses without an access token. Use a five-minute refresh margin and retain the prior refresh token when the provider omits a replacement.
@@ -142,12 +161,14 @@ git commit -m "feat: add PKCE OAuth core"
 ### Task 2: Add typed provider configuration and provider registry
 
 **Files:**
+
 - Modify: `src/domain/providerConfig.ts`
 - Create: `src/storage/providerRegistry.ts`
 - Test: `__tests__/provider-config.test.ts`
 - Test: `__tests__/provider-registry.test.ts`
 
 **Interfaces:**
+
 - Produces `S3PresetId`, `OAuthStorageCredentials`, `ProviderId`, `ProviderDefinition`, `S3_PRESETS`, `PROVIDER_DEFINITIONS`, `providerDefinition`, and `providerLabel`.
 - Consumes the existing WebDAV, Google Drive, Dropbox, and S3 config shapes without invalidating current serialized data.
 
@@ -214,7 +235,12 @@ export type BoxProviderConfig = OAuthStorageCredentials & {
   apiBase?: string;
   uploadBase?: string;
 };
-export type S3PresetId = 'amazon-s3' | 'cloudflare-r2' | 'backblaze-b2' | 'wasabi' | 'minio-custom';
+export type S3PresetId =
+  | 'amazon-s3'
+  | 'cloudflare-r2'
+  | 'backblaze-b2'
+  | 'wasabi'
+  | 'minio-custom';
 ```
 
 Extend Google Drive and Dropbox with optional refresh metadata, add OneDrive and Box union members, and add optional `preset` to S3. Parse old configs exactly as before. Invalid or incomplete values still return `{ type: 'none' }`.
@@ -237,6 +263,7 @@ git commit -m "feat: add provider registry and credential models"
 ### Task 3: Add platform OAuth callback adapters and client configuration
 
 **Files:**
+
 - Create: `src/auth/oauthClients.ts`
 - Create: `src/platform/oauth.ts`
 - Create: `src/platform/oauth.web.ts`
@@ -244,6 +271,7 @@ git commit -m "feat: add provider registry and credential models"
 - Test: `__tests__/oauth-platform.test.ts`
 
 **Interfaces:**
+
 - Produces `OAUTH_CLIENTS`, `getOAuthClient`, `OAuthPlatformError`, `openOAuthUrl`, and `waitForOAuthCallback`.
 - Consumes `OAuthClientConfig` from `src/auth/oauth.ts` and Android `Linking` on native.
 
@@ -313,12 +341,14 @@ git commit -m "feat: add Android OAuth callback boundary"
 ### Task 4: Add OneDrive and Box storage adapters
 
 **Files:**
+
 - Modify: `src/storage/connectors.ts`
 - Create: `__tests__/onedrive-storage.test.ts`
 - Create: `__tests__/box-storage.test.ts`
 - Modify: `__tests__/connector-boundaries.test.ts`
 
 **Interfaces:**
+
 - Produces `OneDriveStorage` and `BoxStorage`, each implementing all six `StorageProvider` methods with bearer authentication and test-only base URL overrides.
 - Consumes `OneDriveProviderConfig`, `BoxProviderConfig`, and the existing `StorageMetadata` contract.
 
@@ -339,14 +369,24 @@ it('uploads, lists, downloads, updates metadata, and deletes OneDrive objects', 
   });
   expect(await storage.list()).toEqual(['object-1']);
   expect(await storage.download('object-1')).toEqual(new Uint8Array([4, 5, 6]));
-  expect(await storage.getMetadata('object-1')).toEqual({ mimeType: 'image/jpeg', size: '3' });
+  expect(await storage.getMetadata('object-1')).toEqual({
+    mimeType: 'image/jpeg',
+    size: '3',
+  });
   await storage.delete('object-1');
   expect(await storage.list()).toEqual([]);
 });
 
 it('rejects a bad Box token without reporting a ready connection', async () => {
-  const storage = new BoxStorage({ accessToken: 'wrong-token', folderId: '0', apiBase: server.url, uploadBase: server.url });
-  await expect(storage.list()).rejects.toThrow('Box rejected the configured access token');
+  const storage = new BoxStorage({
+    accessToken: 'wrong-token',
+    folderId: '0',
+    apiBase: server.url,
+    uploadBase: server.url,
+  });
+  await expect(storage.list()).rejects.toThrow(
+    'Box rejected the configured access token',
+  );
 });
 ```
 
@@ -382,6 +422,7 @@ git commit -m "feat: add OneDrive and Box storage adapters"
 ### Task 5: Connect OAuth credentials to storage runtime and sync
 
 **Files:**
+
 - Create: `src/auth/providerAuth.ts`
 - Create: `src/storage/providerRuntime.ts`
 - Modify: `src/storage/connectors.ts`
@@ -390,6 +431,7 @@ git commit -m "feat: add OneDrive and Box storage adapters"
 - Test: `__tests__/provider-runtime.test.ts`
 
 **Interfaces:**
+
 - Produces `connectOAuthProvider`, `disconnectProvider`, `resolveProviderForSync`, and `ResolvedStorageProvider`.
 - Consumes `getOAuthClient`, `createPkceRequest`, `openOAuthUrl`, `waitForOAuthCallback`, provider config persistence, and all storage adapters.
 
@@ -403,7 +445,10 @@ test('does not start OAuth when a client id is not configured', async () => {
 });
 
 test('disconnect removes stored provider credentials without deleting remote data', async () => {
-  await saveProviderConfig({ type: 'dropbox', dropbox: { accessToken: 'a', refreshToken: 'r' } });
+  await saveProviderConfig({
+    type: 'dropbox',
+    dropbox: { accessToken: 'a', refreshToken: 'r' },
+  });
   await disconnectProvider();
   await expect(loadProviderConfig()).resolves.toEqual({ type: 'none' });
 });
@@ -415,10 +460,17 @@ test('runtime refreshes an expired token and persists the replacement', async ()
   };
   const resolved = await resolveProviderForSync(config, {
     now: 100_000,
-    refresh: async () => ({ accessToken: 'new', refreshToken: 'refresh', expiresAt: 500_000 }),
+    refresh: async () => ({
+      accessToken: 'new',
+      refreshToken: 'refresh',
+      expiresAt: 500_000,
+    }),
   });
   expect(resolved.label).toBe('Dropbox');
-  expect((await loadProviderConfig())).toMatchObject({ type: 'dropbox', dropbox: { accessToken: 'new' } });
+  expect(await loadProviderConfig()).toMatchObject({
+    type: 'dropbox',
+    dropbox: { accessToken: 'new' },
+  });
 });
 ```
 
@@ -456,6 +508,7 @@ git commit -m "feat: connect OAuth credentials to encrypted sync"
 ### Task 6: Revamp the provider screen and provider marks
 
 **Files:**
+
 - Modify: `src/screens/ProviderSetupScreen.tsx`
 - Modify: `src/components/ProviderMark.tsx`
 - Modify: `src/theme.ts`
@@ -463,6 +516,7 @@ git commit -m "feat: connect OAuth credentials to encrypted sync"
 - Create: `__tests__/provider-setup-ui.test.tsx`
 
 **Interfaces:**
+
 - Consumes `PROVIDER_DEFINITIONS`, `connectOAuthProvider`, `disconnectProvider`, `saveProviderConfig`, and `loadProviderConfig`.
 - Produces the responsive consumer and advanced provider UI with accessible connection states and no consumer raw-token fields.
 
@@ -471,7 +525,9 @@ git commit -m "feat: connect OAuth credentials to encrypted sync"
 ```tsx
 function renderProviderSetup() {
   return ReactTestRenderer.create(
-    <SafeAreaInsetsContext.Provider value={{ top: 24, right: 0, bottom: 24, left: 0 }}>
+    <SafeAreaInsetsContext.Provider
+      value={{ top: 24, right: 0, bottom: 24, left: 0 }}
+    >
       <ProviderSetupScreen
         navigation={{ goBack: jest.fn() } as never}
         route={{ key: 'ProviderSetup', name: 'ProviderSetup' }}
@@ -484,16 +540,28 @@ function renderProviderSetup() {
 
 test('shows consumer sign-in cards without raw access-token fields', async () => {
   const renderer = renderProviderSetup();
-  expect(renderer.root.findByProps({ children: 'Continue with Google' })).toBeTruthy();
-  expect(renderer.root.findByProps({ children: 'Continue with Dropbox' })).toBeTruthy();
-  expect(renderer.root.findByProps({ children: 'Continue with OneDrive' })).toBeTruthy();
-  expect(renderer.root.findByProps({ children: 'Continue with Box' })).toBeTruthy();
-  expect(renderer.root.findAllByProps({ label: 'Access token' })).toHaveLength(0);
+  expect(
+    renderer.root.findByProps({ children: 'Continue with Google' }),
+  ).toBeTruthy();
+  expect(
+    renderer.root.findByProps({ children: 'Continue with Dropbox' }),
+  ).toBeTruthy();
+  expect(
+    renderer.root.findByProps({ children: 'Continue with OneDrive' }),
+  ).toBeTruthy();
+  expect(
+    renderer.root.findByProps({ children: 'Continue with Box' }),
+  ).toBeTruthy();
+  expect(renderer.root.findAllByProps({ label: 'Access token' })).toHaveLength(
+    0,
+  );
 });
 
 test('shows S3 service choices and keeps on-device storage visible', async () => {
   const renderer = renderProviderSetup();
-  expect(renderer.root.findByProps({ children: 'On device only' })).toBeTruthy();
+  expect(
+    renderer.root.findByProps({ children: 'On device only' }),
+  ).toBeTruthy();
   expect(renderer.root.findByProps({ children: 'Cloudflare R2' })).toBeTruthy();
   expect(renderer.root.findByProps({ children: 'Backblaze B2' })).toBeTruthy();
   expect(renderer.root.findByProps({ children: 'Wasabi' })).toBeTruthy();
@@ -536,6 +604,7 @@ git commit -m "feat: redesign HushVault provider setup"
 ### Task 7: Add encrypted folder export and documentation
 
 **Files:**
+
 - Create: `src/storage/EncryptedFolderStorage.ts`
 - Modify: `src/platform/privateFileSystem.ts`
 - Modify: `src/platform/privateFileSystem.web.ts`
@@ -545,6 +614,7 @@ git commit -m "feat: redesign HushVault provider setup"
 - Modify: `README.md`
 
 **Interfaces:**
+
 - Produces an `EncryptedFolderStorage` implementation that uses a user-selected app-private or document-tree path and writes only ciphertext plus metadata sidecars.
 - Consumes the existing `StorageProvider` interface and platform file APIs.
 
@@ -559,18 +629,33 @@ const fakeFileSystem = {
   async writeText(path: string, text: string) {
     this.writes.push([path, text]);
   },
-  async readBytes() { return new Uint8Array(); },
-  async readText() { return '{}'; },
-  async list() { return []; },
+  async readBytes() {
+    return new Uint8Array();
+  },
+  async readText() {
+    return '{}';
+  },
+  async list() {
+    return [];
+  },
   async remove() {},
 };
 
 test('encrypted folder storage writes ciphertext and metadata sidecars without plaintext names', async () => {
-  const storage = new EncryptedFolderStorage({ directory: '/backup' }, fakeFileSystem);
-  await storage.upload('random-object-id', new Uint8Array([9, 8, 7]), { mimeType: 'image/jpeg', size: '3' });
+  const storage = new EncryptedFolderStorage(
+    { directory: '/backup' },
+    fakeFileSystem,
+  );
+  await storage.upload('random-object-id', new Uint8Array([9, 8, 7]), {
+    mimeType: 'image/jpeg',
+    size: '3',
+  });
   expect(fakeFileSystem.writes).toEqual([
     ['/backup/random-object-id', new Uint8Array([9, 8, 7])],
-    ['/backup/random-object-id.meta.json', '{"mimeType":"image/jpeg","size":"3"}'],
+    [
+      '/backup/random-object-id.meta.json',
+      '{"mimeType":"image/jpeg","size":"3"}',
+    ],
   ]);
 });
 ```
@@ -603,11 +688,13 @@ git commit -m "feat: add encrypted folder backup option"
 ### Task 8: Full verification and connected-phone responsive pass
 
 **Files:**
+
 - Modify: `design-qa.md`
 - Modify: `BUILD_STATUS.md`
 - Modify: `docs/TESTING.md`
 
 **Interfaces:**
+
 - Consumes every previous task and the connected Samsung SM-S911B over Wi-Fi ADB.
 - Produces fresh automated, build, browser, and physical-device evidence without changing the user's existing vault data.
 
