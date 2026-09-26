@@ -27,7 +27,7 @@ export async function syncAllItems(
   return syncItems(repository, provider, await repository.listItems());
 }
 
-export async function syncItems(
+async function syncItems(
   repository: VaultRepository,
   provider: StorageProvider,
   items: VaultItem[],
@@ -46,26 +46,4 @@ export async function syncItems(
     }
   }
   return summary;
-}
-
-export async function syncPhotos(
-  repository: VaultRepository,
-  provider: StorageProvider,
-): Promise<SyncSummary> {
-  const items = (await repository.listItems()).filter(item =>
-    item.mimeType.startsWith('image/'),
-  );
-  return syncItems(repository, provider, items);
-}
-
-export async function syncVideos(
-  repository: VaultRepository,
-  provider: StorageProvider,
-  ids: string[],
-): Promise<SyncSummary> {
-  const selected = new Set(ids);
-  const items = (await repository.listItems()).filter(
-    item => item.mimeType.startsWith('video/') && selected.has(item.id),
-  );
-  return syncItems(repository, provider, items);
 }

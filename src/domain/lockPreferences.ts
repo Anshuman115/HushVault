@@ -1,11 +1,6 @@
 export const DEFAULT_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
 
-export const ALLOWED_LOCK_TIMEOUTS_MS = [
-  0,
-  60 * 1000,
-  5 * 60 * 1000,
-  15 * 60 * 1000,
-];
+const ALLOWED_LOCK_TIMEOUTS_MS = [0, 60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000];
 
 export function lockTimeoutLabel(lockTimeoutMs: number): string {
   if (lockTimeoutMs === 0) return 'Immediately';

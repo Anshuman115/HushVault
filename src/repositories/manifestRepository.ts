@@ -28,7 +28,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-export function isValidDurationMs(value: unknown): value is number {
+function isValidDurationMs(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 
@@ -130,10 +130,6 @@ export async function readManifest(
   }
   validateManifest(manifest);
   return manifest;
-}
-
-export function hasDigest(manifest: VaultManifest, digest: string): boolean {
-  return manifest.items.some(item => item.digest === digest);
 }
 
 export { digestBytes };

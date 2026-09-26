@@ -2,7 +2,7 @@ import { OAuthClientConfig, OAuthProviderId } from './oauth';
 
 const redirectUri = 'hushvault://oauth/callback';
 
-export const OAUTH_CLIENTS: Record<OAuthProviderId, OAuthClientConfig> = {
+const OAUTH_CLIENTS: Record<OAuthProviderId, OAuthClientConfig> = {
   'google-drive': {
     providerId: 'google-drive',
     authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',

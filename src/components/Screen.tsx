@@ -147,5 +147,3 @@ const styles = StyleSheet.create({
   },
   rule: { height: 1, marginVertical: spacing.md },
 });
-
-export const screenStyles = styles;

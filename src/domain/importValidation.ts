@@ -1,4 +1,4 @@
-export const MAX_IMPORT_BYTES = 512 * 1024 * 1024;
+const MAX_IMPORT_BYTES = 512 * 1024 * 1024;
 
 export type ImportCandidate = {
   uri: string;

@@ -68,6 +68,9 @@ veilbox-guide-*.png
 # Impeccable design working directory (briefs, mocks, review captures)
 .impeccable/
 
+# Agent scratch directory (plan ledgers, baseline snapshots, review diffs)
+.superpowers/
+
 # Temporary browser inspection script
 tests/web-inspect.mjs
 
