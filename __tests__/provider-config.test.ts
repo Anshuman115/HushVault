@@ -28,10 +28,16 @@ describe('provider config', () => {
   });
 
   it('round trips a google drive config', () => {
-    const config: ProviderConfig = {
+    const config = {
       type: 'google-drive',
-      googleDrive: { folderId: 'folder-1', accessToken: 'token' },
-    };
+      googleDrive: {
+        folderId: 'folder-1',
+        accountId: 'stable-account-1',
+        accountName: 'person@example.com',
+        connectionId: 'connection-1',
+        accessToken: 'token',
+      },
+    } as ProviderConfig;
     expect(parseProviderConfig(serializeProviderConfig(config))).toEqual(
       config,
     );

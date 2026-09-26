@@ -9,6 +9,12 @@ jest.mock('../src/platform/providerConfig', () => ({
 jest.mock('../src/auth/providerAuth', () => ({
   connectOAuthProvider: jest.fn(),
   disconnectProvider: jest.fn(),
+  getPendingGoogleRevoke: jest.fn(async () => ({
+    provider: 'google-drive',
+    accountId: 'account-a',
+    accountName: 'person@example.com',
+  })),
+  retryPendingGoogleRevoke: jest.fn(async () => true),
 }));
 
 import { ProviderSetupScreen } from '../src/screens/ProviderSetupScreen';
@@ -66,4 +72,18 @@ test('shows S3 service choices and keeps on-device storage visible', async () =>
   expect(renderer.root.findByProps({ children: 'Cloudflare R2' })).toBeTruthy();
   expect(renderer.root.findByProps({ children: 'Backblaze B2' })).toBeTruthy();
   expect(renderer.root.findByProps({ children: 'Wasabi' })).toBeTruthy();
+});
+
+test('shows local disconnect state with a retry action for pending Google revoke', async () => {
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await ReactTestRenderer.act(async () => {
+    renderer = renderProviderSetup();
+  });
+  if (!renderer) throw new Error('Renderer was not created');
+  expect(
+    renderer.root.findByProps({ children: 'Disconnected locally' }),
+  ).toBeTruthy();
+  expect(
+    renderer.root.findByProps({ label: 'Retry remote revoke' }),
+  ).toBeTruthy();
 });

@@ -87,3 +87,31 @@ test('uses standard Base64 for HTTP Basic token authentication', async () => {
     Authorization: 'Basic cHVibGljLWNsaWVudDo=',
   });
 });
+
+test('preserves OAuth response status and invalid_grant body for callers', async () => {
+  const fetchImpl = jest.fn().mockResolvedValue({
+    ok: false,
+    status: 400,
+    json: async () => ({
+      error: 'invalid_grant',
+      error_description: 'The refresh token has been revoked.',
+    }),
+  });
+
+  await expect(
+    refreshOAuthToken(
+      client,
+      { accessToken: 'old', refreshToken: 'refresh', expiresAt: 1 },
+      fetchImpl,
+    ),
+  ).rejects.toMatchObject({
+    name: 'OAuthTokenResponseError',
+    status: 400,
+    oauthError: 'invalid_grant',
+    oauthErrorDescription: 'The refresh token has been revoked.',
+    responseBody: {
+      error: 'invalid_grant',
+      error_description: 'The refresh token has been revoked.',
+    },
+  });
+});
