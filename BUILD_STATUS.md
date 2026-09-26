@@ -1,5 +1,24 @@
 # Veilbox build status
 
+## HushVault cleanup verification, 2026-09-26
+
+Run on the local MacBook working copy at `/Volumes/AnshumanSSD/Hobby_Projects/Veilbox` after the history was split into themed commits, dead code was removed, and warnings were cleared.
+
+- `npm run typecheck` -> PASS, exit code 0.
+- `npm run lint` -> PASS, exit code 0 with no warnings. The 16 warnings reported earlier are cleared: floating promises now settle explicitly, the control-character rule is a named helper shared through `src/providers/pathSafety.ts`, and one shadowed `provider` binding was renamed.
+- `npm run format:check` -> PASS, all matched files use Prettier style. `.superpowers/` and `.impeccable/` are ignored, so agent scratch copies no longer fail the check.
+- `npx jest --runInBand --silent` -> PASS, 55 suites and 276 tests. `jest.config.js` now ignores agent scratch directories, so the 28 duplicated baseline suites (84 duplicated tests) no longer run. Run Jest through `npm test` or with `--runInBand`: parallel workers make the heavy UI render suites exceed the 5 second per-test budget.
+- `npm run web:build` -> PASS, production bundle written to `dist-web`.
+- `npm run web:smoke` -> PASS against `npm run web:preview`. Headless Chromium read the HushVault title, rejected a short password, created and unlocked a vault, opened Settings, locked and unlocked again, imported a PNG, reported no page errors, and completed the scroll probe.
+- `npm run guide:smoke` -> PASS, 6 sections and 16 scroll steps.
+- `npm run guide:browser` -> PASS, title `HushVault guide`, 6 sections, scroll `0->2837`.
+- `npm run scan:secrets` -> PASS, 267 tracked files checked.
+- `npm run scan:em-dash` -> PASS, 267 tracked files checked.
+- Removed dead code with zero references from source and tests: `src/components/AppHeader.tsx`, `src/components/Folder.tsx`, `src/components/LampGlow.tsx`, `src/platform/codegenNativeComponent.web.ts`, `assets/veilbox-icon.svg`, `concatBytes` in `src/crypto/encoding.ts`, and `syncPhotos`, `syncVideos`, and `hasDigest` in the storage layer.
+- Prerequisite discovered: `npx playwright install chromium` had never been run on this machine, so the browser checks needed a one time 178.7 MiB browser download before they could pass.
+- Not re-verified in this run: `./gradlew :app:assembleDebug`. The toolchain is present (Java 17, Android SDK at `/Volumes/AnshumanSSD/Android/Library/sdk`, `local.properties` set) and all six Kotlin packages are registered in `MainApplication.kt`, but no Android build or device pass was performed here.
+- Still open: live consumer provider sign in needs real client IDs. `src/auth/oauthClients.ts` keeps an empty `clientId` for Google Drive, Dropbox, OneDrive, and Box, so `getOAuthClient` fails honestly instead of pretending to sign in. `src/providers/microsoftSession.ts`, `oneDriveRoot.ts`, `webdavSetup.ts`, `s3Setup.ts`, `connectionManager.ts`, `restoreSnapshot.ts`, and `uploadSnapshot.ts` are implemented and test covered but not yet wired into the app path.
+
 ## HushVault provider hub verification, 2026-09-15
 
 - `npm test -- --runInBand --silent` -> PASS, 28 suites and 84 tests.

@@ -47,14 +47,14 @@ Existing changes include staged, unstaged and untracked implementation. Before e
 
 ### Dependency order
 
-| Wave | Tasks | Review gate |
-| --- | --- | --- |
-| 0 | 1 | Official SDK and registration evidence |
-| 1 | 2 | Stable connection/storage contracts |
-| 2 | 3, 4, 5, 6, 7, 8, 10 | Independent provider transport/auth checks |
-| 3 | 9 | Recoverable snapshots and safe restoration |
-| 4 | 11 | Integrated flows and responsive states |
-| 5 | Acceptance below | Per-provider physical-device evidence |
+| Wave | Tasks                | Review gate                                |
+| ---- | -------------------- | ------------------------------------------ |
+| 0    | 1                    | Official SDK and registration evidence     |
+| 1    | 2                    | Stable connection/storage contracts        |
+| 2    | 3, 4, 5, 6, 7, 8, 10 | Independent provider transport/auth checks |
+| 3    | 9                    | Recoverable snapshots and safe restoration |
+| 4    | 11                   | Integrated flows and responsive states     |
+| 5    | Acceptance below     | Per-provider physical-device evidence      |
 
 Box can remain disabled without blocking release of verified providers. Missing provider credentials block that provider's hosted acceptance, not all local work. Future pCloud/MEGA/Proton/iCloud candidates remain research-gated as stated in the research packet.
 
@@ -65,10 +65,19 @@ Code blocks below are focused contract kernels, not complete SDK wrappers. Impor
 ```ts
 const signal = new AbortController().signal;
 const existing: Connection = {
-  version: 2, id: 'old', provider: 'google-drive', accountId: 'A',
-  accountLabel: 'Test A', credentialRef: 'secure-old', destinationId: 'folder-old',
+  version: 2,
+  id: 'old',
+  provider: 'google-drive',
+  accountId: 'A',
+  accountLabel: 'Test A',
+  credentialRef: 'secure-old',
+  destinationId: 'folder-old',
 };
-const candidate: Connection = {...existing, id: 'new', credentialRef: 'secure-new'};
+const candidate: Connection = {
+  ...existing,
+  id: 'new',
+  credentialRef: 'secure-new',
+};
 ```
 
 For each task, establish compiling interfaces first; the red run must expose the specified missing behavior, not only an unrelated compiler error. Expand each listed scenario into an assertion before implementing that behavior. SDK-specific API names must come from Task 1 evidence rather than guessed method names.
@@ -96,7 +105,14 @@ expect(requiredEvidence.every(field => Boolean(sdkEvidence[field]))).toBe(true);
 Contract kernel:
 
 ```ts
-const requiredEvidence = ['version', 'officialReleaseUrl', 'license', 'minSdk', 'callback', 'accountIdentityApi'];
+const requiredEvidence = [
+  'version',
+  'officialReleaseUrl',
+  'license',
+  'minSdk',
+  'callback',
+  'accountIdentityApi',
+];
 for (const field of requiredEvidence) {
   if (!sdkEvidence[field]) throw new Error(`Missing SDK evidence: ${field}`);
 }
@@ -119,12 +135,17 @@ for (const field of requiredEvidence) {
 Focused assertion example, with the task's typed fixtures and injected doubles:
 
 ```ts
-await expect(manager.switchConnection({kind: 'connected', connection: candidate}, signal)).rejects.toThrow();
+await expect(
+  manager.switchConnection(
+    { kind: 'connected', connection: candidate },
+    signal,
+  ),
+).rejects.toThrow();
 expect(await deps.read()).toEqual(existing);
 expect(deps.cleanupCandidate).toHaveBeenCalledWith(candidate);
 ```
 
-- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath __tests__/connection-manager.test.ts __tests__/provider-runtime.test.ts __tests__/provider-config.test.ts
+- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath **tests**/connection-manager.test.ts **tests**/provider-runtime.test.ts **tests**/provider-config.test.ts
 
 - [ ] **Step 3: Implement this task's behavior in small reviewed increments.** Serialize commits/disconnect through one queue, capture generation before verification, and reject stale completions inside the serialized commit. Stage credentials separately. Persist candidate only after verification. Never revoke old provider grants during candidate cleanup. Single-flight renewal is keyed by connection ID. Network/429 preserve credentials; revocation returns consent-required. Migrate native old config only after validating provider/account and secure reference persistence; keep legacy copy until successful migration. Web preview uses session-only memory and clears old localStorage secrets with explicit reconnect notice.
 
@@ -135,14 +156,17 @@ let generation = 0;
 let queue = Promise.resolve();
 function serialize<T>(action: () => Promise<T>): Promise<T> {
   const next = queue.then(action, action);
-  queue = next.then(() => undefined, () => undefined);
+  queue = next.then(
+    () => undefined,
+    () => undefined,
+  );
   return next;
 }
 // Every switch captures ++generation before verify. Disconnect increments it too.
 // Inside serialize: reject aborted or stale generations before deps.write(candidate).
 ```
 
-- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath __tests__/connection-manager.test.ts __tests__/provider-runtime.test.ts __tests__/provider-config.test.ts Record any hosted/native check as unverified until actually performed.
+- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath **tests**/connection-manager.test.ts **tests**/provider-runtime.test.ts **tests**/provider-config.test.ts Record any hosted/native check as unverified until actually performed.
 
 - [ ] **Step 5: Review and commit only task-owned changes.** Inspect `git diff` and `git diff --cached`, stage explicit files/hunks from this task, then commit with `git commit -m "feat: connection contracts, migration and transactional switching"`. Do not include unrelated staged work.
 
@@ -159,10 +183,12 @@ function serialize<T>(action: () => Promise<T>): Promise<T> {
 Focused assertion example, with the task's typed fixtures and injected doubles:
 
 ```ts
-expect(() => checkedGoogleAccess(savedA, {...nativeResult, accountId: 'B'})).toThrow('account-mismatch');
+expect(() =>
+  checkedGoogleAccess(savedA, { ...nativeResult, accountId: 'B' }),
+).toThrow('account-mismatch');
 ```
 
-- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath __tests__/google-session.test.ts __tests__/google-drive-storage.test.ts
+- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath **tests**/google-session.test.ts **tests**/google-drive-storage.test.ts
 
 - [ ] **Step 3: Implement this task's behavior in small reviewed increments.** Use Identity.getAuthorizationClient and AuthorizationRequest with drive.file. Use the selected SDK's SELECT_ACCOUNT prompt for explicit connect/change account and setAccount for reacquisition. Launch required pending-intent resolution through activity result handling; settle promises once on success/cancel/error and invalidate on activity destruction. Missing Play services returns unsupported. SDK reacquires access; do not invent a refresh-token field. Resolve/create the HushVault folder using Drive IDs under the selected account, then stage a Connection. Handle pagination and duplicate folder matches deterministically by a persisted destination ID.
 
@@ -170,14 +196,22 @@ Contract kernel:
 
 ```ts
 const scope = 'https://www.googleapis.com/auth/drive.file';
-function checkedGoogleAccess(saved: Connection, result: NativeGoogleAccess): Access {
+function checkedGoogleAccess(
+  saved: Connection,
+  result: NativeGoogleAccess,
+): Access {
   if (result.accountId !== saved.accountId) throw new Error('account-mismatch');
-  if (!result.grantedScopes.includes(scope)) throw new Error('consent-required');
-  return {token: result.accessToken, accountId: result.accountId, expiresAt: result.expiresAt};
+  if (!result.grantedScopes.includes(scope))
+    throw new Error('consent-required');
+  return {
+    token: result.accessToken,
+    accountId: result.accountId,
+    expiresAt: result.expiresAt,
+  };
 }
 ```
 
-- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath __tests__/google-session.test.ts __tests__/google-drive-storage.test.ts Record any hosted/native check as unverified until actually performed.
+- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath **tests**/google-session.test.ts **tests**/google-drive-storage.test.ts Record any hosted/native check as unverified until actually performed.
 
 - [ ] **Step 5: Review and commit only task-owned changes.** Inspect `git diff` and `git diff --cached`, stage explicit files/hunks from this task, then commit with `git commit -m "feat: google native account selection and drive destination"`. Do not include unrelated staged work.
 
@@ -198,7 +232,7 @@ expect(dropboxPath('vaults/a/objects/b')).toBe('/vaults/a/objects/b');
 expect(() => dropboxPath('../b')).toThrow('configuration');
 ```
 
-- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath __tests__/dropbox-session.test.ts __tests__/dropbox-storage.test.ts
+- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath **tests**/dropbox-session.test.ts **tests**/dropbox-storage.test.ts
 
 - [ ] **Step 3: Implement this task's behavior in small reviewed increments.** Use official Auth.startOAuth2PKCE and selected SDK credential renewal. Integrator applies exact SDK activity and callback declarations, not hushvault generic prefix matching. Retrieve SDK completion on resume and persist renewal credentials in secure native storage. Use a fresh transaction after process loss. Check account ID before destination use; Dropbox App Folder root is already scoped, so do not append Apps/HushVault. Implement list continuation and distinguish not-found from denied access.
 
@@ -206,14 +240,18 @@ Contract kernel:
 
 ```ts
 export function dropboxPath(key: string): string {
-  if (!key || key.startsWith('/') || key.split('/').some(p => !p || p === '..' || p === '.')) {
+  if (
+    !key ||
+    key.startsWith('/') ||
+    key.split('/').some(p => !p || p === '..' || p === '.')
+  ) {
     throw new Error('configuration');
   }
   return `/${key}`;
 }
 ```
 
-- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath __tests__/dropbox-session.test.ts __tests__/dropbox-storage.test.ts Record any hosted/native check as unverified until actually performed.
+- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath **tests**/dropbox-session.test.ts **tests**/dropbox-storage.test.ts Record any hosted/native check as unverified until actually performed.
 
 - [ ] **Step 5: Review and commit only task-owned changes.** Inspect `git diff` and `git diff --cached`, stage explicit files/hunks from this task, then commit with `git commit -m "feat: dropbox sdk pkce and app folder"`. Do not include unrelated staged work.
 
@@ -230,10 +268,12 @@ export function dropboxPath(key: string): string {
 Focused assertion example, with the task's typed fixtures and injected doubles:
 
 ```ts
-expect(oneDriveAppRootUrl()).toBe('https://graph.microsoft.com/v1.0/me/drive/special/approot');
+expect(oneDriveAppRootUrl()).toBe(
+  'https://graph.microsoft.com/v1.0/me/drive/special/approot',
+);
 ```
 
-- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath __tests__/microsoft-session.test.ts __tests__/onedrive-storage.test.ts
+- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath **tests**/microsoft-session.test.ts **tests**/onedrive-storage.test.ts
 
 - [ ] **Step 3: Implement this task's behavior in small reviewed increments.** Use MSAL public client supporting personal and organizational accounts. Register package/signature hash and generated msauth redirect exactly. SDK manages cache and silent acquisition; interaction-required prompts only on user action. Request delegated app-folder permission and identity scope only where needed. Resolve approot, persist driveId/itemId in secure destination metadata, and address descendants by IDs. Handle @odata.nextLink and upload sessions. Never silently fall back to broader Files.ReadWrite permissions.
 
@@ -245,7 +285,7 @@ export function oneDriveAppRootUrl(): string {
 }
 ```
 
-- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath __tests__/microsoft-session.test.ts __tests__/onedrive-storage.test.ts Record any hosted/native check as unverified until actually performed.
+- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath **tests**/microsoft-session.test.ts **tests**/onedrive-storage.test.ts Record any hosted/native check as unverified until actually performed.
 
 - [ ] **Step 5: Review and commit only task-owned changes.** Inspect `git diff` and `git diff --cached`, stage explicit files/hunks from this task, then commit with `git commit -m "feat: microsoft msal and onedrive approot"`. Do not include unrelated staged work.
 
@@ -262,11 +302,13 @@ export function oneDriveAppRootUrl(): string {
 Focused assertion example, with the task's typed fixtures and injected doubles:
 
 ```ts
-expect(() => validateStorageUrl('https://user:secret@example.com')).toThrow('configuration');
+expect(() => validateStorageUrl('https://user:secret@example.com')).toThrow(
+  'configuration',
+);
 expect(() => validateStorageUrl('http://example.com')).toThrow('configuration');
 ```
 
-- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath __tests__/nextcloud-login.test.ts __tests__/webdav-storage.test.ts
+- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath **tests**/nextcloud-login.test.ts **tests**/webdav-storage.test.ts
 
 - [ ] **Step 3: Implement this task's behavior in small reviewed increments.** POST Nextcloud Login Flow v2, open returned browser login, poll official endpoint with bounded timeout/backoff and abort support. Validate discovered URLs before dispatch; reject unexpected origins by default with clear server configuration explanation. Securely store returned app password, never primary password. Encode WebDAV path segments individually, namespace-aware parse PROPFIND, handle multistatus/207, escaped names and pagination where supported. Hetzner uses assigned hostname/subaccount, not inferred account data. HTTPS certificate errors fail closed.
 
@@ -282,7 +324,7 @@ export function validateStorageUrl(value: string): URL {
 }
 ```
 
-- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath __tests__/nextcloud-login.test.ts __tests__/webdav-storage.test.ts Record any hosted/native check as unverified until actually performed.
+- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath **tests**/nextcloud-login.test.ts **tests**/webdav-storage.test.ts Record any hosted/native check as unverified until actually performed.
 
 - [ ] **Step 5: Review and commit only task-owned changes.** Inspect `git diff` and `git diff --cached`, stage explicit files/hunks from this task, then commit with `git commit -m "feat: nextcloud, webdav and hetzner"`. Do not include unrelated staged work.
 
@@ -299,10 +341,16 @@ export function validateStorageUrl(value: string): URL {
 Focused assertion example, with the task's typed fixtures and injected doubles:
 
 ```ts
-expect(normalizeS3Setup({...validSetup, provider: 'cloudflare-r2', region: 'us-east-1'}).region).toBe('auto');
+expect(
+  normalizeS3Setup({
+    ...validSetup,
+    provider: 'cloudflare-r2',
+    region: 'us-east-1',
+  }).region,
+).toBe('auto');
 ```
 
-- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath __tests__/s3-presets.test.ts __tests__/s3-storage.test.ts __tests__/aws-sigv4.test.ts
+- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath **tests**/s3-presets.test.ts **tests**/s3-storage.test.ts **tests**/aws-sigv4.test.ts
 
 - [ ] **Step 3: Implement this task's behavior in small reviewed increments.** AWS uses chosen region, R2 exact account/jurisdiction endpoint with auto, B2 bucket endpoint and scoped non-master key, Wasabi matching regional endpoint, MinIO explicit endpoint/addressing. Require HTTPS and reject embedded URL credentials. Preserve session token securely. Stream ciphertext files, implement multipart with bounded concurrency and abort cleanup. Retry transient requests with backoff and Retry-After; reconcile ambiguous upload completion by object verification, never ETag-as-digest. Do not require ListBuckets for manually supplied buckets.
 
@@ -311,15 +359,24 @@ Contract kernel:
 ```ts
 export function normalizeS3Setup(input: S3Setup): S3Setup {
   const endpoint = new URL(input.endpoint);
-  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.hash) {
+  if (
+    endpoint.protocol !== 'https:' ||
+    endpoint.username ||
+    endpoint.password ||
+    endpoint.hash
+  ) {
     throw new Error('configuration');
   }
-  if (!input.bucket || !input.accessKeyId || !input.secretAccessKey) throw new Error('configuration');
-  return {...input, region: input.provider === 'cloudflare-r2' ? 'auto' : input.region};
+  if (!input.bucket || !input.accessKeyId || !input.secretAccessKey)
+    throw new Error('configuration');
+  return {
+    ...input,
+    region: input.provider === 'cloudflare-r2' ? 'auto' : input.region,
+  };
 }
 ```
 
-- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath __tests__/s3-presets.test.ts __tests__/s3-storage.test.ts __tests__/aws-sigv4.test.ts Record any hosted/native check as unverified until actually performed.
+- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath **tests**/s3-presets.test.ts **tests**/s3-storage.test.ts **tests**/aws-sigv4.test.ts Record any hosted/native check as unverified until actually performed.
 
 - [ ] **Step 5: Review and commit only task-owned changes.** Inspect `git diff` and `git diff --cached`, stage explicit files/hunks from this task, then commit with `git commit -m "feat: five s3 presets and file-based transfers"`. Do not include unrelated staged work.
 
@@ -337,11 +394,11 @@ Focused assertion example, with the task's typed fixtures and injected doubles:
 
 ```ts
 native.chooseTree.mockResolvedValue(null);
-expect(await connectFolder(signal)).toEqual({kind: 'cancelled'});
+expect(await connectFolder(signal)).toEqual({ kind: 'cancelled' });
 expect(native.persistGrant).not.toHaveBeenCalled();
 ```
 
-- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath __tests__/folder-backup.test.ts __tests__/encrypted-folder-storage.test.ts
+- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath **tests**/folder-backup.test.ts **tests**/encrypted-folder-storage.test.ts
 
 - [ ] **Step 3: Implement this task's behavior in small reviewed increments.** Launch ACTION_OPEN_DOCUMENT_TREE; retain supported read/write grants with takePersistableUriPermission. Resolve each safe relative segment through DocumentsContract; never concatenate content URI strings into filesystem paths. Verify probe bytes and handle provider refusal of directory creation. Write snapshot last and verify complete content; remote document providers do not all support atomic rename. Label unsupported document provider honestly. Existing private export remains legacy data, not independent backup.
 
@@ -355,7 +412,7 @@ const intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
 }
 ```
 
-- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath __tests__/folder-backup.test.ts __tests__/encrypted-folder-storage.test.ts Record any hosted/native check as unverified until actually performed.
+- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath **tests**/folder-backup.test.ts **tests**/encrypted-folder-storage.test.ts Record any hosted/native check as unverified until actually performed.
 
 - [ ] **Step 5: Review and commit only task-owned changes.** Inspect `git diff` and `git diff --cached`, stage explicit files/hunks from this task, then commit with `git commit -m "feat: independent folder backup through android saf"`. Do not include unrelated staged work.
 
@@ -373,21 +430,35 @@ Focused assertion example, with the task's typed fixtures and injected doubles:
 
 ```ts
 store.put.mockRejectedValueOnce(new Error('network'));
-await expect(uploadSnapshot(store, prepared, signal)).rejects.toThrow('network');
-expect(store.put.mock.calls.some(([key]) => key.includes('/snapshots/'))).toBe(false);
+await expect(uploadSnapshot(store, prepared, signal)).rejects.toThrow(
+  'network',
+);
+expect(store.put.mock.calls.some(([key]) => key.includes('/snapshots/'))).toBe(
+  false,
+);
 ```
 
-- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath __tests__/backup-recovery.test.ts __tests__/vault.test.ts __tests__/vault-repository.test.ts __tests__/sync.test.ts
+- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath **tests**/backup-recovery.test.ts **tests**/vault.test.ts **tests**/vault-repository.test.ts **tests**/sync.test.ts
 
 - [ ] **Step 3: Implement this task's behavior in small reviewed increments.** Prepare a coherent repository snapshot under a short repository lock, retaining referenced encrypted files during upload. Generate random vault/snapshot IDs once and persist them for resume. Validate identifier alphabet, serialized snapshot size and combined scrypt work/memory before derivation. Include wrapped config and encrypted manifest; eliminate new plaintext MIME sidecars. Stream objects, commit snapshot last. Restore to staging, authenticate all content and digests, then atomically activate only empty target. Legacy upgrade requires unlocked original device; never delete old uploads. Keep existing file size limit until real memory tests support increasing it.
 
 Contract kernel:
 
 ```ts
-export async function uploadSnapshot(store: BackupStore, prepared: PreparedSnapshot, signal: AbortSignal): Promise<void> {
-  const {snapshot} = prepared;
+export async function uploadSnapshot(
+  store: BackupStore,
+  prepared: PreparedSnapshot,
+  signal: AbortSignal,
+): Promise<void> {
+  const { snapshot } = prepared;
   const safeId = /^[A-Za-z0-9_-]{1,128}$/;
-  if (![snapshot.vaultId, snapshot.snapshotId, ...prepared.objects.map(o => o.id)].every(id => safeId.test(id))) {
+  if (
+    ![
+      snapshot.vaultId,
+      snapshot.snapshotId,
+      ...prepared.objects.map(o => o.id),
+    ].every(id => safeId.test(id))
+  ) {
     throw new Error('corrupt');
   }
   const base = `vaults/${snapshot.vaultId}`;
@@ -396,11 +467,15 @@ export async function uploadSnapshot(store: BackupStore, prepared: PreparedSnaps
     await store.put(`${base}/objects/${object.id}`, object.source, signal);
   }
   signal.throwIfAborted();
-  await store.put(`${base}/snapshots/${snapshot.snapshotId}.json`, prepared.encodedSnapshot, signal);
+  await store.put(
+    `${base}/snapshots/${snapshot.snapshotId}.json`,
+    prepared.encodedSnapshot,
+    signal,
+  );
 }
 ```
 
-- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath __tests__/backup-recovery.test.ts __tests__/vault.test.ts __tests__/vault-repository.test.ts __tests__/sync.test.ts Record any hosted/native check as unverified until actually performed.
+- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath **tests**/backup-recovery.test.ts **tests**/vault.test.ts **tests**/vault-repository.test.ts **tests**/sync.test.ts Record any hosted/native check as unverified until actually performed.
 
 - [ ] **Step 5: Review and commit only task-owned changes.** Inspect `git diff` and `git diff --cached`, stage explicit files/hunks from this task, then commit with `git commit -m "feat: versioned recoverable backup and safe restore"`. Do not include unrelated staged work.
 
@@ -421,20 +496,22 @@ assert.equal(secretHash('same'), secretHash('same'));
 assert.notEqual(newOpaqueSecret(), newOpaqueSecret());
 ```
 
-- [ ] **Step 2: Run the focused check and capture the expected failure.** In services/box-auth, define npm test to compile TypeScript then run node --test on compiled test files; run npm test. Also run root npm test -- --runTestsByPath __tests__/box-storage.test.ts.
+- [ ] **Step 2: Run the focused check and capture the expected failure.** In services/box-auth, define npm test to compile TypeScript then run node --test on compiled test files; run npm test. Also run root npm test -- --runTestsByPath **tests**/box-storage.test.ts.
 
 - [ ] **Step 3: Implement this task's behavior in small reviewed increments.** Use a separate TypeScript Node service with persistent transactional database; SQLite is acceptable only for a single-instance deployment. Record this deployment constraint. Random 256-bit states/verifiers, five-minute transaction expiry, SHA-256 bearer hashes, envelope-encrypted Box refresh credentials with managed server key. HTTPS allowlisted callback/origin, rate limits and request-size limits. Never redirect with access token. Serialize token rotation and persist before replying. Ambiguous consumed-refresh failure requires reconnect. No deployment in this task; gate app UI until owner chooses hosting/domain and stores secret server-side.
 
 Contract kernel:
 
 ```ts
-import {createHash, randomBytes} from 'node:crypto';
-export const newOpaqueSecret = (): string => randomBytes(32).toString('base64url');
-export const secretHash = (value: string): string => createHash('sha256').update(value).digest('hex');
+import { createHash, randomBytes } from 'node:crypto';
+export const newOpaqueSecret = (): string =>
+  randomBytes(32).toString('base64url');
+export const secretHash = (value: string): string =>
+  createHash('sha256').update(value).digest('hex');
 // Store only secretHash(bearer); encrypted provider credentials use a separate managed key.
 ```
 
-- [ ] **Step 4: Repeat the focused check until all listed cases pass.** In services/box-auth, define npm test to compile TypeScript then run node --test on compiled test files; run npm test. Also run root npm test -- --runTestsByPath __tests__/box-storage.test.ts. Record any hosted/native check as unverified until actually performed.
+- [ ] **Step 4: Repeat the focused check until all listed cases pass.** In services/box-auth, define npm test to compile TypeScript then run node --test on compiled test files; run npm test. Also run root npm test -- --runTestsByPath **tests**/box-storage.test.ts. Record any hosted/native check as unverified until actually performed.
 
 - [ ] **Step 5: Review and commit only task-owned changes.** Inspect `git diff` and `git diff --cached`, stage explicit files/hunks from this task, then commit with `git commit -m "feat: conditional box authorization broker"`. Do not include unrelated staged work.
 
@@ -451,10 +528,12 @@ export const secretHash = (value: string): string => createHash('sha256').update
 Focused assertion example, with the task's typed fixtures and injected doubles:
 
 ```ts
-expect(backupStatusText({kind: 'failed', message: 'network'})).toBe('Backup incomplete. Your previous backup is still available.');
+expect(backupStatusText({ kind: 'failed', message: 'network' })).toBe(
+  'Backup incomplete. Your previous backup is still available.',
+);
 ```
 
-- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath __tests__/backup-ui.test.tsx __tests__/provider-setup-ui.test.tsx __tests__/hushvault-responsive-ui.test.tsx __tests__/hushvault-settings-ui.test.tsx
+- [ ] **Step 2: Run the focused check and capture the expected failure.** npm test -- --runTestsByPath **tests**/backup-ui.test.tsx **tests**/provider-setup-ui.test.tsx **tests**/hushvault-responsive-ui.test.tsx **tests**/hushvault-settings-ui.test.tsx
 
 - [ ] **Step 3: Implement this task's behavior in small reviewed increments.** Implement exact flows from the UI table in design: account chooser/consent/check/summary; server guided login; advanced bucket form; SAF. Route first-run restore before vault creation. Use supplied HushVault logo and official vendor assets with source/license record; no invented logos. All form states include keyboard-safe scrolling, inline errors and retry. User controls reconnect and account switching. Native/browser auth backgrounding must still lock vault, preserve pending connection transaction and never persist decrypted media to resume. Show accurate unsupported states and no invented quota.
 
@@ -463,17 +542,23 @@ Contract kernel:
 ```ts
 export function backupStatusText(state: BackupState): string {
   switch (state.kind) {
-    case 'idle': return 'Ready to back up';
-    case 'preparing': return 'Preparing backup';
-    case 'uploading': return `Uploading ${state.done} of ${state.total}`;
-    case 'committing': return 'Saving recovery information';
-    case 'complete': return 'Backup complete';
-    case 'failed': return 'Backup incomplete. Your previous backup is still available.';
+    case 'idle':
+      return 'Ready to back up';
+    case 'preparing':
+      return 'Preparing backup';
+    case 'uploading':
+      return `Uploading ${state.done} of ${state.total}`;
+    case 'committing':
+      return 'Saving recovery information';
+    case 'complete':
+      return 'Backup complete';
+    case 'failed':
+      return 'Backup incomplete. Your previous backup is still available.';
   }
 }
 ```
 
-- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath __tests__/backup-ui.test.tsx __tests__/provider-setup-ui.test.tsx __tests__/hushvault-responsive-ui.test.tsx __tests__/hushvault-settings-ui.test.tsx Record any hosted/native check as unverified until actually performed.
+- [ ] **Step 4: Repeat the focused check until all listed cases pass.** npm test -- --runTestsByPath **tests**/backup-ui.test.tsx **tests**/provider-setup-ui.test.tsx **tests**/hushvault-responsive-ui.test.tsx **tests**/hushvault-settings-ui.test.tsx Record any hosted/native check as unverified until actually performed.
 
 - [ ] **Step 5: Review and commit only task-owned changes.** Inspect `git diff` and `git diff --cached`, stage explicit files/hunks from this task, then commit with `git commit -m "feat: provider catalog, official logos and complete ui states"`. Do not include unrelated staged work.
 

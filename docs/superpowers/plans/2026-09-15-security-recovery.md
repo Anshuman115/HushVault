@@ -23,7 +23,6 @@
 - Never provide a background worker the plaintext vault key or password.
 - Unverified providers are disabled with a visible Coming soon tag.
 
-
 ---
 
 ## File ownership and execution
@@ -38,14 +37,17 @@ These tasks are later execution work. Test commands are instructions, not checks
 
 **Interfaces:** Export createLockGeneration():{lock():number;beginUnlock():number;canAccept(generation:number,foreground:boolean):boolean}. Native lifecycle exposes a synchronous opaque privacy cover and a lock event. Integrator coordinates native events and JS session disposal.
 
-- [ ] **Step 1: Add the focused regression test in __tests__/immediate-lock.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
+- [ ] **Step 1: Add the focused regression test in **tests**/immediate-lock.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
 
 ```ts
-test('late fingerprint completion cannot undo a newer lock',()=>{
- const gate=createLockGeneration(); const attempt=gate.beginUnlock();
- gate.lock(); expect(gate.canAccept(attempt,true)).toBe(false);
- const retry=gate.beginUnlock(); expect(gate.canAccept(retry,false)).toBe(false);
- expect(gate.canAccept(retry,true)).toBe(true);
+test('late fingerprint completion cannot undo a newer lock', () => {
+  const gate = createLockGeneration();
+  const attempt = gate.beginUnlock();
+  gate.lock();
+  expect(gate.canAccept(attempt, true)).toBe(false);
+  const retry = gate.beginUnlock();
+  expect(gate.canAccept(retry, false)).toBe(false);
+  expect(gate.canAccept(retry, true)).toBe(true);
 });
 ```
 
@@ -54,10 +56,14 @@ test('late fingerprint completion cannot undo a newer lock',()=>{
 - [ ] **Step 3: Add the typed contract and first implementation kernel.** Imports/types come from this task's interface and the base provider contract.
 
 ```ts
-export function createLockGeneration(){
- let generation=0;
- return {lock:()=>++generation,beginUnlock:()=>generation,
- canAccept:(value:number,foreground:boolean)=>foreground && value===generation};
+export function createLockGeneration() {
+  let generation = 0;
+  return {
+    lock: () => ++generation,
+    beginUnlock: () => generation,
+    canAccept: (value: number, foreground: boolean) =>
+      foreground && value === generation,
+  };
 }
 ```
 
@@ -73,13 +79,13 @@ export function createLockGeneration(){
 
 **Interfaces:** Retain enableBiometricUnlock(vaultKey:Uint8Array):Promise<void>, unlockWithBiometrics():Promise<Uint8Array>, disableBiometricUnlock():Promise<void>. Add classifyBiometricFailure(code:string):'password'|'cancelled' to the native platform module.
 
-- [ ] **Step 1: Add the focused regression test in __tests__/biometric-policy.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
+- [ ] **Step 1: Add the focused regression test in **tests**/biometric-policy.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
 
 ```ts
-test('unavailable and invalidated biometrics offer vault password',()=>{
- expect(classifyBiometricFailure('unavailable')).toBe('password');
- expect(classifyBiometricFailure('key-invalidated')).toBe('password');
- expect(classifyBiometricFailure('user-cancel')).toBe('cancelled');
+test('unavailable and invalidated biometrics offer vault password', () => {
+  expect(classifyBiometricFailure('unavailable')).toBe('password');
+  expect(classifyBiometricFailure('key-invalidated')).toBe('password');
+  expect(classifyBiometricFailure('user-cancel')).toBe('cancelled');
 });
 ```
 
@@ -88,8 +94,10 @@ test('unavailable and invalidated biometrics offer vault password',()=>{
 - [ ] **Step 3: Add the typed contract and first implementation kernel.** Imports/types come from this task's interface and the base provider contract.
 
 ```ts
-export function classifyBiometricFailure(code:string):'password'|'cancelled' {
- return code==='user-cancel' ? 'cancelled' : 'password';
+export function classifyBiometricFailure(
+  code: string,
+): 'password' | 'cancelled' {
+  return code === 'user-cancel' ? 'cancelled' : 'password';
 }
 ```
 
@@ -105,14 +113,17 @@ export function classifyBiometricFailure(code:string):'password'|'cancelled' {
 
 **Interfaces:** Export RecoveryEnvelope={version:1;keyId:string;wrappedVaultKey:EncryptedEnvelope}. Export createRecovery(vaultKey:Uint8Array):Promise<{secret:Uint8Array;envelope:RecoveryEnvelope}>, unlockRecovery(secret:Uint8Array,envelope:RecoveryEnvelope):Promise<Uint8Array>. UI encodes 32-byte secret with base64url and checksum; keyId is digest of secret, never secret itself.
 
-- [ ] **Step 1: Add the focused regression test in __tests__/recovery-key.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
+- [ ] **Step 1: Add the focused regression test in **tests**/recovery-key.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
 
 ```ts
-test('recovery uses a distinct key and rejects a wrong secret',async()=>{
- const key=new Uint8Array(32).fill(7);const recovery=await createRecovery(key);
- expect(await unlockRecovery(recovery.secret,recovery.envelope)).toEqual(key);
- await expect(unlockRecovery(new Uint8Array(32),recovery.envelope)).rejects.toThrow();
- expect(JSON.stringify(recovery.envelope)).not.toContain('secret');
+test('recovery uses a distinct key and rejects a wrong secret', async () => {
+  const key = new Uint8Array(32).fill(7);
+  const recovery = await createRecovery(key);
+  expect(await unlockRecovery(recovery.secret, recovery.envelope)).toEqual(key);
+  await expect(
+    unlockRecovery(new Uint8Array(32), recovery.envelope),
+  ).rejects.toThrow();
+  expect(JSON.stringify(recovery.envelope)).not.toContain('secret');
 });
 ```
 
@@ -121,16 +132,39 @@ test('recovery uses a distinct key and rejects a wrong secret',async()=>{
 - [ ] **Step 3: Add the typed contract and first implementation kernel.** Imports/types come from this task's interface and the base provider contract.
 
 ```ts
-import {encryptBytes,decryptBytes,digestBytes,EncryptedEnvelope} from './vault';
-import {secureRandomBytes} from './random';
-export async function createRecovery(vaultKey:Uint8Array){
- const secret=secureRandomBytes(32);
- return {secret,envelope:{version:1 as const,keyId:digestBytes(secret),
- wrappedVaultKey:await encryptBytes(vaultKey,secret,'hushvault-recovery-v1')}};
+import {
+  encryptBytes,
+  decryptBytes,
+  digestBytes,
+  EncryptedEnvelope,
+} from './vault';
+import { secureRandomBytes } from './random';
+export async function createRecovery(vaultKey: Uint8Array) {
+  const secret = secureRandomBytes(32);
+  return {
+    secret,
+    envelope: {
+      version: 1 as const,
+      keyId: digestBytes(secret),
+      wrappedVaultKey: await encryptBytes(
+        vaultKey,
+        secret,
+        'hushvault-recovery-v1',
+      ),
+    },
+  };
 }
-export async function unlockRecovery(secret:Uint8Array,envelope:RecoveryEnvelope){
- if(secret.length!==32 || envelope.version!==1) throw new Error('Invalid recovery key');
- return decryptBytes(envelope.wrappedVaultKey,secret,'hushvault-recovery-v1');
+export async function unlockRecovery(
+  secret: Uint8Array,
+  envelope: RecoveryEnvelope,
+) {
+  if (secret.length !== 32 || envelope.version !== 1)
+    throw new Error('Invalid recovery key');
+  return decryptBytes(
+    envelope.wrappedVaultKey,
+    secret,
+    'hushvault-recovery-v1',
+  );
 }
 ```
 
@@ -151,4 +185,3 @@ export async function unlockRecovery(secret:Uint8Array,envelope:RecoveryEnvelope
 ## Self-review
 
 This workstream maps to the corresponding sections of the confirmed design. Source API/version pinning remains an execution gate. Example kernels are not represented as complete native integrations; the native, UI and failure acceptance requirements remain mandatory. No implementation or tests were performed during planning.
-

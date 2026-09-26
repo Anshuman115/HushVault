@@ -31,19 +31,44 @@ No app-owned pooled storage. Users select their own accounts or buckets. No auto
 New `src/providers/contracts.ts` defines a provider-neutral boundary; existing `StorageProvider` remains behind transport adapters until migrated.
 
 ```ts
-export type ProviderId = 'google-drive' | 'dropbox' | 'onedrive' | 'box'
-  | 'nextcloud' | 'webdav' | 'hetzner' | 'amazon-s3' | 'cloudflare-r2'
-  | 'backblaze-b2' | 'wasabi' | 'minio-custom' | 'folder';
+export type ProviderId =
+  | 'google-drive'
+  | 'dropbox'
+  | 'onedrive'
+  | 'box'
+  | 'nextcloud'
+  | 'webdav'
+  | 'hetzner'
+  | 'amazon-s3'
+  | 'cloudflare-r2'
+  | 'backblaze-b2'
+  | 'wasabi'
+  | 'minio-custom'
+  | 'folder';
 export type Connection = {
-  version: 2; id: string; provider: ProviderId; accountId: string;
-  accountLabel: string; credentialRef: string; destinationId: string;
+  version: 2;
+  id: string;
+  provider: ProviderId;
+  accountId: string;
+  accountLabel: string;
+  credentialRef: string;
+  destinationId: string;
 };
 export type Access = { token: string; accountId: string; expiresAt?: number };
-export type ConnectResult = { kind: 'connected'; connection: Connection }
+export type ConnectResult =
+  | { kind: 'connected'; connection: Connection }
   | { kind: 'cancelled' };
-export type ProviderErrorCode = 'network' | 'cancelled' | 'consent-required'
-  | 'configuration' | 'forbidden' | 'quota' | 'rate-limit' | 'corrupt'
-  | 'unsupported' | 'account-mismatch';
+export type ProviderErrorCode =
+  | 'network'
+  | 'cancelled'
+  | 'consent-required'
+  | 'configuration'
+  | 'forbidden'
+  | 'quota'
+  | 'rate-limit'
+  | 'corrupt'
+  | 'unsupported'
+  | 'account-mismatch';
 export interface AccountSession {
   connect(signal: AbortSignal): Promise<ConnectResult>;
   acquire(connection: Connection, interactive: boolean): Promise<Access>;
@@ -53,7 +78,10 @@ export type BlobSource = { uri: string; length: number };
 export interface BackupStore {
   put(key: string, source: BlobSource, signal: AbortSignal): Promise<void>;
   get(key: string, targetUri: string, signal: AbortSignal): Promise<void>;
-  list(prefix: string, cursor?: string): Promise<{ keys: string[]; cursor?: string }>;
+  list(
+    prefix: string,
+    cursor?: string,
+  ): Promise<{ keys: string[]; cursor?: string }>;
   remove(key: string): Promise<void>;
 }
 ```
@@ -93,16 +121,16 @@ Use existing BrandMark, Screen, SurfaceCard, Field, Button and SettingRow. Ivory
 
 Settings -> Backup -> active destination summary or "Choose where to back up". Default section: Google Drive, Dropbox, OneDrive and available Box. "Your server" expands Nextcloud/WebDAV/Hetzner. "Advanced storage" expands five S3 choices. "Folder or external drive" opens the native directory picker. A configured-but-unreleased integration shows "Not available in this version" without a working-looking connect button.
 
-| Flow | Screens/actions | Cancel/error behavior |
-| --- | --- | --- |
-| Google | Continue with Google -> native account chooser -> Drive permission if required -> Checking connection -> selected account and destination -> Back up now | Cancel quietly returns to catalog. Missing Play services offers explanation. Denied permission offers Retry. Never substitute an embedded webview. |
-| Dropbox | Continue with Dropbox -> SDK app/browser approval -> Checking connection -> App Folder summary | SDK cancellation returns to catalog. Process death requires restarting a fresh transaction. |
-| OneDrive | Continue with Microsoft -> MSAL account selection/browser/broker -> consent -> app folder summary | Admin restrictions get "Your organization has blocked access"; choose another account only on user action. |
-| Box | Continue with Box -> trusted broker/Box approval -> single-use handoff -> account summary | Broker unavailable returns retryable error. No client-secret input in app. |
-| Nextcloud | Server address -> Open sign-in -> server browser approval -> bounded polling -> directory summary | Stop cancels polling; expired transaction starts over. Validate returned server before sending app password. |
-| WebDAV / Hetzner | Address, username, app password, folder -> Check connection -> save | Field errors inline; certificate error cannot be bypassed by an insecure toggle. |
-| S3 presets | Provider help -> endpoint/region where needed, bucket, access key, secret, optional session token -> Check connection -> save | Preserve typed values on retry, mask secrets, distinguish denied access from missing bucket/region mismatch. |
-| Folder | Native folder picker -> persist grant -> check write/read -> destination label -> back up | Cancel preserves old destination; revoked permission offers Choose folder again. USB removal pauses backup. |
+| Flow             | Screens/actions                                                                                                                                          | Cancel/error behavior                                                                                                                              |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Google           | Continue with Google -> native account chooser -> Drive permission if required -> Checking connection -> selected account and destination -> Back up now | Cancel quietly returns to catalog. Missing Play services offers explanation. Denied permission offers Retry. Never substitute an embedded webview. |
+| Dropbox          | Continue with Dropbox -> SDK app/browser approval -> Checking connection -> App Folder summary                                                           | SDK cancellation returns to catalog. Process death requires restarting a fresh transaction.                                                        |
+| OneDrive         | Continue with Microsoft -> MSAL account selection/browser/broker -> consent -> app folder summary                                                        | Admin restrictions get "Your organization has blocked access"; choose another account only on user action.                                         |
+| Box              | Continue with Box -> trusted broker/Box approval -> single-use handoff -> account summary                                                                | Broker unavailable returns retryable error. No client-secret input in app.                                                                         |
+| Nextcloud        | Server address -> Open sign-in -> server browser approval -> bounded polling -> directory summary                                                        | Stop cancels polling; expired transaction starts over. Validate returned server before sending app password.                                       |
+| WebDAV / Hetzner | Address, username, app password, folder -> Check connection -> save                                                                                      | Field errors inline; certificate error cannot be bypassed by an insecure toggle.                                                                   |
+| S3 presets       | Provider help -> endpoint/region where needed, bucket, access key, secret, optional session token -> Check connection -> save                            | Preserve typed values on retry, mask secrets, distinguish denied access from missing bucket/region mismatch.                                       |
+| Folder           | Native folder picker -> persist grant -> check write/read -> destination label -> back up                                                                | Cancel preserves old destination; revoked permission offers Choose folder again. USB removal pauses backup.                                        |
 
 Connection check writes/reads/removes a random encrypted probe only inside the candidate HushVault namespace. Declare this in the screen copy. Verify returned bytes, not just HTTP 200. If cleanup fails show the residual probe status; it must never delete an unrelated object.
 

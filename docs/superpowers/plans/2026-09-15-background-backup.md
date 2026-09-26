@@ -23,7 +23,6 @@
 - Never provide a background worker the plaintext vault key or password.
 - Unverified providers are disabled with a visible Coming soon tag.
 
-
 ---
 
 ## File ownership and execution
@@ -38,17 +37,25 @@ These tasks are later execution work. Test commands are instructions, not checks
 
 **Interfaces:** Export RevisionEvent = {sequence:number; itemId:string; revisionId:string; kind:'photo'|'video'; reason:'import'|'edit'} and DestinationEpoch = {connectionId:string; startsAfter:number}. Export routeRevision(event:RevisionEvent, epoch:DestinationEpoch, selected:boolean):string|null.
 
-- [ ] **Step 1: Add the focused regression test in __tests__/backup-policy.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
+- [ ] **Step 1: Add the focused regression test in **tests**/backup-policy.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
 
 ```ts
-import {routeRevision} from '../src/backup/policy';
+import { routeRevision } from '../src/backup/policy';
 test('switch never sweeps old photos or automatic videos', () => {
- const epoch={connectionId:'new',startsAfter:10};
- const e={sequence:9,itemId:'i',revisionId:'r',kind:'photo' as const,reason:'import' as const};
- expect(routeRevision(e,epoch,false)).toBeNull();
- expect(routeRevision({...e,sequence:11},epoch,false)).toBe('new');
- expect(routeRevision({...e,sequence:11,kind:'video'},epoch,false)).toBeNull();
- expect(routeRevision({...e,kind:'video'},epoch,true)).toBe('new');
+  const epoch = { connectionId: 'new', startsAfter: 10 };
+  const e = {
+    sequence: 9,
+    itemId: 'i',
+    revisionId: 'r',
+    kind: 'photo' as const,
+    reason: 'import' as const,
+  };
+  expect(routeRevision(e, epoch, false)).toBeNull();
+  expect(routeRevision({ ...e, sequence: 11 }, epoch, false)).toBe('new');
+  expect(
+    routeRevision({ ...e, sequence: 11, kind: 'video' }, epoch, false),
+  ).toBeNull();
+  expect(routeRevision({ ...e, kind: 'video' }, epoch, true)).toBe('new');
 });
 ```
 
@@ -57,9 +64,13 @@ test('switch never sweeps old photos or automatic videos', () => {
 - [ ] **Step 3: Add the typed contract and first implementation kernel.** Imports/types come from this task's interface and the base provider contract.
 
 ```ts
-export function routeRevision(event:RevisionEvent, epoch:DestinationEpoch, selected:boolean):string|null {
- if (event.kind==='video') return selected ? epoch.connectionId : null;
- return event.sequence>epoch.startsAfter ? epoch.connectionId : null;
+export function routeRevision(
+  event: RevisionEvent,
+  epoch: DestinationEpoch,
+  selected: boolean,
+): string | null {
+  if (event.kind === 'video') return selected ? epoch.connectionId : null;
+  return event.sequence > epoch.startsAfter ? epoch.connectionId : null;
 }
 ```
 
@@ -75,14 +86,25 @@ export function routeRevision(event:RevisionEvent, epoch:DestinationEpoch, selec
 
 **Interfaces:** Export PreparedBatch = {id:string; connectionId:string; generation:number; blobs:{key:string;uri:string;length:number;ciphertextDigest:string}[]; snapshot:{key:string;uri:string;length:number;ciphertextDigest:string}}. Native queue methods enqueue(batch):Promise<void>, cancel(connectionId):Promise<void>, status():Promise<{id:string;state:string}[]>. Native BackupTransport provides suspend put(key:String,file:File), acquireNonInteractive(connectionId:String) and cancel().
 
-- [ ] **Step 1: Add the focused regression test in __tests__/backup-batch.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
+- [ ] **Step 1: Add the focused regression test in **tests**/backup-batch.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
 
 ```ts
 test('queue payload never requires an unlocked session', () => {
- const batch={id:'b',connectionId:'c',generation:1,blobs:[],snapshot:{key:'snapshots/s',uri:'file:///private/s',length:1,ciphertextDigest:'abc'}};
- const allowed=['id','connectionId','generation','blobs','snapshot'];
- expect(Object.keys(batch).sort()).toEqual(allowed.sort());
- expect(JSON.stringify(batch)).not.toMatch(/password|vaultKey|refreshToken/);
+  const batch = {
+    id: 'b',
+    connectionId: 'c',
+    generation: 1,
+    blobs: [],
+    snapshot: {
+      key: 'snapshots/s',
+      uri: 'file:///private/s',
+      length: 1,
+      ciphertextDigest: 'abc',
+    },
+  };
+  const allowed = ['id', 'connectionId', 'generation', 'blobs', 'snapshot'];
+  expect(Object.keys(batch).sort()).toEqual(allowed.sort());
+  expect(JSON.stringify(batch)).not.toMatch(/password|vaultKey|refreshToken/);
 });
 ```
 
@@ -113,14 +135,24 @@ WorkManager.getInstance(context).enqueueUniqueWork("backup-$connectionId", Exist
 
 **Interfaces:** Export RestoredRevision={vaultId:string;itemId:string;revisionId:string;digest:string;sourceId:string}. Export mergeRevisions(existing:RestoredRevision[], incoming:RestoredRevision[]):RestoredRevision[]. RestoreSession stages sources through addSource(connection:Connection):Promise<void>, commit(acceptPartial:boolean):Promise<void>, cancel():Promise<void>; no live vault activation until commit.
 
-- [ ] **Step 1: Add the focused regression test in __tests__/restore-session.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
+- [ ] **Step 1: Add the focused regression test in **tests**/restore-session.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
 
 ```ts
-test('same revision deduplicates and edited versions survive',()=>{
- const a={vaultId:'v',itemId:'i',revisionId:'r1',digest:'d1',sourceId:'old'};
- expect(mergeRevisions([a],[{...a,sourceId:'new'}])).toHaveLength(1);
- expect(mergeRevisions([a],[{...a,revisionId:'r2',digest:'d2'}])).toHaveLength(2);
- expect(()=>mergeRevisions([a],[{...a,digest:'other'}])).toThrow('corrupt');
+test('same revision deduplicates and edited versions survive', () => {
+  const a = {
+    vaultId: 'v',
+    itemId: 'i',
+    revisionId: 'r1',
+    digest: 'd1',
+    sourceId: 'old',
+  };
+  expect(mergeRevisions([a], [{ ...a, sourceId: 'new' }])).toHaveLength(1);
+  expect(
+    mergeRevisions([a], [{ ...a, revisionId: 'r2', digest: 'd2' }]),
+  ).toHaveLength(2);
+  expect(() => mergeRevisions([a], [{ ...a, digest: 'other' }])).toThrow(
+    'corrupt',
+  );
 });
 ```
 
@@ -129,15 +161,18 @@ test('same revision deduplicates and edited versions survive',()=>{
 - [ ] **Step 3: Add the typed contract and first implementation kernel.** Imports/types come from this task's interface and the base provider contract.
 
 ```ts
-export function mergeRevisions(existing:RestoredRevision[], incoming:RestoredRevision[]):RestoredRevision[] {
- const result=new Map<string,RestoredRevision>();
- for(const item of [...existing,...incoming]) {
-  const key=JSON.stringify([item.vaultId,item.itemId,item.revisionId]);
-  const prior=result.get(key);
-  if(prior && prior.digest!==item.digest) throw new Error('corrupt');
-  if(!prior) result.set(key,item);
- }
- return [...result.values()];
+export function mergeRevisions(
+  existing: RestoredRevision[],
+  incoming: RestoredRevision[],
+): RestoredRevision[] {
+  const result = new Map<string, RestoredRevision>();
+  for (const item of [...existing, ...incoming]) {
+    const key = JSON.stringify([item.vaultId, item.itemId, item.revisionId]);
+    const prior = result.get(key);
+    if (prior && prior.digest !== item.digest) throw new Error('corrupt');
+    if (!prior) result.set(key, item);
+  }
+  return [...result.values()];
 }
 ```
 
@@ -158,4 +193,3 @@ export function mergeRevisions(existing:RestoredRevision[], incoming:RestoredRev
 ## Self-review
 
 This workstream maps to the corresponding sections of the confirmed design. Source API/version pinning remains an execution gate. Example kernels are not represented as complete native integrations; the native, UI and failure acceptance requirements remain mandatory. No implementation or tests were performed during planning.
-

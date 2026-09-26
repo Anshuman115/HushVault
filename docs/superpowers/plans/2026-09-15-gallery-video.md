@@ -23,7 +23,6 @@
 - Never provide a background worker the plaintext vault key or password.
 - Unverified providers are disabled with a visible Coming soon tag.
 
-
 ---
 
 ## File ownership and execution
@@ -38,11 +37,16 @@ These tasks are later execution work. Test commands are instructions, not checks
 
 **Interfaces:** Export GallerySort='date-asc'|'date-desc'|'name-asc'|'name-desc'|'size-asc'|'size-desc'|'duration-asc'|'duration-desc'|'custom'. Extend VaultItem with optional durationMs and revisionId, manifest with optional customOrder:string[]. Export reorderVisible(order:string[],visibleOrder:string[]):string[]. Sort ties use stable item ID; missing duration last in both directions.
 
-- [ ] **Step 1: Add the focused regression test in __tests__/gallery-order.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
+- [ ] **Step 1: Add the focused regression test in **tests**/gallery-order.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
 
 ```ts
-test('filtered custom order leaves hidden items in place',()=>{
- expect(reorderVisible(['p1','v1','p2','v2'],['v2','v1'])).toEqual(['p1','v2','p2','v1']);
+test('filtered custom order leaves hidden items in place', () => {
+  expect(reorderVisible(['p1', 'v1', 'p2', 'v2'], ['v2', 'v1'])).toEqual([
+    'p1',
+    'v2',
+    'p2',
+    'v1',
+  ]);
 });
 ```
 
@@ -51,10 +55,18 @@ test('filtered custom order leaves hidden items in place',()=>{
 - [ ] **Step 3: Add the typed contract and first implementation kernel.** Imports/types come from this task's interface and the base provider contract.
 
 ```ts
-export function reorderVisible(order:string[],visibleOrder:string[]):string[]{
- const visible=new Set(visibleOrder);
- if(visible.size!==visibleOrder.length || visibleOrder.some(id=>!order.includes(id))) throw new Error('Invalid order');
- let index=0; return order.map(id=>visible.has(id)?visibleOrder[index++]:id);
+export function reorderVisible(
+  order: string[],
+  visibleOrder: string[],
+): string[] {
+  const visible = new Set(visibleOrder);
+  if (
+    visible.size !== visibleOrder.length ||
+    visibleOrder.some(id => !order.includes(id))
+  )
+    throw new Error('Invalid order');
+  let index = 0;
+  return order.map(id => (visible.has(id) ? visibleOrder[index++] : id));
 }
 ```
 
@@ -70,12 +82,15 @@ export function reorderVisible(order:string[],visibleOrder:string[]):string[]{
 
 **Interfaces:** Export VideoRevision={id:string;revisionId:string;kind:'photo'|'video'} and selectVideoRevisions(items:VideoRevision[],ids:string[]):VideoRevision[]. Submit selected revisions through background policy; selection never authorizes later revisions.
 
-- [ ] **Step 1: Add the focused regression test in __tests__/video-selection.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
+- [ ] **Step 1: Add the focused regression test in **tests**/video-selection.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
 
 ```ts
-test('selection is video-only and exact revision',()=>{
- const items=[{id:'v',revisionId:'r1',kind:'video' as const},{id:'p',revisionId:'r1',kind:'photo' as const}];
- expect(selectVideoRevisions(items,['v','p','v'])).toEqual([items[0]]);
+test('selection is video-only and exact revision', () => {
+  const items = [
+    { id: 'v', revisionId: 'r1', kind: 'video' as const },
+    { id: 'p', revisionId: 'r1', kind: 'photo' as const },
+  ];
+  expect(selectVideoRevisions(items, ['v', 'p', 'v'])).toEqual([items[0]]);
 });
 ```
 
@@ -84,8 +99,12 @@ test('selection is video-only and exact revision',()=>{
 - [ ] **Step 3: Add the typed contract and first implementation kernel.** Imports/types come from this task's interface and the base provider contract.
 
 ```ts
-export function selectVideoRevisions(items:VideoRevision[],ids:string[]):VideoRevision[]{
- const selected=new Set(ids);return items.filter(item=>item.kind==='video' && selected.has(item.id));
+export function selectVideoRevisions(
+  items: VideoRevision[],
+  ids: string[],
+): VideoRevision[] {
+  const selected = new Set(ids);
+  return items.filter(item => item.kind === 'video' && selected.has(item.id));
 }
 ```
 
@@ -101,12 +120,14 @@ export function selectVideoRevisions(items:VideoRevision[],ids:string[]):VideoRe
 
 **Interfaces:** Export createPlaybackLease():{invalidate():void;capture():number;isCurrent(token:number):boolean}. Use session lock event from security plan to invalidate lease, stop/release native video and delete private plaintext.
 
-- [ ] **Step 1: Add the focused regression test in __tests__/playback-lease.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
+- [ ] **Step 1: Add the focused regression test in **tests**/playback-lease.test.ts.** Import the named function from its production file and use the existing Jest setup. The example is the first assertion; the additional acceptance cases below must each have a separate test.
 
 ```ts
-test('late decrypted video cannot reopen after locking',()=>{
- const lease=createPlaybackLease();const token=lease.capture();lease.invalidate();
- expect(lease.isCurrent(token)).toBe(false);
+test('late decrypted video cannot reopen after locking', () => {
+  const lease = createPlaybackLease();
+  const token = lease.capture();
+  lease.invalidate();
+  expect(lease.isCurrent(token)).toBe(false);
 });
 ```
 
@@ -115,9 +136,15 @@ test('late decrypted video cannot reopen after locking',()=>{
 - [ ] **Step 3: Add the typed contract and first implementation kernel.** Imports/types come from this task's interface and the base provider contract.
 
 ```ts
-export function createPlaybackLease(){
- let generation=0;return {invalidate:()=>{generation+=1;},capture:()=>generation,
- isCurrent:(token:number)=>token===generation};
+export function createPlaybackLease() {
+  let generation = 0;
+  return {
+    invalidate: () => {
+      generation += 1;
+    },
+    capture: () => generation,
+    isCurrent: (token: number) => token === generation,
+  };
 }
 ```
 
@@ -138,4 +165,3 @@ export function createPlaybackLease(){
 ## Self-review
 
 This workstream maps to the corresponding sections of the confirmed design. Source API/version pinning remains an execution gate. Example kernels are not represented as complete native integrations; the native, UI and failure acceptance requirements remain mandatory. No implementation or tests were performed during planning.
-

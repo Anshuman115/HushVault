@@ -6,17 +6,17 @@ Evidence checked 2026-09-16. The research specification is dated 2026-09-15. Thi
 
 Verified from the current checkout:
 
-| Item | Current value |
-| --- | --- |
-| Android namespace and application ID | `com.veilbox` |
-| `minSdkVersion` | `24` |
-| `compileSdkVersion` | `36` |
-| `targetSdkVersion` | `36` |
-| Kotlin plugin | `2.1.20` |
-| Gradle wrapper | `8.14.3` |
-| AndroidX | enabled |
-| Provider dependencies | none currently declared |
-| Current app callback | `hushvault://oauth/callback` in TypeScript, with a generic `hushvault://oauth` manifest filter |
+| Item                                 | Current value                                                                                  |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Android namespace and application ID | `com.veilbox`                                                                                  |
+| `minSdkVersion`                      | `24`                                                                                           |
+| `compileSdkVersion`                  | `36`                                                                                           |
+| `targetSdkVersion`                   | `36`                                                                                           |
+| Kotlin plugin                        | `2.1.20`                                                                                       |
+| Gradle wrapper                       | `8.14.3`                                                                                       |
+| AndroidX                             | enabled                                                                                        |
+| Provider dependencies                | none currently declared                                                                        |
+| Current app callback                 | `hushvault://oauth/callback` in TypeScript, with a generic `hushvault://oauth` manifest filter |
 
 The generic callback is not evidence for any provider SDK callback. Provider-specific native callbacks below replace it for the relevant provider. The current checkout has no provider client IDs, app keys, signature hashes, or secrets.
 
@@ -52,11 +52,11 @@ For the local account key, use `AuthorizationResult.toGoogleSignInAccount()` onl
 
 ### Registration values and gates
 
-| Value | Status |
-| --- | --- |
-| Android package | Verified: `com.veilbox` |
-| Debug signing SHA-1 | `BLOCKED: not collected` |
-| Play App Signing SHA-1 | `BLOCKED: not collected` |
+| Value                   | Status                    |
+| ----------------------- | ------------------------- |
+| Android package         | Verified: `com.veilbox`   |
+| Debug signing SHA-1     | `BLOCKED: not collected`  |
+| Play App Signing SHA-1  | `BLOCKED: not collected`  |
 | Google Cloud project ID | `BLOCKED: not registered` |
 | Android OAuth client ID | `BLOCKED: not registered` |
 
@@ -97,11 +97,11 @@ The research-selected scopes are `account_info.read`, `files.content.read`, and 
 
 ### Registration values and gates
 
-| Value | Status |
-| --- | --- |
-| Dropbox app key | `BLOCKED: not registered` |
-| Dropbox app type and permissions | `BLOCKED: not registered` |
-| Dropbox app secret | Not required for this client flow and must not be added to these docs |
+| Value                            | Status                                                                |
+| -------------------------------- | --------------------------------------------------------------------- |
+| Dropbox app key                  | `BLOCKED: not registered`                                             |
+| Dropbox app type and permissions | `BLOCKED: not registered`                                             |
+| Dropbox app secret               | Not required for this client flow and must not be added to these docs |
 
 Registration must be completed later in the [Dropbox App Console](https://www.dropbox.com/developers/apps), using Scoped access, App folder, and only the required permissions. No account setup was attempted.
 
@@ -146,12 +146,12 @@ The research-selected delegated scopes are `Files.ReadWrite.AppFolder` and `User
 
 ### Registration values and gates
 
-| Value | Status |
-| --- | --- |
-| Entra application client ID | `BLOCKED: not registered` |
-| Android package | Verified: `com.veilbox` |
-| MSAL Android signature hash | `BLOCKED: not collected` |
-| Audience | Proposed from the research spec: personal plus organization accounts; registration not performed |
+| Value                       | Status                                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------ |
+| Entra application client ID | `BLOCKED: not registered`                                                                        |
+| Android package             | Verified: `com.veilbox`                                                                          |
+| MSAL Android signature hash | `BLOCKED: not collected`                                                                         |
+| Audience                    | Proposed from the research spec: personal plus organization accounts; registration not performed |
 
 The MSAL Android signature hash is not the Google OAuth SHA-1 field. The same signing certificate is involved, but MSAL requires its Android redirect signature-hash representation, encoded in the config URI and unencoded in the manifest path. Never invent either value.
 
@@ -163,4 +163,3 @@ The MSAL Android signature hash is not the Google OAuth SHA-1 field. The same si
 4. MSAL: compile with the local Kotlin 2.1.20, target 36, and Gradle wrapper 8.14.3 against the v8.4.2 release assumptions. This document does not claim that compatibility.
 5. Register provider applications and collect actual IDs and signing hashes. Until then, all registration placeholders are blocked.
 6. Native integration tasks must verify real callback routing, chooser/account behavior, token results, and provider API calls. None were performed for Task 1.
-

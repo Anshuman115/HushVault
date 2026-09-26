@@ -4,21 +4,21 @@ This is a registration handoff for later native integration. It is not an accoun
 
 ## Verified local values
 
-| Value | Status |
-| --- | --- |
-| Android package and application ID | `com.veilbox` |
-| min SDK | `24` |
-| compile SDK | `36` |
-| target SDK | `36` |
-| Kotlin plugin | `2.1.20` |
-| Gradle wrapper | `8.14.3` |
-| Google Android client ID | `BLOCKED: not registered` |
-| Google debug signing SHA-1 | `BLOCKED: not collected` |
-| Google Play signing SHA-1 | `BLOCKED: not collected` |
-| Dropbox app key | `BLOCKED: not registered` |
-| MSAL client ID | `BLOCKED: not registered` |
-| MSAL Android signature hash | `BLOCKED: not collected` |
-| Secrets | Never store in this document or source control |
+| Value                              | Status                                         |
+| ---------------------------------- | ---------------------------------------------- |
+| Android package and application ID | `com.veilbox`                                  |
+| min SDK                            | `24`                                           |
+| compile SDK                        | `36`                                           |
+| target SDK                         | `36`                                           |
+| Kotlin plugin                      | `2.1.20`                                       |
+| Gradle wrapper                     | `8.14.3`                                       |
+| Google Android client ID           | `BLOCKED: not registered`                      |
+| Google debug signing SHA-1         | `BLOCKED: not collected`                       |
+| Google Play signing SHA-1          | `BLOCKED: not collected`                       |
+| Dropbox app key                    | `BLOCKED: not registered`                      |
+| MSAL client ID                     | `BLOCKED: not registered`                      |
+| MSAL Android signature hash        | `BLOCKED: not collected`                       |
+| Secrets                            | Never store in this document or source control |
 
 The current generic callback is `hushvault://oauth/callback`. It is not a provider SDK callback and must not be reused for the native Google, Dropbox, or MSAL flows.
 
@@ -74,4 +74,3 @@ The official v8.4.2 source pins min SDK 24 and compile SDK 36, matching the loca
 This task did not log into provider consoles, register applications, collect fingerprints, install packages, resolve dependencies, run builds, use a device, or operate an account. Those steps belong to later authorized native integration tasks.
 
 Official release and license references are collected in [sdk-evidence.md](sdk-evidence.md).
-
