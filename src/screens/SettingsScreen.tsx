@@ -139,6 +139,12 @@ export function SettingsScreen({
           control={<Icon name="cloud" size={20} color={colors.brand} />}
         />
         <SettingRow
+          title="Recovery key"
+          detail="Create a one-time offline unlock key"
+          onPress={() => navigation.navigate('RecoveryKey')}
+          control={<Icon name="key" size={19} color={colors.brand} />}
+        />
+        <SettingRow
           title="Sync now"
           detail={
             syncing
@@ -147,6 +153,20 @@ export function SettingsScreen({
           }
           onPress={syncNow}
           control={<Icon name="sync" size={19} color={colors.brand} />}
+          hideDivider
+        />
+        <SettingRow
+          title="Backup controls"
+          detail="Choose photos or videos manually"
+          onPress={() => navigation.navigate('Backup')}
+          control={<Icon name="sync" size={19} color={colors.brand} />}
+          hideDivider
+        />
+        <SettingRow
+          title="Restore history"
+          detail="Inspect an older encrypted snapshot safely"
+          onPress={() => navigation.navigate('Restore')}
+          control={<Icon name="clock" size={19} color={colors.brand} />}
           hideDivider
         />
       </SurfaceCard>

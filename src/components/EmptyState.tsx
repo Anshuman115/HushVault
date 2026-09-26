@@ -1,0 +1,52 @@
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { Button } from './Button';
+import { BrandMark } from './BrandMark';
+import { Icon } from './Icon';
+import { colors, spacing, type } from '../theme';
+
+export function EmptyState({ onImport }: { onImport: () => void }) {
+  return (
+    <View
+      accessibilityRole="summary"
+      accessibilityLabel="Your private space is ready. Import media to begin."
+      style={styles.wrap}
+    >
+      <BrandMark size="standard" />
+      <Text style={styles.title}>Your private space is ready.</Text>
+      <Text style={styles.body}>
+        Add your first photo or video. HushVault encrypts it on this device
+        before saving it here.
+      </Text>
+      <View style={styles.action}>
+        <Button
+          label="Import Media"
+          onPress={onImport}
+          icon={<Icon name="import" size={18} color={colors.white} />}
+        />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: {
+    alignItems: 'center',
+    paddingVertical: spacing.xl,
+    marginTop: spacing.md,
+  },
+  title: {
+    ...type.headline,
+    color: colors.textDark,
+    textAlign: 'center',
+    marginTop: spacing.md,
+  },
+  body: {
+    ...type.body,
+    color: colors.muted,
+    textAlign: 'center',
+    marginTop: spacing.sm,
+    maxWidth: 310,
+  },
+  action: { alignSelf: 'stretch', marginTop: spacing.lg },
+});

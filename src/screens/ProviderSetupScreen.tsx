@@ -20,14 +20,22 @@ import {
   loadProviderConfig,
   saveProviderConfig,
 } from '../platform/providerConfig';
-import { connectOAuthProvider, disconnectProvider } from '../auth/providerAuth';
+import {
+  connectOAuthProvider,
+  disconnectProvider,
+  getPendingGoogleRevoke,
+  retryPendingGoogleRevoke,
+} from '../auth/providerAuth';
 import { prepareFolderExport } from '../platform/folderExport';
+import { connectionForManualConfig } from '../providers/connectionStore';
+import { configureFolderBackground } from '../providers/folderStore';
 import {
   PROVIDER_DEFINITIONS,
   ProviderId,
   S3_PRESETS,
 } from '../storage/providerRegistry';
 import { ProviderConfig } from '../domain/providerConfig';
+import { PROVIDER_CATALOG } from '../providers/catalog';
 
 const S3_PROVIDER_IDS: ProviderId[] = [
   'amazon-s3',
@@ -82,6 +90,7 @@ export function ProviderSetupScreen({
   const wide = width >= 520;
   const [provider, setProvider] = useState<ProviderId>('local');
   const [config, setConfig] = useState<ProviderConfig>({ type: 'none' });
+  const [pendingGoogleRevoke, setPendingGoogleRevoke] = useState(false);
   const [connecting, setConnecting] = useState<ProviderId | null>(null);
   const [webdavEndpoint, setWebdavEndpoint] = useState('');
   const [webdavUsername, setWebdavUsername] = useState('');
@@ -100,11 +109,21 @@ export function ProviderSetupScreen({
     () => PROVIDER_DEFINITIONS.filter(entry => entry.group === 'advanced'),
     [],
   );
+  const upcomingProviders = useMemo(
+    () =>
+      PROVIDER_CATALOG.filter(
+        entry =>
+          !entry.available &&
+          !consumerProviders.some(provider => provider.id === entry.id),
+      ),
+    [consumerProviders],
+  );
 
   useEffect(() => {
-    loadProviderConfig()
-      .then(next => {
+    Promise.all([loadProviderConfig(), getPendingGoogleRevoke()])
+      .then(([next, pending]) => {
         setConfig(next);
+        setPendingGoogleRevoke(pending !== null);
         const active = providerIdForConfig(next);
         if (active) setProvider(active);
         if (next.type === 'webdav') {
@@ -143,6 +162,7 @@ export function ProviderSetupScreen({
     setConnecting(providerId);
     try {
       const next = await connectOAuthProvider(providerId);
+      if ('kind' in next) return;
       setConfig(next);
       setProvider(providerId);
       Alert.alert('Connected', 'Your encrypted backup is ready.');
@@ -168,9 +188,33 @@ export function ProviderSetupScreen({
         'Your local vault is unchanged. Remote files were not deleted.',
       );
     } catch (error) {
+      const isLocalDisconnect =
+        error instanceof Error &&
+        (error as Error & { code?: unknown }).code === 'revoke-pending';
+      if (isLocalDisconnect) {
+        setConfig({ type: 'none' });
+        setProvider('local');
+        setPendingGoogleRevoke(true);
+      }
       Alert.alert(
         'Could not disconnect',
         error instanceof Error ? error.message : 'Try again.',
+        isLocalDisconnect
+          ? [{ text: 'Retry', onPress: () => void retryRemoteRevoke() }]
+          : undefined,
+      );
+    }
+  }
+
+  async function retryRemoteRevoke() {
+    try {
+      await retryPendingGoogleRevoke();
+      setPendingGoogleRevoke(false);
+      Alert.alert('Remote revoke complete', 'Google Drive access was revoked.');
+    } catch (error) {
+      Alert.alert(
+        'Retry unavailable',
+        error instanceof Error ? error.message : 'Try again later.',
       );
     }
   }
@@ -187,6 +231,8 @@ export function ProviderSetupScreen({
           encryptedFolder: { directory },
         };
         await saveProviderConfig(next);
+        const connection = await connectionForManualConfig(next);
+        await configureFolderBackground(connection.id, directory);
         setConfig(next);
       } else if (provider === 'webdav') {
         if (!webdavEndpoint || !webdavUsername || !webdavAppPassword)
@@ -244,6 +290,8 @@ export function ProviderSetupScreen({
 
   function renderConsumerCard(entry: (typeof consumerProviders)[number]) {
     const connected = providerIsConnected(config, entry.id);
+    const availability = PROVIDER_CATALOG.find(value => value.id === entry.id);
+    const unavailable = availability?.available === false;
     const action =
       CONSUMER_ACTIONS[entry.label] ?? `Continue with ${entry.label}`;
     return (
@@ -274,12 +322,22 @@ export function ProviderSetupScreen({
                 />
               </>
             ) : (
-              <Button
-                label={action}
-                onPress={() => connect(entry.id)}
-                disabled={connecting !== null}
-                loading={connecting === entry.id}
-              />
+              <>
+                <Button
+                  label={action}
+                  onPress={() => connect(entry.id)}
+                  disabled={connecting !== null || unavailable}
+                  loading={connecting === entry.id}
+                />
+                {unavailable ? (
+                  <Text
+                    accessibilityLabel={`${entry.label} Coming soon`}
+                    style={styles.comingSoon}
+                  >
+                    Coming soon
+                  </Text>
+                ) : null}
+              </>
             )}
           </View>
         </SurfaceCard>
@@ -311,6 +369,16 @@ export function ProviderSetupScreen({
           the media.
         </Text>
       </View>
+
+      {pendingGoogleRevoke ? (
+        <SurfaceCard>
+          <Text style={styles.pendingTitle}>Disconnected locally</Text>
+          <Text style={styles.pendingBody}>
+            Google Drive access still needs remote revocation.
+          </Text>
+          <Button label="Retry remote revoke" onPress={retryRemoteRevoke} />
+        </SurfaceCard>
+      ) : null}
 
       <ArchiveLabel>On this device</ArchiveLabel>
       <View style={styles.providerGrid}>
@@ -408,6 +476,29 @@ export function ProviderSetupScreen({
                 </View>
               </SurfaceCard>
             </Pressable>
+          </View>
+        ))}
+      </View>
+
+      <ArchiveLabel>More providers</ArchiveLabel>
+      <View style={styles.providerGrid}>
+        {upcomingProviders.map(entry => (
+          <View
+            key={entry.id}
+            style={[styles.providerCell, wide && styles.providerCellWide]}
+          >
+            <SurfaceCard padded={false}>
+              <View style={styles.compactCard}>
+                <ProviderMark name={entry.label} />
+                <View style={styles.providerCopy}>
+                  <Text style={styles.providerName}>{entry.label}</Text>
+                  <Text style={styles.providerDescription}>
+                    {entry.unavailableReason ?? 'Available soon.'}
+                  </Text>
+                </View>
+                <Text style={styles.comingSoon}>Coming soon</Text>
+              </View>
+            </SurfaceCard>
           </View>
         ))}
       </View>
@@ -521,6 +612,16 @@ const styles = StyleSheet.create({
   },
   heroTitle: { ...type.title, color: colors.textDark, marginTop: spacing.sm },
   heroBody: { ...type.data, color: colors.muted, marginTop: 4 },
+  pendingTitle: {
+    ...type.bodyBold,
+    color: colors.textDark,
+    marginBottom: spacing.xs,
+  },
+  pendingBody: {
+    ...type.data,
+    color: colors.muted,
+    marginBottom: spacing.md,
+  },
   providerGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -540,6 +641,7 @@ const styles = StyleSheet.create({
   providerCopy: { flex: 1, minWidth: 0 },
   providerName: { ...type.bodyBold, color: colors.textDark },
   providerDescription: { ...type.data, color: colors.muted, marginTop: 3 },
+  comingSoon: { color: colors.muted, fontSize: 11, fontWeight: '700' },
   connectedText: { ...type.dataBold, color: colors.success },
   body: { ...type.body, color: colors.muted, marginBottom: spacing.md },
 });
