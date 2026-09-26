@@ -1,5 +1,6 @@
 import { StorageMetadata, StorageProvider } from './StorageProvider';
 import { signAwsRequestV4, sha256Hex } from './awsSigV4';
+import { dropboxPath } from '../providers/dropboxSession';
 
 export class ConnectorNotReadyError extends Error {
   constructor(message: string) {
@@ -166,6 +167,137 @@ export type GoogleDriveConfig = {
 
 type DriveFile = { id: string; name: string; properties?: StorageMetadata };
 
+type GoogleDriveListFile = DriveFile & {
+  mimeType?: string;
+  trashed?: boolean;
+};
+
+type GoogleDriveListResponse = {
+  files?: GoogleDriveListFile[];
+  nextPageToken?: string;
+};
+
+export type GoogleDriveFolderOptions = {
+  apiBase?: string;
+  fetchImpl?: typeof fetch;
+  persistedDestinationId?: string;
+};
+
+async function listGoogleDriveFiles(
+  accessToken: string,
+  apiBase: string,
+  query: string,
+  fields: string,
+  fetchImpl: typeof fetch,
+): Promise<GoogleDriveListFile[]> {
+  const files: GoogleDriveListFile[] = [];
+  let pageToken: string | undefined;
+  do {
+    const params = new URLSearchParams({
+      q: query,
+      fields: 'nextPageToken,files(' + fields + ')',
+      spaces: 'drive',
+      pageSize: '1000',
+    });
+    if (pageToken) params.set('pageToken', pageToken);
+    const response = await fetchImpl(apiBase + '/files?' + params.toString(), {
+      headers: { Authorization: 'Bearer ' + accessToken },
+    });
+    if (response.status === 401 || response.status === 403)
+      throw new Error('Google Drive rejected the configured access token');
+    if (!response.ok)
+      throw new Error('Google Drive list failed (' + response.status + ')');
+    const body = (await response.json()) as GoogleDriveListResponse;
+    if (Array.isArray(body.files)) files.push(...body.files);
+    pageToken = body.nextPageToken;
+  } while (pageToken);
+  return files;
+}
+
+async function readGoogleDriveFileById(
+  accessToken: string,
+  apiBase: string,
+  id: string,
+  fetchImpl: typeof fetch,
+): Promise<GoogleDriveListFile | null> {
+  const response = await fetchImpl(
+    apiBase +
+      '/files/' +
+      encodeURIComponent(id) +
+      '?fields=id,name,mimeType,trashed',
+    { headers: { Authorization: 'Bearer ' + accessToken } },
+  );
+  if (response.status === 404) return null;
+  if (response.status === 401 || response.status === 403)
+    throw new Error('Google Drive rejected the configured access token');
+  if (!response.ok)
+    throw new Error(
+      'Google Drive folder lookup failed (' + response.status + ')',
+    );
+  return (await response.json()) as GoogleDriveListFile;
+}
+
+export async function resolveGoogleDriveFolder(
+  accessToken: string,
+  options: GoogleDriveFolderOptions = {},
+): Promise<string> {
+  const apiBase = options.apiBase ?? 'https://www.googleapis.com/drive/v3';
+  const fetchImpl = options.fetchImpl ?? fetch;
+  if (options.persistedDestinationId) {
+    const persisted = await readGoogleDriveFileById(
+      accessToken,
+      apiBase,
+      options.persistedDestinationId,
+      fetchImpl,
+    );
+    if (
+      persisted?.id === options.persistedDestinationId &&
+      persisted.mimeType === 'application/vnd.google-apps.folder' &&
+      persisted.trashed !== true
+    )
+      return persisted.id;
+    throw new Error('Google Drive backup folder is no longer available');
+  }
+  const candidates = (
+    await listGoogleDriveFiles(
+      accessToken,
+      apiBase,
+      "name = 'HushVault' and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+      'id,name,mimeType,trashed',
+      fetchImpl,
+    )
+  )
+    .filter(
+      file =>
+        file.mimeType === 'application/vnd.google-apps.folder' &&
+        file.name === 'HushVault' &&
+        file.trashed !== true,
+    )
+    .sort((left, right) => left.id.localeCompare(right.id));
+
+  if (candidates[0]) return candidates[0].id;
+
+  const response = await fetchImpl(apiBase + '/files', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + accessToken,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      name: 'HushVault',
+      mimeType: 'application/vnd.google-apps.folder',
+    }),
+  });
+  if (!response.ok)
+    throw new Error(
+      'Google Drive folder creation failed (' + response.status + ')',
+    );
+  const created = (await response.json()) as { id?: unknown };
+  if (typeof created.id !== 'string' || !created.id)
+    throw new Error('Google Drive did not return a backup folder');
+  return created.id;
+}
+
 export class GoogleDriveStorage implements StorageProvider {
   readonly name = 'Google Drive';
   readonly setupHint =
@@ -200,20 +332,20 @@ export class GoogleDriveStorage implements StorageProvider {
   }
 
   private async findFile(id: string): Promise<DriveFile | null> {
-    const query = encodeURIComponent(
-      `name = '${id}' and '${this.config.folderId}' in parents and trashed = false`,
+    const files = await listGoogleDriveFiles(
+      this.config.accessToken!,
+      this.apiBase,
+      "name = '" +
+        id +
+        "' and '" +
+        this.config.folderId +
+        "' in parents and trashed = false",
+      'id,name,properties',
+      fetch,
     );
-    const response = await fetch(
-      `${this.apiBase}/files?q=${query}&fields=files(id,name,properties)&spaces=drive`,
-      { headers: this.authHeaders() },
+    return (
+      files.sort((left, right) => left.id.localeCompare(right.id))[0] ?? null
     );
-    if (response.status === 401 || response.status === 403) {
-      throw new Error('Google Drive rejected the configured access token');
-    }
-    if (!response.ok)
-      throw new Error(`Google Drive lookup failed (${response.status})`);
-    const body = (await response.json()) as { files: DriveFile[] };
-    return body.files[0] ?? null;
   }
 
   async upload(
@@ -262,20 +394,14 @@ export class GoogleDriveStorage implements StorageProvider {
 
   async list(): Promise<string[]> {
     if (!this.hasCredentials()) this.notReady();
-    const query = encodeURIComponent(
-      `'${this.config.folderId}' in parents and trashed = false`,
+    const files = await listGoogleDriveFiles(
+      this.config.accessToken!,
+      this.apiBase,
+      "'" + this.config.folderId + "' in parents and trashed = false",
+      'id,name',
+      fetch,
     );
-    const response = await fetch(
-      `${this.apiBase}/files?q=${query}&fields=files(id,name)&spaces=drive`,
-      { headers: this.authHeaders() },
-    );
-    if (response.status === 401 || response.status === 403) {
-      throw new Error('Google Drive rejected the configured access token');
-    }
-    if (!response.ok)
-      throw new Error(`Google Drive list failed (${response.status})`);
-    const body = (await response.json()) as { files: DriveFile[] };
-    return body.files.map(file => file.name).sort();
+    return files.map(file => file.name).sort();
   }
 
   async delete(id: string): Promise<void> {
@@ -519,7 +645,8 @@ export class DropboxStorage implements StorageProvider {
 
   private remotePath(name: string): string {
     const root = (this.config.rootPath ?? '').replace(/^\/+|\/+$/g, '');
-    return `/${[root, name].filter(Boolean).join('/')}`;
+    const safeName = dropboxPath(name);
+    return `/${[root, safeName.replace(/^\/+/, '')].filter(Boolean).join('/')}`;
   }
 
   private async rpc(endpoint: string, args: unknown): Promise<Response> {
@@ -586,19 +713,32 @@ export class DropboxStorage implements StorageProvider {
   async list(): Promise<string[]> {
     const root = (this.config.rootPath ?? '').replace(/^\/+|\/+$/g, '');
     const prefix = root ? `${root}/` : '';
-    const response = await this.rpc('files/list_folder', {
+    const names: string[] = [];
+    let response = await this.rpc('files/list_folder', {
       path: root ? `/${root}` : '',
     });
-    if (!response.ok)
-      throw new Error(`Dropbox list failed (${response.status})`);
-    const body = (await response.json()) as {
-      entries: { name: string; '.tag': string }[];
-    };
-    const names = body.entries
-      .filter(entry => entry['.tag'] === 'file')
-      .map(entry => entry.name)
-      .map(name => (name.startsWith(prefix) ? name.slice(prefix.length) : name))
-      .filter(name => !name.endsWith(METADATA_SUFFIX));
+    while (true) {
+      if (!response.ok)
+        throw new Error(`Dropbox list failed (${response.status})`);
+      const body = (await response.json()) as {
+        entries: { name: string; '.tag': string }[];
+        has_more?: boolean;
+        cursor?: string;
+      };
+      names.push(
+        ...body.entries
+          .filter(entry => entry['.tag'] === 'file')
+          .map(entry => entry.name)
+          .map(name =>
+            name.startsWith(prefix) ? name.slice(prefix.length) : name,
+          )
+          .filter(name => !name.endsWith(METADATA_SUFFIX)),
+      );
+      if (!body.has_more || !body.cursor) break;
+      response = await this.rpc('files/list_folder/continue', {
+        cursor: body.cursor,
+      });
+    }
     return names.sort();
   }
 
