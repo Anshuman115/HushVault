@@ -28,6 +28,38 @@ export type PkceRequest = {
   challenge: string;
 };
 
+export class OAuthTokenResponseError extends Error {
+  readonly status: number;
+  readonly oauthError?: string;
+  readonly oauthErrorDescription?: string;
+  readonly responseBody: unknown;
+
+  constructor(status: number, responseBody: unknown) {
+    const body =
+      responseBody && typeof responseBody === 'object'
+        ? (responseBody as {
+            error?: unknown;
+            error_description?: unknown;
+          })
+        : undefined;
+    const oauthError = typeof body?.error === 'string' ? body.error : undefined;
+    const oauthErrorDescription =
+      typeof body?.error_description === 'string'
+        ? body.error_description
+        : undefined;
+    super(
+      `OAuth token exchange failed (${status}${
+        oauthError ? `: ${oauthError}` : ''
+      })`,
+    );
+    this.name = 'OAuthTokenResponseError';
+    this.status = status;
+    this.oauthError = oauthError;
+    this.oauthErrorDescription = oauthErrorDescription;
+    this.responseBody = responseBody;
+  }
+}
+
 function base64Url(bytes: Uint8Array): string {
   return bytesToBase64(bytes)
     .replace(/\+/g, '-')
@@ -104,13 +136,15 @@ async function parseTokenResponse(
   response: Response,
   previous?: OAuthTokens,
 ): Promise<OAuthTokens> {
-  if (!response.ok) throw new Error('OAuth token exchange failed');
-  const payload = (await response.json()) as {
-    access_token?: unknown;
-    refresh_token?: unknown;
-    expires_in?: unknown;
-  };
-  if (typeof payload.access_token !== 'string' || !payload.access_token)
+  const payload = (await response.json().catch(() => undefined)) as
+    | {
+        access_token?: unknown;
+        refresh_token?: unknown;
+        expires_in?: unknown;
+      }
+    | undefined;
+  if (!response.ok) throw new OAuthTokenResponseError(response.status, payload);
+  if (typeof payload?.access_token !== 'string' || !payload.access_token)
     throw new Error('OAuth response did not contain an access token');
   const expiresIn =
     typeof payload.expires_in === 'number' ? payload.expires_in : undefined;

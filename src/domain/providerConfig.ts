@@ -13,6 +13,12 @@ export type OAuthStorageCredentials = {
 
 export type GoogleDriveProviderConfig = OAuthStorageCredentials & {
   folderId: string;
+  /** Missing on legacy configs, which must reconnect before use. */
+  accountId?: string;
+  /** Missing on legacy configs, which must reconnect before use. */
+  accountName?: string;
+  /** Missing on legacy configs, which must reconnect before use. */
+  connectionId?: string;
 };
 
 export type S3PresetId =
@@ -141,6 +147,18 @@ export function parseProviderConfig(raw: string | null): ProviderConfig {
         type: 'google-drive',
         googleDrive: {
           folderId: value.googleDrive!.folderId as string,
+          ...(isString(value.googleDrive?.accountId) &&
+          value.googleDrive.accountId.length > 0
+            ? { accountId: value.googleDrive.accountId }
+            : {}),
+          ...(isString(value.googleDrive?.accountName) &&
+          value.googleDrive.accountName.length > 0
+            ? { accountName: value.googleDrive.accountName }
+            : {}),
+          ...(isString(value.googleDrive?.connectionId) &&
+          value.googleDrive.connectionId.length > 0
+            ? { connectionId: value.googleDrive.connectionId }
+            : {}),
           ...googleCredentials,
         },
       };
