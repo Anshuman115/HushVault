@@ -4,6 +4,7 @@ import type {
   Connection,
   ConnectResult,
 } from './contracts';
+import { isSafeRelativeKey } from './pathSafety';
 
 export type NativeDropboxAccess = {
   accountId: string;
@@ -94,7 +95,7 @@ function cancelledError(): DropboxSessionError {
 }
 
 function cancelNative(native: NativeDropboxSession): void {
-  void native.cancel().catch(() => undefined);
+  native.cancel().catch(() => undefined);
 }
 
 export function createDropboxSession(
@@ -177,11 +178,12 @@ export function createDropboxSession(
       promise,
     };
     refreshFlight = flight;
-    void promise
+    promise
       .then(undefined, () => undefined)
       .then(() => {
         if (refreshFlight === flight) refreshFlight = undefined;
-      });
+      })
+      .catch(() => undefined);
     return promise;
   }
 
@@ -197,16 +199,7 @@ export function createDropboxSession(
 }
 
 export function dropboxPath(key: string): string {
-  if (
-    typeof key !== 'string' ||
-    key.length === 0 ||
-    key.startsWith('/') ||
-    key.includes('\\') ||
-    /[\u0000-\u001f\u007f]/.test(key) ||
-    key
-      .split('/')
-      .some(part => part.length === 0 || part === '.' || part === '..')
-  )
+  if (!isSafeRelativeKey(key))
     throw new DropboxSessionError('configuration', 'configuration');
 
   return `/${key}`;

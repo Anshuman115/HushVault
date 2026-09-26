@@ -47,7 +47,7 @@ export function RestoreScreen({ navigation, session }: ScreenProps<'Restore'>) {
   }, []);
 
   useEffect(() => {
-    void load();
+    load().catch(() => undefined);
   }, [load]);
 
   async function stageSnapshot(key: string) {
@@ -125,7 +125,9 @@ export function RestoreScreen({ navigation, session }: ScreenProps<'Restore'>) {
             key={key}
             accessibilityRole="button"
             accessibilityState={{ selected: selected === key }}
-            onPress={() => void stageSnapshot(key)}
+            onPress={() => {
+              stageSnapshot(key).catch(() => undefined);
+            }}
           >
             <SurfaceCard>
               <View style={styles.row}>

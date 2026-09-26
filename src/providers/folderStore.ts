@@ -5,6 +5,7 @@ import type {
   Connection,
   ConnectResult,
 } from './contracts';
+import { isSafeRelativeKey } from './pathSafety';
 
 export type FolderSelection = { uri: string; label: string };
 
@@ -100,21 +101,6 @@ function normalizeFolderError(error: unknown): unknown {
       );
   }
   return error;
-}
-
-function isSafeRelativeKey(key: string, allowEmpty = false): boolean {
-  if (typeof key !== 'string' || (!allowEmpty && key.length === 0))
-    return false;
-  if (
-    key.startsWith('/') ||
-    key.endsWith('/') ||
-    key.includes('\\') ||
-    /[\u0000-\u001f\u007f]/.test(key)
-  )
-    return false;
-  return key
-    .split('/')
-    .every(part => part.length > 0 && part !== '.' && part !== '..');
 }
 
 function checkedKey(key: string, allowEmpty = false): string {

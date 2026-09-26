@@ -92,7 +92,7 @@ export function BackupScreen({
   }, [session]);
 
   useEffect(() => {
-    void refresh();
+    refresh().catch(() => undefined);
   }, [refresh]);
 
   const photos = useMemo(() => items.filter(isPhoto), [items]);
@@ -253,7 +253,9 @@ export function BackupScreen({
           <View style={styles.actionTop}>
             <Button
               label="Back up photos"
-              onPress={() => void backupItems('photos', photos)}
+              onPress={() => {
+                backupItems('photos', photos).catch(() => undefined);
+              }}
               disabled={photos.length === 0 || !provider}
               loading={busy === 'photos'}
               icon={<Icon name="cloud" size={18} color={colors.white} />}
@@ -280,14 +282,14 @@ export function BackupScreen({
           <View style={styles.actionTop}>
             <Button
               label={`Back up selected videos (${selectedVideos.length})`}
-              onPress={() =>
-                void backupItems(
+              onPress={() => {
+                backupItems(
                   'videos',
                   videos.filter(item =>
                     selectedVideos.some(selected => selected.id === item.id),
                   ),
-                )
-              }
+                ).catch(() => undefined);
+              }}
               disabled={selectedVideos.length === 0 || !provider}
               loading={busy === 'videos'}
               icon={<Icon name="video" size={18} color={colors.white} />}
@@ -343,7 +345,9 @@ export function BackupScreen({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Back up ${item.name}`}
-                  onPress={() => void backupItems('videos', [item])}
+                  onPress={() => {
+                    backupItems('videos', [item]).catch(() => undefined);
+                  }}
                   disabled={!provider || busy !== null}
                   style={styles.singleAction}
                 >

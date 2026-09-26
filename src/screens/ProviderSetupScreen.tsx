@@ -114,7 +114,7 @@ export function ProviderSetupScreen({
       PROVIDER_CATALOG.filter(
         entry =>
           !entry.available &&
-          !consumerProviders.some(provider => provider.id === entry.id),
+          !consumerProviders.some(candidate => candidate.id === entry.id),
       ),
     [consumerProviders],
   );
@@ -200,7 +200,14 @@ export function ProviderSetupScreen({
         'Could not disconnect',
         error instanceof Error ? error.message : 'Try again.',
         isLocalDisconnect
-          ? [{ text: 'Retry', onPress: () => void retryRemoteRevoke() }]
+          ? [
+              {
+                text: 'Retry',
+                onPress: () => {
+                  retryRemoteRevoke().catch(() => undefined);
+                },
+              },
+            ]
           : undefined,
       );
     }

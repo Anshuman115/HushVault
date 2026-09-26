@@ -115,7 +115,7 @@ export function VaultScreen({ session, onLock, onSettings, onOpen }: Props) {
   }, [refresh]);
 
   useEffect(() => {
-    void queueAutomaticBackup();
+    queueAutomaticBackup().catch(() => undefined);
   }, [queueAutomaticBackup]);
 
   async function importMedia() {

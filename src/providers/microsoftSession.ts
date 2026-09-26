@@ -110,7 +110,7 @@ export function createMicrosoftSession(
     const onAbort = () => {
       aborted = true;
       ++generation;
-      void native.cancel().catch(() => undefined);
+      native.cancel().catch(() => undefined);
       resolveAbort?.();
     };
     signal.addEventListener('abort', onAbort, { once: true });
@@ -192,11 +192,12 @@ export function createMicrosoftSession(
       promise,
     };
     flight = current;
-    void promise
+    promise
       .then(undefined, () => undefined)
       .then(() => {
         if (flight === current) flight = undefined;
-      });
+      })
+      .catch(() => undefined);
     return promise;
   }
 

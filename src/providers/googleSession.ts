@@ -111,7 +111,7 @@ export async function connectGoogleAccess(
   let aborted = false;
   const onAbort = () => {
     aborted = true;
-    void native.cancel().catch(() => undefined);
+    native.cancel().catch(() => undefined);
   };
   signal?.addEventListener('abort', onAbort, { once: true });
   try {
