@@ -1,0 +1,166 @@
+package com.hushvault.cloud
+
+import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
+
+private const val HEADROOM_BYTES = 10L * 1024 * 1024
+
+/** [uploaded] and [noRoom] are item ids; [stopped] is true when the stop request ended the run early. */
+data class UploadResult(val uploaded: List<String>, val noRoom: List<String>, val stopped: Boolean)
+
+/**
+ * Cloud operations over the connected [spaces]. [vaultJson] is the plaintext `vault.json` content
+ * and [tempDir] holds encrypted temp files, which survive a stopped upload so it can resume.
+ * Not thread safe: callers serialize every call.
+ */
+class CloudEngine(
+  private val vaultId: String,
+  private val vaultKey: ByteArray,
+  private val vaultJson: ByteArray,
+  private val library: CloudLibrary,
+  private val spaces: List<StorageSpace>,
+  private val tempDir: File,
+) {
+  /**
+   * Uploads every item that is not in the cloud. [isStopped] is checked between items and after
+   * each acknowledged slice. Finished items are catalogued even when the run stops early.
+   */
+  fun upload(isStopped: () -> Boolean, onProgress: (itemId: String, sent: Long, total: Long) -> Unit): UploadResult {
+    val state = library.state()
+    val remaining = spaces.associate { it.info.key to it.freeBytes() }.toMutableMap()
+    val uploaded = mutableMapOf<String, String>()
+    val noRoom = ArrayList<String>()
+    var stopped = false
+    try {
+      for (item in state.items) {
+        if (item.spaceKey != null) continue
+        if (isStopped()) throw CancellationException()
+        val saved = state.pending[item.id]?.takeIf { it.spaceKey in remaining }
+        val space = if (saved != null) {
+          spaces.first { it.info.key == saved.spaceKey }
+        } else {
+          spaces
+            .filter { remaining.getValue(it.info.key) >= item.size + HEADROOM_BYTES }
+            .maxByOrNull { remaining.getValue(it.info.key) }
+        }
+        if (space == null) {
+          noRoom += item.id
+          continue
+        }
+        val key = space.info.key
+        remaining[key] = remaining.getValue(key) - item.size
+        if (saved == null) library.savePending(item.id, Pending(key, null))
+        uploadItem(item.id, space, saved?.session, isStopped, onProgress)
+        uploaded[item.id] = key
+      }
+    } catch (_: CancellationException) {
+      stopped = true
+    }
+    if (uploaded.isNotEmpty()) {
+      writeCatalog(state, state.items.map { if (it.id in uploaded) it.copy(spaceKey = uploaded[it.id]) else it })
+    }
+    return UploadResult(uploaded.keys.toList(), noRoom, stopped)
+  }
+
+  /** Downloads and decrypts a Cloud only item into its local media file. */
+  fun download(id: String) {
+    val space = spaceOf(item(library.state(), id))
+    val temp = File(tempDir, "$id.dl")
+    val dest = library.mediaFile(id)
+    try {
+      space.get("items/$id.enc", temp)
+      CloudCrypto.decryptFile(vaultKey, vaultId, id, temp, dest)
+      library.markDownloaded(id)
+    } catch (e: Exception) {
+      dest.delete()
+      throw e
+    } finally {
+      temp.delete()
+    }
+  }
+
+  fun removeFromCloud(id: String) {
+    val state = library.state()
+    deleteRemote(spaceOf(item(state, id)), id)
+    writeCatalog(state, state.items.map { if (it.id == id) it.copy(spaceKey = null) else it })
+  }
+
+  /** Removes the item from the cloud when it is there, then deletes it locally. */
+  fun delete(id: String) {
+    val state = library.state()
+    val item = item(state, id)
+    if (item.spaceKey != null) {
+      deleteRemote(spaceOf(item), id)
+      writeCatalog(state, state.items.filter { it.id != id })
+    }
+    File(tempDir, "$id.enc").delete()
+    library.deleteItem(id)
+  }
+
+  private fun uploadItem(
+    id: String,
+    space: StorageSpace,
+    session: UploadSession?,
+    isStopped: () -> Boolean,
+    onProgress: (String, Long, Long) -> Unit,
+  ) {
+    // A resumed session needs the exact bytes it started with, so the temp file is not re-encrypted.
+    val media = File(tempDir, "$id.enc")
+    if (session == null) CloudCrypto.encryptFile(vaultKey, vaultId, id, library.mediaFile(id), media)
+    val total = media.length()
+    space.put("items/$id.enc", media, session) {
+      library.savePending(id, Pending(space.info.key, it))
+      onProgress(id, it.offset, total)
+      if (isStopped()) throw CancellationException()
+    }
+    media.delete()
+    val thumb = library.thumbFile(id)
+    if (thumb.exists()) {
+      val sealed = File(tempDir, "$id.thumb.enc")
+      try {
+        CloudCrypto.encryptFile(vaultKey, vaultId, id, thumb, sealed)
+        space.put("thumbs/$id.enc", sealed)
+      } finally {
+        sealed.delete()
+      }
+    }
+    onProgress(id, total, total)
+  }
+
+  /** Writes `catalog.enc` and `vault.json` to every connected space; [items] not in the cloud are left out. */
+  private fun writeCatalog(state: CloudState, items: List<CatalogItem>) {
+    val inCloud = items.filter { it.spaceKey != null }
+    val ids = inCloud.map { it.id }.toSet()
+    val connected = spaces.map { it.info }
+    val catalog = CloudCatalog(
+      state.rev + 1,
+      state.spaces.filter { known -> connected.none { it.key == known.key } } + connected,
+      inCloud,
+      state.order.filter { it in ids },
+    )
+    val catalogFile = File(tempDir, "catalog.enc")
+    val vaultFile = File(tempDir, "vault.json")
+    try {
+      catalogFile.writeBytes(CloudCrypto.encryptCatalog(vaultKey, vaultId, catalog.toJson()))
+      vaultFile.writeBytes(vaultJson)
+      for (space in spaces) {
+        space.put("catalog.enc", catalogFile)
+        space.put("vault.json", vaultFile)
+      }
+    } finally {
+      catalogFile.delete()
+      vaultFile.delete()
+    }
+    library.saveCatalog(catalog)
+  }
+
+  private fun deleteRemote(space: StorageSpace, id: String) {
+    space.delete("items/$id.enc")
+    space.delete("thumbs/$id.enc")
+  }
+
+  private fun item(state: CloudState, id: String) = state.items.first { it.id == id }
+
+  private fun spaceOf(item: CatalogItem) =
+    spaces.firstOrNull { it.info.key == item.spaceKey } ?: error("Storage space ${item.spaceKey} is not connected")
+}

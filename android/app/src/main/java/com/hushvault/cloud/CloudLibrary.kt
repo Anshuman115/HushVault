@@ -1,0 +1,37 @@
+package com.hushvault.cloud
+
+import java.io.File
+
+/** Upload bookkeeping saved before any bytes are sent, so a rerun uses the same space and session. */
+data class Pending(val spaceKey: String, val session: UploadSession?)
+
+/** [items] holds every local item in import order; [CatalogItem.spaceKey] is null until the item is in the cloud. */
+data class CloudState(
+  val rev: Long,
+  val spaces: List<SpaceInfo>,
+  val items: List<CatalogItem>,
+  val order: List<String>,
+  val pending: Map<String, Pending>,
+)
+
+/** The phone side the engine reads and updates. Backed by the local library. */
+interface CloudLibrary {
+  fun state(): CloudState
+
+  fun mediaFile(id: String): File
+
+  fun thumbFile(id: String): File
+
+  fun savePending(id: String, pending: Pending)
+
+  /**
+   * Called after [catalog] reached every connected space. Stores its rev and spaces, gives every
+   * local item the spaceKey it has in the catalog (none when absent) and clears the pending
+   * state of items that are in the catalog.
+   */
+  fun saveCatalog(catalog: CloudCatalog)
+
+  fun markDownloaded(id: String)
+
+  fun deleteItem(id: String)
+}

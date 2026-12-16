@@ -1,0 +1,34 @@
+package com.hushvault.cloud
+
+import java.io.File
+
+/** A connected storage account. [key] is `<type>:<providerAccountId>`. */
+data class SpaceInfo(val key: String, val type: String, val label: String)
+
+/** A resumable upload: the provider session URL and the bytes it has acknowledged. */
+data class UploadSession(val url: String, val offset: Long)
+
+/**
+ * One provider account. Paths are relative to `HushVault/<vaultId>/` in the app's own folder,
+ * for example `items/<id>.enc`. Not thread safe: callers serialize every call.
+ */
+interface StorageSpace {
+  val info: SpaceInfo
+
+  fun freeBytes(): Long
+
+  /**
+   * Uploads [file] to [path], replacing what is there. Continues [resume] when given.
+   * [onProgress] gets the session after it is created and after every acknowledged slice
+   * except the last, so it may throw to stop the upload; the session it saw can resume later.
+   */
+  fun put(path: String, file: File, resume: UploadSession? = null, onProgress: (UploadSession) -> Unit = {})
+
+  fun get(path: String, file: File)
+
+  /** Deleting a missing path does nothing. */
+  fun delete(path: String)
+
+  /** Paths of the files directly under [prefix], for example `items/`. */
+  fun list(prefix: String): List<String>
+}

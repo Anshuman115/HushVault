@@ -1,0 +1,57 @@
+package com.hushvault.cloud
+
+import java.io.File
+
+/** In-memory [CloudLibrary]; items are plain files under [dir]. */
+class FakeLibrary(private val dir: File) : CloudLibrary {
+  var rev = 0L
+  var spaces = emptyList<SpaceInfo>()
+  var items = mutableListOf<CatalogItem>()
+  var order = mutableListOf<String>()
+  val pending = mutableMapOf<String, Pending>()
+  val downloaded = mutableSetOf<String>()
+
+  fun addItem(
+    id: String,
+    name: String,
+    bytes: ByteArray,
+    mimeType: String = "image/jpeg",
+    thumb: ByteArray? = null,
+    declaredSize: Long = bytes.size.toLong(),
+  ) {
+    mediaFile(id).writeBytes(bytes)
+    thumb?.let { thumbFile(id).writeBytes(it) }
+    items += CatalogItem(id, name, "photo", mimeType, declaredSize, "2024-05-01T10:00:00Z", null, null)
+    order += id
+  }
+
+  override fun state() = CloudState(rev, spaces, items.toList(), order.toList(), pending.toMap())
+
+  override fun mediaFile(id: String) = File(dir, "$id.media")
+
+  override fun thumbFile(id: String) = File(dir, "$id.thumb")
+
+  override fun savePending(id: String, pending: Pending) {
+    this.pending[id] = pending
+  }
+
+  override fun saveCatalog(catalog: CloudCatalog) {
+    rev = catalog.rev
+    spaces = catalog.spaces
+    val inCatalog = catalog.items.associateBy { it.id }
+    items = items.map { it.copy(spaceKey = inCatalog[it.id]?.spaceKey) }.toMutableList()
+    inCatalog.keys.forEach { pending.remove(it) }
+  }
+
+  override fun markDownloaded(id: String) {
+    downloaded += id
+  }
+
+  override fun deleteItem(id: String) {
+    items.removeAll { it.id == id }
+    order.remove(id)
+    pending.remove(id)
+    mediaFile(id).delete()
+    thumbFile(id).delete()
+  }
+}

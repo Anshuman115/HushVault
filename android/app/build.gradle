@@ -135,7 +135,11 @@ dependencies {
     implementation("com.facebook.react:react-android")
 
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    // The android.jar stubs of org.json throw in JVM tests.
+    testImplementation("org.json:json:20240303")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

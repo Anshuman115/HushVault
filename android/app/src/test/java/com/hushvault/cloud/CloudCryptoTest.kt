@@ -1,0 +1,99 @@
+package com.hushvault.cloud
+
+import java.io.File
+import java.io.IOException
+import java.util.Random
+import javax.crypto.AEADBadTagException
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class CloudCryptoTest {
+  @get:Rule val tmp = TemporaryFolder()
+
+  private val key = ByteArray(32) { it.toByte() }
+  private val sealedChunk = CHUNK_SIZE + 12 + 16
+
+  private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+
+  private fun encrypted(plain: ByteArray, vaultId: String = "vault", itemId: String = "item"): File {
+    val source = tmp.newFile().apply { writeBytes(plain) }
+    return tmp.newFile().also { CloudCrypto.encryptFile(key, vaultId, itemId, source, it) }
+  }
+
+  private fun decrypt(sealed: File, vaultId: String = "vault", itemId: String = "item"): ByteArray {
+    val out = tmp.newFile()
+    CloudCrypto.decryptFile(key, vaultId, itemId, sealed, out)
+    return out.readBytes()
+  }
+
+  @Test
+  fun hkdfMatchesRfc5869EmptySaltVector() {
+    val okm = CloudCrypto.hkdf(ByteArray(22) { 0x0b }, ByteArray(0))
+    assertEquals("8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d", hex(okm))
+  }
+
+  @Test
+  fun roundTripsAroundChunkBoundaries() {
+    for (size in listOf(0, 1, CHUNK_SIZE - 1, CHUNK_SIZE, CHUNK_SIZE + 1, 2 * CHUNK_SIZE + 5)) {
+      val plain = ByteArray(size).also { Random(size.toLong()).nextBytes(it) }
+      assertArrayEquals("size $size", plain, decrypt(encrypted(plain)))
+    }
+  }
+
+  @Test
+  fun tamperedChunkFailsWithAnError() {
+    val sealed = encrypted(ByteArray(CHUNK_SIZE + 100) { 7 })
+    val bytes = sealed.readBytes()
+    bytes[5 + sealedChunk + 20] = (bytes[5 + sealedChunk + 20] + 1).toByte()
+    sealed.writeBytes(bytes)
+    assertThrows(AEADBadTagException::class.java) { decrypt(sealed) }
+  }
+
+  @Test
+  fun truncationAtAChunkBoundaryFails() {
+    val sealed = encrypted(ByteArray(2 * CHUNK_SIZE + 10) { 3 })
+    sealed.writeBytes(sealed.readBytes().copyOf(5 + sealedChunk))
+    assertThrows(AEADBadTagException::class.java) { decrypt(sealed) }
+  }
+
+  @Test
+  fun reorderedChunksFail() {
+    val sealed = encrypted(ByteArray(2 * CHUNK_SIZE + 10) { 3 })
+    val bytes = sealed.readBytes()
+    val first = bytes.copyOfRange(5, 5 + sealedChunk)
+    val second = bytes.copyOfRange(5 + sealedChunk, 5 + 2 * sealedChunk)
+    System.arraycopy(second, 0, bytes, 5, sealedChunk)
+    System.arraycopy(first, 0, bytes, 5 + sealedChunk, sealedChunk)
+    sealed.writeBytes(bytes)
+    assertThrows(AEADBadTagException::class.java) { decrypt(sealed) }
+  }
+
+  @Test
+  fun fileBoundToItsVaultAndItem() {
+    val sealed = encrypted(ByteArray(50) { 1 })
+    assertThrows(AEADBadTagException::class.java) { decrypt(sealed, itemId = "other") }
+    assertThrows(AEADBadTagException::class.java) { decrypt(sealed, vaultId = "other") }
+  }
+
+  @Test
+  fun unknownFormatVersionIsRejected() {
+    val sealed = encrypted(ByteArray(50) { 1 })
+    sealed.writeBytes(sealed.readBytes().also { it[0] = 2 })
+    assertThrows(IOException::class.java) { decrypt(sealed) }
+  }
+
+  @Test
+  fun catalogRoundTripsAndRejectsTampering() {
+    val plain = "catalog".toByteArray()
+    val sealed = CloudCrypto.encryptCatalog(key, "vault", plain)
+    assertArrayEquals(plain, CloudCrypto.decryptCatalog(key, "vault", sealed))
+    sealed[sealed.size - 1] = (sealed.last() + 1).toByte()
+    assertThrows(AEADBadTagException::class.java) { CloudCrypto.decryptCatalog(key, "vault", sealed) }
+    val fresh = CloudCrypto.encryptCatalog(key, "vault", plain)
+    assertThrows(AEADBadTagException::class.java) { CloudCrypto.decryptCatalog(key, "other", fresh) }
+  }
+}
