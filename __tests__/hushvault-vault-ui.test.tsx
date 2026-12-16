@@ -97,18 +97,13 @@ async function arrange(
   renderer: ReactTestRenderer.ReactTestRenderer,
   text: string,
 ) {
-  alert.mockClear();
   await act(async () => {
     renderer.root
       .findByProps({ accessibilityLabel: 'Arrange gallery' })
       .props.onPress();
   });
-  const options = alert.mock.calls[0][2] as Array<{
-    text: string;
-    onPress?: () => void;
-  }>;
   await act(async () => {
-    options.find(option => option.text === text)?.onPress?.();
+    renderer.root.findByProps({ accessibilityLabel: text }).props.onPress();
     await Promise.resolve();
   });
 }
@@ -150,6 +145,9 @@ test('imported items appear with thumbnails and a duplicate is reported as skipp
   expect(visibleLabels(renderer)).toHaveLength(2);
   expect(hasText(renderer, '0 added, 1 skipped')).toBe(true);
   expect((await listLibrary()).items).toHaveLength(2);
+
+  await refocusScreen();
+  expect(hasText(renderer, '0 added, 1 skipped')).toBe(false);
 });
 
 test('cancelling the picker changes nothing', async () => {

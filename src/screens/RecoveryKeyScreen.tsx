@@ -56,8 +56,12 @@ export function RecoveryKeyScreen({
     if (!key) return;
     setSaving(true);
     try {
-      await saveRecoveryKeyToFile(key);
-      Alert.alert('Recovery key saved', 'Keep the text file somewhere secure.');
+      if (await saveRecoveryKeyToFile(key)) {
+        Alert.alert(
+          'Recovery key saved',
+          'Keep the text file somewhere secure.',
+        );
+      }
     } catch (error) {
       Alert.alert(
         'Could not save recovery key',

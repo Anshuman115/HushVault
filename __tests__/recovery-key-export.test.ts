@@ -1,9 +1,12 @@
-import { saveDocuments } from '@react-native-documents/picker';
+import { errorCodes, saveDocuments } from '@react-native-documents/picker';
 import RNFS from 'react-native-fs';
 import { saveRecoveryKeyToFile } from '../src/platform/recoveryKeyExport';
 
 jest.mock('@react-native-documents/picker', () => ({
   saveDocuments: jest.fn(),
+  errorCodes: { OPERATION_CANCELED: 'OPERATION_CANCELED' },
+  isErrorWithCode: (error: unknown) =>
+    typeof error === 'object' && error !== null && 'code' in error,
 }));
 jest.mock('react-native-fs', () => ({
   __esModule: true,
@@ -45,6 +48,18 @@ test('native export saves the recovery key and removes its temporary source file
     mimeType: 'text/plain',
     fileName: 'HushVault-Recovery-Key.txt',
   });
+  expect(mockedUnlink).toHaveBeenCalledWith(
+    '/cache/HushVault-Recovery-Key.txt',
+  );
+});
+
+test('cancelling the save dialog is silent and still removes the temporary file', async () => {
+  mockedSaveDocuments.mockRejectedValue({
+    code: errorCodes.OPERATION_CANCELED,
+    message: 'user canceled the document picker',
+  });
+
+  await expect(saveRecoveryKeyToFile('ABCD-1234')).resolves.toBe(false);
   expect(mockedUnlink).toHaveBeenCalledWith(
     '/cache/HushVault-Recovery-Key.txt',
   );

@@ -33,6 +33,18 @@ type Props = {
 };
 type Filter = 'all' | 'photo' | 'video';
 
+const sortOptions: Array<{ text: string; value: GallerySort }> = [
+  { text: 'Newest first', value: 'date-desc' },
+  { text: 'Oldest first', value: 'date-asc' },
+  { text: 'Name A to Z', value: 'name-asc' },
+  { text: 'Name Z to A', value: 'name-desc' },
+  { text: 'Largest first', value: 'size-desc' },
+  { text: 'Smallest first', value: 'size-asc' },
+  { text: 'Longest video first', value: 'duration-desc' },
+  { text: 'Shortest video first', value: 'duration-asc' },
+  { text: 'Custom order', value: 'custom' },
+];
+
 export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -44,6 +56,7 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
   const [refreshing, setRefreshing] = useState(true);
   const [busy, setBusy] = useState(false);
   const [sortMode, setSortMode] = useState<GallerySort>('date-desc');
+  const [sortOpen, setSortOpen] = useState(false);
   const [customOrder, setCustomOrder] = useState<string[]>([]);
 
   const refresh = useCallback(async () => {
@@ -59,6 +72,7 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
 
   useFocusEffect(
     useCallback(() => {
+      setNotice('');
       refresh();
     }, [refresh]),
   );
@@ -90,28 +104,6 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
     } finally {
       setBusy(false);
     }
-  }
-
-  function chooseSort() {
-    const options: Array<{ text: string; value: GallerySort }> = [
-      { text: 'Newest first', value: 'date-desc' },
-      { text: 'Oldest first', value: 'date-asc' },
-      { text: 'Name A to Z', value: 'name-asc' },
-      { text: 'Name Z to A', value: 'name-desc' },
-      { text: 'Largest first', value: 'size-desc' },
-      { text: 'Smallest first', value: 'size-asc' },
-      { text: 'Longest video first', value: 'duration-desc' },
-      { text: 'Shortest video first', value: 'duration-asc' },
-      { text: 'Custom order', value: 'custom' },
-    ];
-    Alert.alert(
-      'Arrange your gallery',
-      'Choose how HushVault displays your private media.',
-      options.map(option => ({
-        text: option.text,
-        onPress: () => setSortMode(option.value),
-      })),
-    );
   }
 
   async function moveCustomItem(itemId: string, direction: -1 | 1) {
@@ -209,13 +201,37 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Arrange gallery"
-                onPress={chooseSort}
+                accessibilityState={{ expanded: sortOpen }}
+                onPress={() => setSortOpen(open => !open)}
                 style={styles.sortButton}
               >
                 <Icon name="sort" size={16} color={colors.brand} />
                 <Text style={styles.sortText}>Arrange</Text>
               </Pressable>
             </View>
+            {sortOpen ? (
+              <View style={styles.orderPanel}>
+                <Text style={styles.orderTitle}>Arrange your gallery</Text>
+                {sortOptions.map(option => (
+                  <Pressable
+                    key={option.value}
+                    accessibilityRole="button"
+                    accessibilityLabel={option.text}
+                    accessibilityState={{ selected: option.value === sortMode }}
+                    onPress={() => {
+                      setSortMode(option.value);
+                      setSortOpen(false);
+                    }}
+                    style={styles.orderRow}
+                  >
+                    <Text style={styles.orderName}>{option.text}</Text>
+                    {option.value === sortMode ? (
+                      <Icon name="check" size={18} color={colors.brand} />
+                    ) : null}
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
             {sortMode === 'custom' && filtered.length ? (
               <View style={styles.orderPanel}>
                 <Text style={styles.orderTitle}>Custom order</Text>
