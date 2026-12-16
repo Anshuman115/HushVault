@@ -13,12 +13,14 @@ type Source = {
 let sources = new Map<string, Source>();
 let items: LibraryItem[] = [];
 let order: string[] = [];
+let digests = new Map<string, string>();
 let counter = 0;
 
 export function resetLibrary() {
   sources = new Map();
   items = [];
   order = [];
+  digests = new Map();
   counter = 0;
 }
 
@@ -35,13 +37,12 @@ export function seedItem(
     mimeType: 'image/jpeg',
     size: 1024,
     takenAt: '2024-01-01T00:00:00.000Z',
-    importedAt: '2024-01-01T00:00:00.000Z',
-    digest: `digest-${partial.id}`,
     fileUri: `file:///library/media/${partial.id}.jpg`,
     thumbUri: `file:///library/thumbs/${partial.id}.jpg`,
     ...partial,
   });
   order.push(partial.id);
+  digests.set(partial.id, `digest-${partial.id}`);
 }
 
 export async function importMedia(uris: string[]) {
@@ -49,7 +50,7 @@ export async function importMedia(uris: string[]) {
   let skipped = 0;
   for (const uri of uris) {
     const source = sources.get(uri);
-    if (!source || items.some(item => item.digest === source.digest)) {
+    if (!source || [...digests.values()].includes(source.digest)) {
       skipped += 1;
       continue;
     }
@@ -59,12 +60,12 @@ export async function importMedia(uris: string[]) {
       name: source.name,
       kind: source.kind,
       mimeType: source.kind === 'photo' ? 'image/jpeg' : 'video/mp4',
-      digest: source.digest,
       takenAt: source.takenAt ?? '2025-01-01T00:00:00.000Z',
     });
+    digests.set(id, source.digest);
     added.push(items[items.length - 1]);
   }
-  return { added, skipped };
+  return { added, skipped, failed: 0 };
 }
 
 export async function listLibrary() {
@@ -78,4 +79,5 @@ export async function setLibraryOrder(ids: string[]) {
 export async function deleteLibraryItem(id: string) {
   items = items.filter(item => item.id !== id);
   order = order.filter(value => value !== id);
+  digests.delete(id);
 }

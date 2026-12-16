@@ -5,25 +5,14 @@ import { colors, spacing, type } from '../theme';
 export function PrivacyFact({
   icon,
   label,
-  detail,
-  dark = false,
 }: {
   icon: React.ReactNode;
   label: string;
-  detail?: string;
-  dark?: boolean;
 }) {
   return (
     <View style={styles.row}>
-      <View style={[styles.icon, dark && styles.iconDark]}>{icon}</View>
-      <View style={styles.copy}>
-        <Text style={[styles.label, dark && styles.darkText]}>{label}</Text>
-        {detail ? (
-          <Text style={[styles.detail, dark && styles.darkMuted]}>
-            {detail}
-          </Text>
-        ) : null}
-      </View>
+      <View style={styles.icon}>{icon}</View>
+      <Text style={styles.label}>{label}</Text>
     </View>
   );
 }
@@ -36,10 +25,5 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   icon: { width: 28, alignItems: 'center' },
-  iconDark: {},
-  copy: { flex: 1 },
-  label: { ...type.body, color: colors.textDark },
-  detail: { ...type.data, color: colors.muted, marginTop: 2 },
-  darkText: { color: colors.ivory },
-  darkMuted: { color: colors.sage },
+  label: { ...type.body, color: colors.textDark, flex: 1 },
 });

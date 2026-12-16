@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image, Platform, StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import { colors } from '../theme';
 
 type Props = {
@@ -8,10 +8,7 @@ type Props = {
 };
 
 const sizes = { compact: 28, standard: 64, large: 88 };
-const logoSource =
-  Platform.OS === 'web'
-    ? { uri: '/hushvault-logo.png' }
-    : require('../../assets/hushvault-logo.png');
+const logoSource = require('../../assets/hushvault-logo.png');
 
 export function BrandMark({ size = 'standard', tone = 'light' }: Props) {
   const dimension = sizes[size];

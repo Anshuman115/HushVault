@@ -93,7 +93,6 @@ class LibraryStore(private val context: Context) {
 
   init {
     listOf(mediaDir, thumbsDir, tmpDir).forEach { it.mkdirs() }
-    File(root, ".nomedia").createNewFile()
     tmpDir.listFiles()?.forEach { it.delete() }
     catalog = load()
     // A crash between moving files and writing the catalog leaves files without an item.

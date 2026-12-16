@@ -214,9 +214,7 @@ function App() {
               )}
             </Stack.Screen>
             <Stack.Screen name="MediaDetail">
-              {props => (
-                <MediaDetailScreen {...props} session={session} onLock={lock} />
-              )}
+              {props => <MediaDetailScreen {...props} />}
             </Stack.Screen>
             <Stack.Screen name="Settings">
               {props => (

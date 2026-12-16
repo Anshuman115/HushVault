@@ -9,11 +9,10 @@ colors:
   paper: '#ffffff'
   paper-warm: '#efede6'
   brand: '#426f5b'
-  primary: '#426f5b'
   brand-dark: '#2d4d3f'
   sage: '#b7ccb9'
   sage-soft: '#e1eae2'
-  text: '#17221e'
+  text-dark: '#17221e'
   muted: '#65716b'
   faint: '#8c9891'
   border: '#d9e0da'
@@ -21,23 +20,19 @@ colors:
   danger: '#b64940'
   danger-deep: '#8c332c'
   success: '#4c9b68'
-  warning: '#b57925'
 typography:
   display:
     fontFamily: 'sans-serif'
     fontSize: '32px'
     lineHeight: '38px'
-    fontWeight: 700
   headline:
     fontFamily: 'sans-serif'
     fontSize: '24px'
     lineHeight: '30px'
-    fontWeight: 700
   title:
     fontFamily: 'sans-serif'
     fontSize: '17px'
     lineHeight: '24px'
-    fontWeight: 600
   body:
     fontFamily: 'sans-serif'
     fontSize: '15px'
@@ -60,11 +55,9 @@ typography:
 rounded:
   sm: '10px'
   md: '14px'
-  lg: '18px'
   card: '18px'
   pill: '999px'
 spacing:
-  xs: '6px'
   sm: '10px'
   md: '16px'
   lg: '24px'
@@ -85,7 +78,7 @@ components:
     rounded: '{rounded.card}'
   input:
     backgroundColor: '{colors.paper-warm}'
-    textColor: '{colors.text}'
+    textColor: '{colors.text-dark}'
     rounded: '{rounded.sm}'
 ---
 
@@ -115,13 +108,14 @@ as `HushVault`, with `Vault` highlighted in brand green when space allows.
 
 ## Layout
 
-Use a centered content measure of 600px on wide screens with 18px to 24px side
-padding on phones. A screen generally follows this order: branded header, title
+Forms and settings use a centered content measure of 600px with 24px side
+padding. A screen generally follows this order: branded header, title
 and supporting copy, grouped content, then the primary action. Touch targets are
 at least 44dp.
 
-The vault uses a two-column media grid with rounded tiles. The bottom navigation
-has Vault, Photos, and Settings. Filters use a pill tab control. Import remains a
+The vault uses a media grid of 2 to 5 columns by screen width, centered at up to
+1100px, with rounded tiles. Filters use a pill tab
+control. Import remains a
 clear floating action so the primary task is visible without hiding the media.
 
 ## Components

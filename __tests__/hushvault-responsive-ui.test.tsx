@@ -80,14 +80,16 @@ test.each([2, 3, 4, 5])(
   async columns => {
     const tree = await render(
       <VaultCard
-        item={
-          {
-            id: 'test',
-            name: 'Test photo.png',
-            mimeType: 'image/png',
-            size: 128,
-          } as never
-        }
+        item={{
+          id: 'test',
+          name: 'Test photo.png',
+          kind: 'photo',
+          mimeType: 'image/png',
+          size: 128,
+          takenAt: '2024-01-01T00:00:00.000Z',
+          fileUri: 'file:///library/media/test.png',
+          thumbUri: null,
+        }}
         index={0}
         columns={columns}
         onPress={jest.fn()}
@@ -102,11 +104,11 @@ test.each([2, 3, 4, 5])(
   },
 );
 
-test('connection inputs expose their labels to assistive technology', async () => {
+test('password field exposes its label to assistive technology', async () => {
   const tree = await render(
-    <Field label="Endpoint" value="" onChangeText={jest.fn()} />,
+    <Field label="Password" value="" onChangeText={jest.fn()} />,
   );
   expect(
-    tree.root.findAllByProps({ accessibilityLabel: 'Endpoint' }).length,
+    tree.root.findAllByProps({ accessibilityLabel: 'Password' }).length,
   ).toBeGreaterThan(0);
 });

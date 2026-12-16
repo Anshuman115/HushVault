@@ -1,9 +1,8 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { Alert, Image } from 'react-native';
+import { NavigationContext } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
-import { EmptyState } from '../src/components/EmptyState';
-import { PillTabs } from '../src/components/PillTabs';
 import { VaultScreen } from '../src/screens/VaultScreen';
 import { MediaDetailScreen } from '../src/screens/MediaDetailScreen';
 import { pickMedia } from '../src/platform/mediaPicker';
@@ -23,6 +22,24 @@ jest.mock('react-native-video', () => 'Video');
 const insets = { top: 0, right: 0, bottom: 0, left: 0 };
 let alert: jest.SpyInstance;
 const renderers: ReactTestRenderer.ReactTestRenderer[] = [];
+const listeners: Record<string, Array<() => void>> = { focus: [], blur: [] };
+const navigation = {
+  isFocused: () => true,
+  addListener: (event: string, listener: () => void) => {
+    listeners[event].push(listener);
+    return () => {
+      listeners[event].splice(listeners[event].indexOf(listener), 1);
+    };
+  },
+} as never;
+
+async function refocusScreen() {
+  await act(async () => {
+    listeners.blur.slice().forEach(listener => listener());
+    listeners.focus.slice().forEach(listener => listener());
+    await Promise.resolve();
+  });
+}
 
 beforeEach(() => {
   resetLibrary();
@@ -39,13 +56,15 @@ async function renderVault() {
   let renderer!: ReactTestRenderer.ReactTestRenderer;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <SafeAreaInsetsContext.Provider value={insets}>
-        <VaultScreen
-          onLock={jest.fn()}
-          onSettings={jest.fn()}
-          onOpen={jest.fn()}
-        />
-      </SafeAreaInsetsContext.Provider>,
+      <NavigationContext.Provider value={navigation}>
+        <SafeAreaInsetsContext.Provider value={insets}>
+          <VaultScreen
+            onLock={jest.fn()}
+            onSettings={jest.fn()}
+            onOpen={jest.fn()}
+          />
+        </SafeAreaInsetsContext.Provider>
+      </NavigationContext.Provider>,
     );
     await Promise.resolve();
   });
@@ -97,30 +116,6 @@ async function arrange(
 function hasText(renderer: ReactTestRenderer.ReactTestRenderer, text: string) {
   return renderer.root.findAllByProps({ children: text }).length > 0;
 }
-
-test('vault controls expose HushVault media filters and import action', () => {
-  let renderer!: ReturnType<typeof ReactTestRenderer.create>;
-  act(() => {
-    renderer = ReactTestRenderer.create(
-      <>
-        <PillTabs
-          tabs={[
-            { key: 'photo', label: 'Photos' },
-            { key: 'video', label: 'Videos' },
-            { key: 'all', label: 'All' },
-          ]}
-          selected="all"
-          onChange={jest.fn()}
-        />
-        <EmptyState onImport={jest.fn()} />
-      </>,
-    );
-  });
-  expect(renderer.root.findByProps({ children: 'Photos' })).toBeTruthy();
-  expect(renderer.root.findByProps({ children: 'Videos' })).toBeTruthy();
-  expect(renderer.root.findByProps({ children: 'All' })).toBeTruthy();
-  expect(renderer.root.findByProps({ children: 'Import Media' })).toBeTruthy();
-});
 
 test('imported items appear with thumbnails and a duplicate is reported as skipped', async () => {
   addSource('content://a', { name: 'a.jpg', kind: 'photo', digest: 'da' });
@@ -174,7 +169,6 @@ test('sorts by name and by date taken', async () => {
     id: 'a',
     name: 'Gamma.jpg',
     takenAt: '2024-01-01T00:00:00.000Z',
-    importedAt: '2030-01-01T00:00:00.000Z',
   });
   seedItem({ id: 'c', name: 'Alpha.jpg', takenAt: '2024-02-01T00:00:00.000Z' });
   const renderer = await renderVault();
@@ -244,8 +238,6 @@ async function renderDetail(id: string, goBack = jest.fn()) {
   const props = {
     route: { params: { id } },
     navigation: { goBack },
-    session: {},
-    onLock: jest.fn(),
   } as unknown as React.ComponentProps<typeof MediaDetailScreen>;
   let renderer!: ReactTestRenderer.ReactTestRenderer;
   await act(async () => {
@@ -287,6 +279,8 @@ test('a photo opens from its stored file and a video plays from its stored file'
 test('deleting an item after confirmation removes it from the library', async () => {
   seedItem({ id: 'keep', name: 'keep.jpg' });
   seedItem({ id: 'gone', name: 'gone.jpg' });
+  const vault = await renderVault();
+  expect(visibleLabels(vault)).toHaveLength(2);
   const { renderer, goBack } = await renderDetail('gone');
 
   await act(async () => {
@@ -306,6 +300,6 @@ test('deleting an item after confirmation removes it from the library', async ()
   const library = await listLibrary();
   expect(library.items.map(item => item.id)).toEqual(['keep']);
   expect(library.order).toEqual(['keep']);
-  const vault = await renderVault();
+  await refocusScreen();
   expect(visibleLabels(vault)).toEqual(['Photo: keep.jpg']);
 });

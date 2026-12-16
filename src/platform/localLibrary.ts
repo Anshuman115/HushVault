@@ -7,9 +7,7 @@ export type LibraryItem = {
   mimeType: string;
   size: number;
   takenAt: string;
-  importedAt: string;
   durationMs?: number;
-  digest: string;
   fileUri: string;
   thumbUri: string | null;
 };
@@ -17,7 +15,7 @@ export type LibraryItem = {
 type NativeLocalLibrary = {
   importUris(
     uris: string[],
-  ): Promise<{ added: LibraryItem[]; skipped: number }>;
+  ): Promise<{ added: LibraryItem[]; skipped: number; failed: number }>;
   list(): Promise<{ items: LibraryItem[]; order: string[] }>;
   setOrder(ids: string[]): Promise<void>;
   deleteItem(id: string): Promise<void>;

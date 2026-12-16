@@ -79,8 +79,6 @@ export function sortItems<T extends GalleryItem>(
     .map(value => value.item);
 }
 
-export const sortGalleryItems = sortItems;
-
 export function reorderVisible(
   order: string[],
   visibleOrder: string[],

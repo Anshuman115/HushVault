@@ -23,7 +23,6 @@ Creating a vault draws a random 32-byte vault key and wraps it with a key derive
 `LocalLibrary` (Kotlin) owns `filesDir/library/`:
 
 ```text
-.nomedia
 catalog.json     items and custom order; written to a temp file, then renamed
 media/<id>.<ext> the photo or video as a normal file
 thumbs/<id>.jpg  thumbnail, at most 512 px on the long side

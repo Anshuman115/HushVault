@@ -21,7 +21,7 @@ No account, no backend, no sign-up. Media stays on the phone behind the app lock
 ## Operating Context
 
 - Android 14 and later.
-- The Android document picker imports photos and videos into app-private storage with a `.nomedia` marker.
+- The Android document picker imports photos and videos into app-private storage. Import keeps a copy and does not remove the original from the phone's gallery.
 - A password creates or unlocks the vault. The recovery key is the only way back if the password is lost.
 - Optional fingerprint unlock sits behind Android Keystore, with the password always available.
 - The app auto-locks after a timeout and when it leaves the foreground; `FLAG_SECURE` blocks screenshots and recent-task previews.

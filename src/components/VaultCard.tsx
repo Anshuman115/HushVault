@@ -3,6 +3,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { LibraryItem } from '../platform/localLibrary';
 import { colors, radius, type } from '../theme';
 import { Icon } from './Icon';
+import { formatBytes } from '../domain/formatBytes';
 
 type Props = {
   item: LibraryItem;
@@ -60,11 +61,6 @@ export function VaultCard({ item, onPress, index, columns = 3 }: Props) {
       </Text>
     </Pressable>
   );
-}
-
-function formatBytes(value: number): string {
-  if (value < 1024 * 1024) return `${Math.max(1, Math.round(value / 1024))} KB`;
-  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 const styles = StyleSheet.create({

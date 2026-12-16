@@ -18,7 +18,6 @@ Private photo and video vault for Android, built with React Native 0.81 and Type
 - `src/screens`, `src/components`, `src/theme.ts`, `src/navigation`: UI. Style with the tokens in `src/theme.ts` (colors, spacing, type).
 - `src/domain`: pure app logic with no React or native imports.
 - `src/crypto`: vault key derivation (scrypt), AES-256-GCM envelopes, recovery key.
-- `src/auth`: OAuth PKCE helpers.
 - `src/platform`: thin wrappers over native modules and React Native libraries. `localLibrary.ts` is the only code that touches the `LocalLibrary` native module.
 - `android/app/src/main/java/com/hushvault`: Kotlin native modules, registered in `MainApplication.kt`. `library/` owns the media library: plain files and a `catalog.json` under `filesDir/library`, written only by that module.
 - `__tests__`: Jest tests, `<area>.test.ts(x)`.

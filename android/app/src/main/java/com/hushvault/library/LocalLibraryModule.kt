@@ -22,8 +22,8 @@ class LocalLibraryModule(
 
   override fun getName(): String = "LocalLibrary"
 
-  init {
-    executor.execute { store }
+  override fun invalidate() {
+    executor.shutdown()
   }
 
   @ReactMethod
@@ -32,17 +32,19 @@ class LocalLibraryModule(
     run(promise) {
       val added = Arguments.createArray()
       var skipped = 0
+      var failed = 0
       for (uri in list) {
-        val item = try {
-          store.importUri(Uri.parse(uri))
+        try {
+          val item = store.importUri(Uri.parse(uri))
+          if (item == null) skipped += 1 else added.pushMap(item.toMap())
         } catch (_: Exception) {
-          null
+          failed += 1
         }
-        if (item == null) skipped += 1 else added.pushMap(item.toMap())
       }
       Arguments.createMap().apply {
         putArray("added", added)
         putInt("skipped", skipped)
+        putInt("failed", failed)
       }
     }
   }
@@ -91,9 +93,7 @@ class LocalLibraryModule(
     putString("mimeType", mimeType)
     putDouble("size", size.toDouble())
     putString("takenAt", takenAt)
-    putString("importedAt", importedAt)
     if (durationMs != null) putDouble("durationMs", durationMs.toDouble())
-    putString("digest", digest)
     putString("fileUri", "file://${media.absolutePath}")
     putString("thumbUri", if (thumb.exists()) "file://${thumb.absolutePath}" else null)
   }

@@ -106,7 +106,7 @@ export function RecoveryKeyScreen({
           This key can unlock your vault if you forget the password. HushVault
           cannot recover it for you.
         </Text>
-        <Note tone="info">
+        <Note>
           Generate a new key if the old one may have been exposed. The previous
           key will stop working.
         </Note>

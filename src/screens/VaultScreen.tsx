@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   Alert,
   FlatList,
@@ -23,11 +24,7 @@ import {
   setLibraryOrder,
 } from '../platform/localLibrary';
 import { pickMedia } from '../platform/mediaPicker';
-import {
-  GallerySort,
-  reorderVisible,
-  sortGalleryItems,
-} from '../domain/galleryOrder';
+import { GallerySort, reorderVisible, sortItems } from '../domain/galleryOrder';
 
 type Props = {
   onLock: () => void;
@@ -60,21 +57,28 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
     }
   }, []);
 
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
+  useFocusEffect(
+    useCallback(() => {
+      refresh();
+    }, [refresh]),
+  );
 
   async function importMedia() {
     setBusy(true);
+    setNotice('');
     try {
       const uris = await pickMedia();
       if (!uris.length) return;
-      const { added, skipped } = await importLibraryMedia(uris);
+      const { added, skipped, failed } = await importLibraryMedia(uris);
       await refresh();
       setNotice(
-        skipped
-          ? `${added.length} added, ${skipped} skipped`
-          : `${added.length} added`,
+        [
+          `${added.length} added`,
+          skipped && `${skipped} skipped`,
+          failed && `${failed} could not be read`,
+        ]
+          .filter(Boolean)
+          .join(', '),
       );
     } catch (error) {
       Alert.alert(
@@ -133,7 +137,7 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
     }
   }
 
-  const filtered = sortGalleryItems(items, sortMode, customOrder).filter(
+  const filtered = sortItems(items, sortMode, customOrder).filter(
     item => filter === 'all' || item.kind === filter,
   );
   return (
@@ -261,7 +265,7 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
               </Text>
             </View>
           ) : (
-            <EmptyState onImport={importMedia} />
+            <EmptyState onImport={importMedia} busy={busy} />
           )
         }
         refreshControl={

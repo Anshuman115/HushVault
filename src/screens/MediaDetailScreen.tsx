@@ -16,13 +16,15 @@ import {
   LibraryItem,
   listLibrary,
 } from '../platform/localLibrary';
-import { ScreenProps } from '../navigation/types';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { RootStackParamList } from '../navigation/types';
+import { formatBytes } from '../domain/formatBytes';
 import { colors, radius, spacing, type } from '../theme';
 
 export function MediaDetailScreen({
   route,
   navigation,
-}: ScreenProps<'MediaDetail'>) {
+}: NativeStackScreenProps<RootStackParamList, 'MediaDetail'>) {
   const [item, setItem] = useState<LibraryItem | null>(null);
   const [videoError, setVideoError] = useState(false);
   const reveal = useRef(new Animated.Value(0)).current;
@@ -39,15 +41,13 @@ export function MediaDetailScreen({
 
   useEffect(() => {
     let active = true;
-    listLibrary()
-      .then(
-        library =>
-          active &&
-          setItem(
-            library.items.find(value => value.id === route.params.id) ?? null,
-          ),
-      )
-      .catch(() => undefined);
+    listLibrary().then(
+      library =>
+        active &&
+        setItem(
+          library.items.find(value => value.id === route.params.id) ?? null,
+        ),
+    );
     return () => {
       active = false;
     };
@@ -131,15 +131,9 @@ export function MediaDetailScreen({
           />
         ) : (
           <View style={styles.placeholder}>
-            <Icon
-              name={isVideo ? 'video' : 'photo'}
-              size={44}
-              color={colors.sage}
-            />
+            <Icon name="video" size={44} color={colors.sage} />
             <Text style={styles.placeholderText}>
-              {isVideo
-                ? 'This video could not be played on this device.'
-                : 'Preview could not be opened.'}
+              This video could not be played on this device.
             </Text>
           </View>
         )}
@@ -175,12 +169,6 @@ export function MediaDetailScreen({
   );
 }
 
-function formatBytes(value: number): string {
-  return value < 1024 * 1024
-    ? `${Math.max(1, Math.round(value / 1024))} KB`
-    : `${(value / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 const styles = StyleSheet.create({
   back: {
     width: 48,
@@ -188,15 +176,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  codeChip: {
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.sm,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    backgroundColor: colors.forestSoft,
-  },
-  codeChipText: { ...type.label, color: colors.muted, fontSize: 9 },
   frame: {
     marginTop: spacing.lg,
     backgroundColor: colors.forestDeep,
