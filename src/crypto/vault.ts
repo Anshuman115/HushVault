@@ -36,7 +36,6 @@ const KDF_OPTIONS = {
   r: 8,
   p: 1,
   dkLen: 32 as const,
-  maxmem: 128 * 16_384 * 8 + 1024,
 };
 
 function validateKdfConfig(config: VaultConfig): void {
