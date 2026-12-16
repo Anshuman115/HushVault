@@ -1,13 +1,16 @@
-export type GallerySort =
-  | 'date-asc'
-  | 'date-desc'
-  | 'name-asc'
-  | 'name-desc'
-  | 'size-asc'
-  | 'size-desc'
-  | 'duration-asc'
-  | 'duration-desc'
-  | 'custom';
+export const GALLERY_SORTS = [
+  'date-asc',
+  'date-desc',
+  'name-asc',
+  'name-desc',
+  'size-asc',
+  'size-desc',
+  'duration-asc',
+  'duration-desc',
+  'custom',
+] as const;
+
+export type GallerySort = (typeof GALLERY_SORTS)[number];
 
 export type GalleryItem = {
   id: string;

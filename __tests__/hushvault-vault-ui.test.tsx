@@ -18,6 +18,15 @@ jest.mock('../src/platform/localLibrary', () =>
 );
 jest.mock('../src/platform/mediaPicker', () => ({ pickMedia: jest.fn() }));
 jest.mock('react-native-video', () => 'Video');
+let mockPreferencesFile: string | null = null;
+jest.mock('react-native-fs', () => ({
+  DocumentDirectoryPath: '/documents',
+  exists: async () => mockPreferencesFile !== null,
+  readFile: async () => mockPreferencesFile,
+  writeFile: async (_path: string, contents: string) => {
+    mockPreferencesFile = contents;
+  },
+}));
 
 const insets = { top: 0, right: 0, bottom: 0, left: 0 };
 let alert: jest.SpyInstance;
@@ -42,6 +51,7 @@ async function refocusScreen() {
 }
 
 beforeEach(() => {
+  mockPreferencesFile = null;
   resetLibrary();
   jest.mocked(pickMedia).mockReset();
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
@@ -229,6 +239,22 @@ test('custom order is saved and still applies after the screen is reopened', asy
     'Photo: first.jpg',
     'Photo: third.jpg',
     'Photo: second.jpg',
+  ]);
+});
+
+test('the chosen sort is restored when the screen is rendered again', async () => {
+  seedItem({ id: 'b', name: 'Beta.jpg', takenAt: '2024-03-01T00:00:00.000Z' });
+  seedItem({ id: 'a', name: 'Alpha.jpg', takenAt: '2024-01-01T00:00:00.000Z' });
+  let renderer = await renderVault();
+
+  await arrange(renderer, 'Name A to Z');
+  await act(async () => renderer.unmount());
+  renderers.pop();
+  renderer = await renderVault();
+
+  expect(visibleLabels(renderer)).toEqual([
+    'Photo: Alpha.jpg',
+    'Photo: Beta.jpg',
   ]);
 });
 

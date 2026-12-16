@@ -12,7 +12,7 @@ import {
 } from '../domain/vaultSession';
 import { ScreenProps } from '../navigation/types';
 import { colors, spacing, type } from '../theme';
-import { lockTimeoutLabel, nextLockTimeoutMs } from '../domain/lockPreferences';
+import { lockTimeoutLabel, nextLockTimeoutMs } from '../domain/preferences';
 
 export function SettingsScreen({
   navigation,

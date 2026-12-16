@@ -32,11 +32,8 @@ import {
   VaultSession,
 } from './src/domain/vaultSession';
 import { loadVaultConfig } from './src/platform/secureConfig';
-import {
-  loadLockTimeoutMs,
-  saveLockTimeoutMs,
-} from './src/platform/lockPreferences';
-import { DEFAULT_LOCK_TIMEOUT_MS } from './src/domain/lockPreferences';
+import { loadPreferences, savePreferences } from './src/platform/preferences';
+import { DEFAULT_LOCK_TIMEOUT_MS } from './src/domain/preferences';
 import type { RootStackParamList } from './src/navigation/types';
 import { createLockGeneration } from './src/domain/lockGeneration';
 import { systemDialogIsOpen } from './src/platform/systemDialog';
@@ -77,8 +74,8 @@ function App() {
           setLocked(exists);
         })
         .catch(() => setHasVault(false)),
-      loadLockTimeoutMs()
-        .then(setLockTimeoutMsState)
+      loadPreferences()
+        .then(preferences => setLockTimeoutMsState(preferences.lockTimeoutMs))
         .catch(() => undefined),
       biometricUnlockIsAvailable()
         .then(setBiometricAvailable)
@@ -88,7 +85,7 @@ function App() {
 
   function setLockTimeoutMs(next: number) {
     setLockTimeoutMsState(next);
-    saveLockTimeoutMs(next).catch(() => undefined);
+    savePreferences({ lockTimeoutMs: next }).catch(() => undefined);
   }
 
   useEffect(() => {

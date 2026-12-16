@@ -11,9 +11,11 @@ jest.mock(
 jest.mock('../src/platform/secureConfig', () => ({
   loadVaultConfig: jest.fn().mockResolvedValue({}),
 }));
-jest.mock('../src/platform/lockPreferences', () => ({
-  loadLockTimeoutMs: jest.fn().mockResolvedValue(60000),
-  saveLockTimeoutMs: jest.fn(),
+jest.mock('../src/platform/preferences', () => ({
+  loadPreferences: jest
+    .fn()
+    .mockResolvedValue({ lockTimeoutMs: 60000, gallerySort: 'date-desc' }),
+  savePreferences: jest.fn(),
 }));
 jest.mock('../src/domain/vaultSession', () => ({
   biometricUnlockIsAvailable: jest.fn().mockResolvedValue(false),

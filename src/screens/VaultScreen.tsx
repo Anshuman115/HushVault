@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   Alert,
@@ -25,6 +25,7 @@ import {
 } from '../platform/localLibrary';
 import { pickMedia } from '../platform/mediaPicker';
 import { GallerySort, reorderVisible, sortItems } from '../domain/galleryOrder';
+import { loadPreferences, savePreferences } from '../platform/preferences';
 
 type Props = {
   onLock: () => void;
@@ -58,6 +59,10 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
   const [sortMode, setSortMode] = useState<GallerySort>('date-desc');
   const [sortOpen, setSortOpen] = useState(false);
   const [customOrder, setCustomOrder] = useState<string[]>([]);
+
+  useEffect(() => {
+    loadPreferences().then(preferences => setSortMode(preferences.gallerySort));
+  }, []);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -221,6 +226,9 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
                     onPress={() => {
                       setSortMode(option.value);
                       setSortOpen(false);
+                      savePreferences({ gallerySort: option.value }).catch(
+                        () => undefined,
+                      );
                     }}
                     style={styles.orderRow}
                   >
@@ -300,7 +308,7 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
           />
         )}
       />
-      {items.length ? (
+      {items.length && !sortOpen ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Import Media"
