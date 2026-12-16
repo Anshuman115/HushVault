@@ -15,6 +15,7 @@ import com.hushvault.cloud.CloudCatalog
 import com.hushvault.cloud.CloudLibrary
 import com.hushvault.cloud.CloudState
 import com.hushvault.cloud.Pending
+import com.hushvault.cloud.RemovalResult
 import com.hushvault.cloud.SpaceInfo
 import com.hushvault.cloud.UploadSession
 import org.json.JSONArray
@@ -199,12 +200,23 @@ class LibraryStore(private val root: File) : CloudLibrary {
   @Synchronized
   override fun markDownloaded(id: String) = update(id) { it.copy(hasLocalCopy = true) }
 
-  /** Deletes the media file and keeps the thumbnail; only an item that is in the cloud may lose its local copy. */
   @Synchronized
-  fun removeLocalCopy(id: String) {
-    require(find(id).spaceKey != null) { "Item $id is not in the cloud" }
-    update(id) { it.copy(hasLocalCopy = false) }
-    mediaFile(id).delete()
+  override fun hasLocalCopy(id: String) = find(id).hasLocalCopy
+
+  /**
+   * Deletes the media file of each Uploaded item of [ids] (in the cloud, with a local copy) and keeps its
+   * thumbnail. Every other item is skipped, so an item that is not in the cloud never loses its only copy.
+   */
+  @Synchronized
+  fun removeLocalCopies(ids: List<String>): RemovalResult {
+    val wanted = ids.toSet()
+    val removed = catalog.items.filter { it.id in wanted && it.spaceKey != null && it.hasLocalCopy }
+    val removedIds = removed.map { it.id }.toSet()
+    if (removed.isNotEmpty()) {
+      save(catalog.copy(items = catalog.items.map { if (it.id in removedIds) it.copy(hasLocalCopy = false) else it }))
+      removed.forEach { mediaFile(it).delete() }
+    }
+    return RemovalResult(removed.map { it.id }, wanted.filter { it !in removedIds }, emptyList())
   }
 
   /** Returns the new item, or null when the file is skipped (unsupported or already stored). */

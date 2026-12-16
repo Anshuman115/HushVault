@@ -21,6 +21,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { formatBytes } from '../domain/formatBytes';
 import { markActivity } from '../domain/activity';
+import { requireRemoved } from '../domain/removalResult';
 import { colors, radius, spacing, type } from '../theme';
 
 export function MediaDetailScreen({
@@ -104,7 +105,10 @@ export function MediaDetailScreen({
       `The file leaves this phone. The item stays in ${place} and shows as Cloud only. Tap it to download again.`,
       'Remove',
       async () => {
-        await removeFromPhone(selected.id);
+        requireRemoved(
+          await removeFromPhone([selected.id]),
+          'The item is no longer uploaded.',
+        );
         navigation.goBack();
       },
     );
@@ -115,7 +119,10 @@ export function MediaDetailScreen({
       `The encrypted copy is deleted from ${place}. The item stays on this phone.`,
       'Remove',
       async () => {
-        await removeFromCloud(selected.id);
+        requireRemoved(
+          await removeFromCloud([selected.id]),
+          `Connect ${selected.spaceLabel} to delete its cloud copy`,
+        );
         setItem({ ...selected, state: 'onPhone', spaceLabel: null });
       },
     );
@@ -135,7 +142,10 @@ export function MediaDetailScreen({
       }. This cannot be undone. Flash storage deletion cannot be guaranteed.`,
       'Delete',
       async () => {
-        await deleteFromBoth(selected.id);
+        requireRemoved(
+          await deleteFromBoth([selected.id]),
+          `Connect ${selected.spaceLabel} to delete its cloud copy`,
+        );
         navigation.goBack();
       },
     );

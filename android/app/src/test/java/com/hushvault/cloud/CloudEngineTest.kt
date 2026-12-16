@@ -62,7 +62,7 @@ class CloudEngineTest {
 
   private fun bytes(size: Int, seed: Long = 1) = ByteArray(size).also { Random(seed).nextBytes(it) }
 
-  private fun run(engine: CloudEngine) = engine.upload({ false }, { _, _, _ -> })
+  private fun run(engine: CloudEngine) = engine.upload(library.items.map { it.id }.toSet(), { false }, { _, _, _ -> })
 
   private fun catalog(drive: FakeDrive) = JSONObject(
     String(CloudCrypto.decryptCatalog(key, VAULT, drive.file(VAULT, "catalog.enc")!!.bytes.toByteArray())),
@@ -218,7 +218,8 @@ class CloudEngineTest {
     library.addItem(itemId("b"), "b.jpg", bytes(1000, 4))
     var sent = 0L
 
-    val first = engine(space(driveA, "a")).upload({ sent >= 256 * 1024 }, { _, offset, _ -> sent = offset })
+    val both = setOf(itemId("a"), itemId("b"))
+    val first = engine(space(driveA, "a")).upload(both, { sent >= 256 * 1024 }, { _, offset, _ -> sent = offset })
 
     assertTrue(first.stopped)
     assertEquals(emptyList<String>(), first.uploaded)
@@ -228,7 +229,7 @@ class CloudEngineTest {
     assertNull(driveA.file(VAULT, "items/${itemId("a")}.enc"))
     assertTrue(File(tempDir, "${itemId("a")}.enc").exists())
 
-    val second = engine(space(driveA, "a")).upload({ false }, { _, _, _ -> })
+    val second = engine(space(driveA, "a")).upload(both, { false }, { _, _, _ -> })
 
     assertEquals(listOf(itemId("a"), itemId("b")), second.uploaded)
     assertEquals("gdrive:a", spaceKeyOf(itemId("a")))
@@ -273,13 +274,29 @@ class CloudEngineTest {
   }
 
   @Test
+  fun uploadOfAGivenIdListLeavesOtherOnPhoneItemsOnPhone() {
+    for (name in listOf("a", "b", "c")) library.addItem(itemId(name), "$name.jpg", bytes(1000))
+    val progress = ArrayList<String>()
+
+    val result = engineAB().upload(setOf(itemId("c"), itemId("a")), { false }, { id, _, _ -> progress += id })
+
+    assertEquals(listOf(itemId("a"), itemId("c")), result.uploaded)
+    assertEquals(listOf(itemId("a"), itemId("c")), progress.distinct())
+    assertNull(spaceKeyOf(itemId("b")))
+    assertFalse(uploadedTo(driveA, itemId("b")) || uploadedTo(driveB, itemId("b")))
+    assertEquals(2, catalog(driveA).getJSONArray("items").length())
+    assertTrue(library.mediaFile(itemId("b")).exists())
+  }
+
+  @Test
   fun removeFromCloudDeletesRemoteFilesAndClearsTheSpaceKey() {
     library.addItem(itemId("a"), "a.jpg", bytes(100), thumb = bytes(50))
     library.addItem(itemId("b"), "b.jpg", bytes(100))
     run(engineAB())
 
-    engineAB().removeFromCloud(itemId("a"))
+    val result = engineAB().removeFromCloud(listOf(itemId("a")))
 
+    assertEquals(RemovalResult(listOf(itemId("a")), emptyList(), emptyList()), result)
     assertFalse(listOf(driveA, driveB).any { uploadedTo(it, itemId("a")) || it.file(VAULT, "thumbs/${itemId("a")}.enc") != null })
     assertNull(spaceKeyOf(itemId("a")))
     assertNotNull(spaceKeyOf(itemId("b")))
@@ -291,24 +308,110 @@ class CloudEngineTest {
   }
 
   @Test
-  fun deleteRemovesCloudCopyCatalogEntryAndLocalItem() {
+  fun deleteFromBothRemovesCloudCopyCatalogEntryAndLocalItem() {
     library.addItem(itemId("a"), "a.jpg", bytes(100))
     run(engine(space(driveA, "a")))
     library.addItem(itemId("local-only"), "l.jpg", bytes(100))
 
-    engine(space(driveA, "a")).delete(itemId("a"))
+    val first = engine(space(driveA, "a")).deleteFromBoth(listOf(itemId("a")))
 
+    assertEquals(listOf(itemId("a")), first.done)
     assertNull(driveA.file(VAULT, "items/${itemId("a")}.enc"))
     assertEquals(listOf(itemId("local-only")), library.items.map { it.id })
     assertEquals(0, catalog(driveA).getJSONArray("items").length())
     val rev = library.rev
     val requestsBefore = driveA.requests.size
 
-    engine(space(driveA, "a")).delete(itemId("local-only"))
+    val second = engine(space(driveA, "a")).deleteFromBoth(listOf(itemId("local-only")))
 
+    assertEquals(listOf(itemId("local-only")), second.done)
     assertEquals(emptyList<String>(), library.items.map { it.id })
     assertEquals(rev, library.rev)
     assertEquals(requestsBefore, driveA.requests.size)
+  }
+
+  @Test
+  fun removeFromCloudOnAMixedListSkipsWhatIsNotAnUploadedItemOnAConnectedSpace() {
+    for (name in listOf("up", "onphone", "cloudonly", "elsewhere")) library.addItem(itemId(name), "$name.jpg", bytes(100), thumb = bytes(50))
+    engine(space(driveA, "a")).upload(setOf(itemId("up"), itemId("cloudonly"), itemId("elsewhere")), { false }, { _, _, _ -> })
+    library.mediaFile(itemId("cloudonly")).delete()
+    library.items = library.items.map { if (it.id == itemId("elsewhere")) it.copy(spaceKey = "gdrive:gone") else it }.toMutableList()
+
+    val result = engine(space(driveA, "a")).removeFromCloud(
+      listOf(itemId("up"), itemId("onphone"), itemId("cloudonly"), itemId("elsewhere"), itemId("unknown"), itemId("up")),
+    )
+
+    assertEquals(listOf(itemId("up")), result.done)
+    assertEquals(listOf(itemId("onphone"), itemId("cloudonly"), itemId("elsewhere"), itemId("unknown")), result.skipped)
+    assertTrue(result.failed.isEmpty())
+    assertNull(spaceKeyOf(itemId("up")))
+    // A Remove never takes the last copy: Cloud only and disconnected items keep their cloud files.
+    assertTrue(uploadedTo(driveA, itemId("cloudonly")))
+    assertNotNull(spaceKeyOf(itemId("cloudonly")))
+    assertNotNull(spaceKeyOf(itemId("elsewhere")))
+    assertTrue(library.mediaFile(itemId("onphone")).exists())
+    assertEquals(2, library.rev)
+    assertEquals(2, catalog(driveA).getJSONArray("items").length())
+  }
+
+  @Test
+  fun deleteFromBothOnAMixedListDeletesWhatItCanAndSkipsADisconnectedSpace() {
+    for (name in listOf("up", "onphone", "cloudonly", "elsewhere")) library.addItem(itemId(name), "$name.jpg", bytes(100))
+    engine(space(driveA, "a")).upload(setOf(itemId("up"), itemId("cloudonly"), itemId("elsewhere")), { false }, { _, _, _ -> })
+    library.mediaFile(itemId("cloudonly")).delete()
+    library.items = library.items.map { if (it.id == itemId("elsewhere")) it.copy(spaceKey = "gdrive:gone") else it }.toMutableList()
+
+    val result = engine(space(driveA, "a")).deleteFromBoth(listOf(itemId("up"), itemId("onphone"), itemId("cloudonly"), itemId("elsewhere")))
+
+    assertEquals(listOf(itemId("up"), itemId("onphone"), itemId("cloudonly")), result.done)
+    assertEquals(listOf(itemId("elsewhere")), result.skipped)
+    assertEquals(listOf(itemId("elsewhere")), library.items.map { it.id })
+    assertEquals(2, library.rev)
+    assertEquals(listOf(itemId("elsewhere")), (0 until catalog(driveA).getJSONArray("items").length()).map { catalog(driveA).getJSONArray("items").getJSONObject(it).getString("id") })
+  }
+
+  @Test
+  fun aFailingRemoteDeleteLandsInFailedLeavesThatItemAloneAndWritesTheCatalogOnce() {
+    for (name in listOf("a", "b", "c")) library.addItem(itemId(name), "$name.jpg", bytes(100))
+    run(engine(space(driveA, "a")))
+    val bad = driveA.file(VAULT, "items/${itemId("b")}.enc")!!.id
+    driveA.fail = { request, _ -> request.method == "DELETE" && request.path!!.endsWith("/$bad") }
+    val revBefore = library.rev
+
+    val result = engine(space(driveA, "a")).removeFromCloud(listOf(itemId("a"), itemId("b"), itemId("c")))
+
+    assertEquals(listOf(itemId("a"), itemId("c")), result.done)
+    assertEquals(1, result.failed.size)
+    assertEquals(itemId("b"), result.failed[0].id)
+    assertTrue(result.failed[0].reason.isNotBlank())
+    assertEquals("gdrive:a", spaceKeyOf(itemId("b")))
+    assertNull(spaceKeyOf(itemId("a")))
+    assertNull(spaceKeyOf(itemId("c")))
+    assertEquals(revBefore + 1, library.rev)
+    assertEquals(itemId("b"), catalog(driveA).getJSONArray("items").getJSONObject(0).getString("id"))
+    assertEquals(1, catalog(driveA).getJSONArray("items").length())
+
+    val allFail = engine(space(driveA, "a")).deleteFromBoth(listOf(itemId("b")))
+
+    assertEquals(emptyList<String>(), allFail.done)
+    assertEquals(itemId("b"), allFail.failed.single().id)
+    assertEquals(revBefore + 1, library.rev)
+    assertTrue(library.items.any { it.id == itemId("b") })
+  }
+
+  @Test
+  fun cloudRemovalsAreRejectedWhileAnUploadRunIsActive() {
+    library.addItem(itemId("a"), "a.jpg", bytes(100))
+    run(engineAB())
+    UploadState.begin(listOf(itemId("a")), 100)
+    try {
+      assertThrows(IllegalStateException::class.java) { engineAB().removeFromCloud(listOf(itemId("a"))) }
+      assertThrows(IllegalStateException::class.java) { engineAB().deleteFromBoth(listOf(itemId("a"))) }
+    } finally {
+      UploadState.status = UploadStatus()
+    }
+    assertNotNull(spaceKeyOf(itemId("a")))
+    assertTrue(uploadedTo(driveA, itemId("a")) || uploadedTo(driveB, itemId("a")))
   }
 
   @Test
@@ -346,8 +449,8 @@ class CloudEngineTest {
       library.items = mutableListOf(CatalogItem(hostile, "n", "photo", "image/jpeg", 1, "2024-05-01T10:00:00Z", null, "gdrive:a", sha256Hex(ByteArray(1))))
       val engine = engineAB()
       assertThrows(IllegalArgumentException::class.java) { engine.download(hostile) }
-      assertThrows(IllegalArgumentException::class.java) { engine.removeFromCloud(hostile) }
-      assertThrows(IllegalArgumentException::class.java) { engine.delete(hostile) }
+      assertThrows(IllegalArgumentException::class.java) { engine.removeFromCloud(listOf(hostile)) }
+      assertThrows(IllegalArgumentException::class.java) { engine.deleteFromBoth(listOf(hostile)) }
       library.items = mutableListOf(library.items[0].copy(spaceKey = null))
       assertThrows(IllegalArgumentException::class.java) { run(engine) }
     }
@@ -506,7 +609,7 @@ class CloudEngineTest {
   @Test
   fun attachingASpaceWithoutACatalogStillPublishesToIt() {
     val phone = newPhone().apply { addItem(itemId("one"), "one.jpg", bytes(100)) }
-    phoneEngine(phone, space(driveA, "a")).upload({ false }, { _, _, _ -> })
+    phoneEngine(phone, space(driveA, "a")).upload(setOf(itemId("one")), { false }, { _, _, _ -> })
 
     phoneEngine(phone, space(driveA, "a"), space(driveB, "b")).attach("gdrive:b")
 

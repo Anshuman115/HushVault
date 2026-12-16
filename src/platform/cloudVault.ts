@@ -1,6 +1,7 @@
 import { NativeModules, PermissionsAndroid } from 'react-native';
 import { bytesToBase64 } from '../crypto/encoding';
 import type { VaultConfig } from '../crypto/vault';
+import type { RemovalResult } from '../domain/removalResult';
 import { withSystemDialog } from './systemDialog';
 
 export type StorageSpace = {
@@ -17,6 +18,13 @@ export type UploadStatus = {
   totalItems: number;
   sentBytes: number;
   totalBytes: number;
+  /** Ids of the active or last run, in upload order. */
+  runIds: string[];
+  /** The item being sent; null between runs. */
+  currentId: string | null;
+  /** Bytes sent and total bytes of the current item, so itemSentBytes / itemTotalBytes is its progress. */
+  itemSentBytes: number;
+  itemTotalBytes: number;
   /** Names of items no storage space had room for. */
   noRoom: string[];
   stopped: boolean;
@@ -39,15 +47,15 @@ type NativeCloudVault = {
   listSpaces(): Promise<StorageSpace[]>;
   connectGoogleDrive(): Promise<StorageSpace | null>;
   disconnectSpace(spaceKey: string): Promise<void>;
-  startUpload(): Promise<void>;
+  startUpload(ids: string[]): Promise<void>;
   cancelUpload(): Promise<void>;
   uploadStatus(): Promise<UploadStatus>;
   acknowledgeUpload(): Promise<void>;
   downloadItem(id: string): Promise<void>;
   cancelDownload(): Promise<void>;
   downloadStatus(): Promise<DownloadStatus>;
-  removeFromCloud(id: string): Promise<void>;
-  deleteFromBoth(id: string): Promise<void>;
+  removeFromCloud(ids: string[]): Promise<RemovalResult>;
+  deleteFromBoth(ids: string[]): Promise<RemovalResult>;
 };
 
 const native = NativeModules.CloudVault as NativeCloudVault;
@@ -104,13 +112,14 @@ export function disconnectSpace(spaceKey: string) {
   return native.disconnectSpace(spaceKey);
 }
 
-export async function startUpload() {
+/** Uploads the On phone items among `ids`; other items are left alone. Rejects while a run is active. */
+export async function startUpload(ids: string[]) {
   await withSystemDialog(() =>
     PermissionsAndroid.request(
       PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
     ),
   );
-  return native.startUpload();
+  return native.startUpload(ids);
 }
 
 export function cancelUpload() {
@@ -139,11 +148,12 @@ export function downloadStatus() {
   return native.downloadStatus();
 }
 
-export function removeFromCloud(id: string) {
-  return native.removeFromCloud(id);
+/** Deletes the cloud copy of Uploaded items; they stay on the phone. Rejects while an upload runs. */
+export function removeFromCloud(ids: string[]) {
+  return native.removeFromCloud(ids);
 }
 
-/** Removes the item from the cloud when it is there and from the phone. */
-export function deleteFromBoth(id: string) {
-  return native.deleteFromBoth(id);
+/** Deletes items from the cloud when they are there and from the phone. Rejects while an upload runs. */
+export function deleteFromBoth(ids: string[]) {
+  return native.deleteFromBoth(ids);
 }

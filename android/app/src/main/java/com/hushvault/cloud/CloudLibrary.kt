@@ -26,6 +26,9 @@ interface CloudLibrary {
 
   fun thumbFile(id: String): File
 
+  /** False for a Cloud only item. */
+  fun hasLocalCopy(id: String): Boolean
+
   fun savePending(id: String, pending: Pending)
 
   /**

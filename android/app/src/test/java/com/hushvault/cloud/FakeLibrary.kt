@@ -35,6 +35,8 @@ class FakeLibrary(private val dir: File) : CloudLibrary {
 
   override fun thumbFile(id: String) = File(dir, "$id.thumb")
 
+  override fun hasLocalCopy(id: String) = mediaFile(id).exists()
+
   override fun savePending(id: String, pending: Pending) {
     this.pending[id] = pending
   }

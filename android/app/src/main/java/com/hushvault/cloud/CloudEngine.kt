@@ -33,10 +33,15 @@ class CloudEngine(
   private val tempDir: File,
 ) {
   /**
-   * Uploads every item that is not in the cloud. [isStopped] is checked between items and after
-   * each acknowledged slice. Finished items are catalogued even when the run stops early or fails.
+   * Uploads the items of [ids] that are not in the cloud, in library order; other On phone items are untouched.
+   * [isStopped] is checked between items and after each acknowledged slice. Finished items are
+   * catalogued even when the run stops early or fails.
    */
-  fun upload(isStopped: () -> Boolean, onProgress: (itemId: String, sent: Long, total: Long) -> Unit): UploadResult {
+  fun upload(
+    ids: Set<String>,
+    isStopped: () -> Boolean,
+    onProgress: (itemId: String, sent: Long, total: Long) -> Unit,
+  ): UploadResult {
     val state = library.state()
     state.items.forEach { requireItemId(it.id) }
     republishIfStale(state)
@@ -46,7 +51,7 @@ class CloudEngine(
     var stopped = false
     try {
       for (item in state.items) {
-        if (item.spaceKey != null) continue
+        if (item.spaceKey != null || item.id !in ids) continue
         if (isStopped()) throw CancellationException()
         val saved = state.pending[item.id]?.takeIf { it.spaceKey in remaining }
         val space = if (saved != null) {
@@ -118,26 +123,64 @@ class CloudEngine(
     writeCatalog(state, state.items)
   }
 
-  fun removeFromCloud(id: String) {
-    val state = library.state()
-    val space = spaceOf(item(state, id))
-    republishIfStale(state)
-    deleteRemote(space, id)
-    writeCatalog(state, state.items.map { if (it.id == id) it.copy(spaceKey = null) else it })
-  }
+  /**
+   * Deletes the cloud copy of each Uploaded item of [ids] whose space is connected; the items stay on the phone.
+   * Any other item is skipped, so a Remove never deletes the last copy.
+   */
+  fun removeFromCloud(ids: List<String>) = removeCloudCopies(ids, deleteLocal = false)
 
-  /** Removes the item from the cloud when it is there, then deletes it locally. */
-  fun delete(id: String) {
+  /**
+   * Deletes each item of [ids] from the cloud and the phone. An item whose space is not connected is skipped;
+   * an On phone item is deleted from the phone only.
+   */
+  fun deleteFromBoth(ids: List<String>) = removeCloudCopies(ids, deleteLocal = true)
+
+  private fun removeCloudCopies(ids: List<String>, deleteLocal: Boolean): RemovalResult {
+    // The upload job runs its own engine, and two engines must not write the catalog together.
+    check(!UploadState.status.running) { "Wait for the upload to finish." }
+    ids.forEach(::requireItemId)
     val state = library.state()
-    val item = item(state, id)
-    if (item.spaceKey != null) {
-      val space = spaceOf(item)
-      republishIfStale(state)
-      deleteRemote(space, id)
-      writeCatalog(state, state.items.filter { it.id != id })
+    val items = state.items.associateBy { it.id }
+    val done = ArrayList<String>()
+    val skipped = ArrayList<String>()
+    val failed = ArrayList<RemovalFailure>()
+    val fromCloud = HashSet<String>()
+    val republish = lazy { republishIfStale(state) }
+    for (id in ids.distinct()) {
+      val item = items[id]
+      if (item == null) {
+        skipped += id
+      } else if (item.spaceKey == null) {
+        if (deleteLocal) done += id else skipped += id
+      } else {
+        val space = spaces.firstOrNull { it.info.key == item.spaceKey }
+        if (space == null || (!deleteLocal && !library.hasLocalCopy(id))) {
+          skipped += id
+          continue
+        }
+        republish.value
+        try {
+          deleteRemote(space, id)
+          fromCloud += id
+          done += id
+        } catch (e: IOException) {
+          failed += RemovalFailure(id, e.message ?: "The cloud copy could not be deleted")
+        }
+      }
     }
-    File(tempDir, "$id.enc").delete()
-    library.deleteItem(id)
+    if (fromCloud.isNotEmpty()) {
+      writeCatalog(
+        state,
+        if (deleteLocal) state.items.filter { it.id !in fromCloud } else state.items.map { if (it.id in fromCloud) it.copy(spaceKey = null) else it },
+      )
+    }
+    if (deleteLocal) {
+      for (id in done) {
+        File(tempDir, "$id.enc").delete()
+        library.deleteItem(id)
+      }
+    }
+    return RemovalResult(done, skipped, failed)
   }
 
   private fun uploadItem(
@@ -257,9 +300,10 @@ class CloudEngine(
     }
   }
 
+  // The media goes last: a failure part way never leaves a catalog entry without its media.
   private fun deleteRemote(space: StorageSpace, id: String) {
-    space.delete("items/$id.enc")
     space.delete("thumbs/$id.enc")
+    space.delete("items/$id.enc")
   }
 
   private fun item(state: CloudState, id: String) = requireItemId(id).let { state.items.first { item -> item.id == id } }

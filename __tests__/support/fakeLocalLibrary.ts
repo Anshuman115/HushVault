@@ -1,3 +1,4 @@
+import type { RemovalResult } from '../../src/domain/removalResult';
 import type { LibraryItem } from '../../src/platform/localLibrary';
 
 // In-memory stand-in for the native LocalLibrary module. Mock the facade with
@@ -48,8 +49,11 @@ export function seedItem(
   digests.set(partial.id, `digest-${partial.id}`);
 }
 
-export function onPhoneIds() {
-  return items.filter(item => item.state === 'onPhone').map(item => item.id);
+/** The On phone items among `ids`, in library order. */
+export function onPhoneAmong(ids: string[]) {
+  return items
+    .filter(item => item.state === 'onPhone' && ids.includes(item.id))
+    .map(item => item.id);
 }
 
 export function markUploaded(ids: string[], spaceLabel: string) {
@@ -62,22 +66,58 @@ function setState(id: string, change: Partial<LibraryItem>) {
   items = items.map(item => (item.id === id ? { ...item, ...change } : item));
 }
 
-export function markCloudOnly(id: string) {
-  setState(id, { state: 'cloudOnly' });
-}
-
-export function markOnPhone(id: string) {
-  setState(id, { state: 'onPhone', spaceLabel: null });
-}
-
 export function markDownloaded(id: string) {
   setState(id, { state: 'uploaded' });
 }
 
-export function dropItem(id: string) {
+function dropItem(id: string) {
   items = items.filter(item => item.id !== id);
   order = order.filter(value => value !== id);
   digests.delete(id);
+}
+
+const removals = {
+  // Remove from phone: Uploaded only.
+  phone: {
+    applies: (item: LibraryItem) => item.state === 'uploaded',
+    apply: (id: string) => setState(id, { state: 'cloudOnly' }),
+  },
+  // Remove from cloud: Uploaded only, and the space must be connected.
+  cloud: {
+    applies: (item: LibraryItem) =>
+      item.state === 'uploaded' && item.spaceConnected,
+    apply: (id: string) => setState(id, { state: 'onPhone', spaceLabel: null }),
+  },
+  // Delete from both: any state, but a cloud copy needs its space connected.
+  both: {
+    applies: (item: LibraryItem) =>
+      item.state === 'onPhone' || item.spaceConnected,
+    apply: dropItem,
+  },
+};
+
+/**
+ * Applies a removal the way the native side does: ids the action does not apply to are skipped,
+ * ids in `failures` fail with their reason and stay unchanged, the rest are done.
+ */
+export function removeItems(
+  ids: string[],
+  action: keyof typeof removals,
+  failures: Map<string, string> = new Map(),
+): RemovalResult {
+  const { applies, apply } = removals[action];
+  const result: RemovalResult = { done: [], skipped: [], failed: [] };
+  for (const id of new Set(ids)) {
+    const item = items.find(value => value.id === id);
+    if (!item || !applies(item)) result.skipped.push(id);
+    else if (failures.has(id))
+      result.failed.push({ id, reason: failures.get(id)! });
+    else {
+      apply(id);
+      result.done.push(id);
+    }
+  }
+  return result;
 }
 
 export async function importMedia(uris: string[]) {
@@ -111,6 +151,6 @@ export async function setLibraryOrder(ids: string[]) {
   order = ids.slice();
 }
 
-export async function removeFromPhone(id: string) {
-  markCloudOnly(id);
+export async function removeFromPhone(ids: string[]) {
+  return removeItems(ids, 'phone');
 }

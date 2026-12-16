@@ -75,12 +75,11 @@ class LocalLibraryModule(
     }
   }
 
+  /** Resolves `{ done, skipped, failed }`; only Uploaded items are removed. */
   @ReactMethod
-  fun removeFromPhone(id: String, promise: Promise) {
-    run(promise) {
-      store.removeLocalCopy(id)
-      null
-    }
+  fun removeFromPhone(ids: ReadableArray, promise: Promise) {
+    val list = List(ids.size()) { ids.getString(it)!! }
+    run(promise) { store.removeLocalCopies(list).toMap() }
   }
 
   // Blocks must return null, not Unit: the bridge cannot convert kotlin.Unit and the promise would never settle.

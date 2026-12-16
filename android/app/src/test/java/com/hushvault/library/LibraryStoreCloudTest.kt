@@ -79,7 +79,7 @@ class LibraryStoreCloudTest {
   @Test
   fun uploadedItemsKeepTheirSpaceAndLabelAcrossRestart() {
     val store = LibraryStore(root)
-    val result = engine(store).upload({ false }, { _, _, _ -> })
+    val result = engine(store).upload(IDS.toSet(), { false }, { _, _, _ -> })
 
     assertEquals(IDS, result.uploaded)
     val reopened = LibraryStore(root)
@@ -100,7 +100,7 @@ class LibraryStoreCloudTest {
 
     // A saved session needs its encrypted temp file; without one the item restarts on the saved space.
     reopened.savePending(TWO, Pending("gdrive:a", null))
-    engine(reopened).upload({ false }, { _, _, _ -> })
+    engine(reopened).upload(IDS.toSet(), { false }, { _, _, _ -> })
     assertTrue(LibraryStore(root).state().pending.isEmpty())
   }
 
@@ -111,9 +111,9 @@ class LibraryStoreCloudTest {
     val original = File(root, "media/$TWO.jpg").readBytes()
     val store = LibraryStore(root)
     val engine = engine(store)
-    engine.upload({ false }, { _, _, _ -> })
+    engine.upload(IDS.toSet(), { false }, { _, _, _ -> })
 
-    store.removeLocalCopy(TWO)
+    assertEquals(listOf(TWO), store.removeLocalCopies(listOf(TWO)).done)
 
     assertFalse(File(root, "media/$TWO.jpg").exists())
     assertTrue(File(root, "thumbs/$TWO.jpg").exists())
@@ -128,22 +128,36 @@ class LibraryStoreCloudTest {
   }
 
   @Test
-  fun anItemThatIsNotInTheCloudCannotLoseItsPhoneCopy() {
+  fun removeFromPhoneSkipsItemsThatAreNotUploadedAndNeverLosesTheirOnlyCopy() {
     val store = LibraryStore(root)
+    engine(store).upload(setOf(TWO), { false }, { _, _, _ -> })
+    val cloudOnly = "cloudonly".padEnd(22, 'x')
+    store.mergeCatalog(
+      CloudCatalog(
+        1,
+        emptyList(),
+        listOf(CatalogItem(cloudOnly, "c.jpg", "photo", "image/jpeg", 1, "2024-05-01T10:00:00Z", null, "gdrive:a", sha256Hex(ByteArray(1)))),
+        listOf(cloudOnly),
+      ),
+    )
 
-    assertThrows(IllegalArgumentException::class.java) { store.removeLocalCopy(ONE) }
+    val result = store.removeLocalCopies(listOf(ONE, TWO, cloudOnly, "unknown".padEnd(22, 'x'), TWO))
 
+    assertEquals(listOf(TWO), result.done)
+    assertEquals(listOf(ONE, cloudOnly, "unknown".padEnd(22, 'x')), result.skipped)
+    assertTrue(result.failed.isEmpty())
     assertTrue(File(root, "media/$ONE.jpg").exists())
-    assertTrue(store.catalog.items.first { it.id == ONE }.hasLocalCopy)
+    assertFalse(File(root, "media/$TWO.jpg").exists())
+    assertEquals(listOf(true, false, true), LibraryStore(root).catalog.items.filter { it.id in IDS }.map { it.hasLocalCopy })
   }
 
   @Test
   fun deletingAnUploadedItemRemovesItFromBothSides() {
     val store = LibraryStore(root)
     val engine = engine(store)
-    engine.upload({ false }, { _, _, _ -> })
+    engine.upload(IDS.toSet(), { false }, { _, _, _ -> })
 
-    engine.delete(TWO)
+    assertEquals(listOf(TWO), engine.deleteFromBoth(listOf(TWO)).done)
 
     assertEquals(listOf(ONE, THREE), LibraryStore(root).catalog.items.map { it.id })
     assertNull(drive.file(VAULT, "items/$TWO.enc"))
@@ -179,7 +193,7 @@ class LibraryStoreCloudTest {
 
   @Test
   fun aNewPhoneOpensTheVaultThenDownloadsAnItem() {
-    engine(LibraryStore(root)).upload({ false }, { _, _, _ -> })
+    engine(LibraryStore(root)).upload(IDS.toSet(), { false }, { _, _, _ -> })
     val original = File(root, "media/$TWO.jpg").readBytes()
     val phoneRoot = tmp.newFolder("phone")
     val phone = LibraryStore(phoneRoot)

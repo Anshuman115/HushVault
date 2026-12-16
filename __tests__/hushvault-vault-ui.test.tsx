@@ -15,11 +15,13 @@ import {
 import {
   downloadingId,
   failDownload,
+  failRemoval,
   finishDownload,
   finishUploads,
   resetCloud,
   seedSpace,
   setDownloadProgress,
+  uploadStatus,
 } from './support/fakeCloudVault';
 
 jest.mock('../src/platform/localLibrary', () =>
@@ -400,7 +402,13 @@ describe('removals', () => {
   });
 
   test('Remove from cloud asks first, then the item is On phone and only Delete remains', async () => {
-    seedItem({ id: 'u', name: 'u.jpg', state: 'uploaded', spaceLabel: 'me' });
+    seedItem({
+      id: 'u',
+      name: 'u.jpg',
+      state: 'uploaded',
+      spaceLabel: 'me',
+      spaceConnected: true,
+    });
     const { renderer, goBack } = await renderDetail('u');
 
     await press(renderer, 'Remove from cloud');
@@ -426,6 +434,43 @@ describe('removals', () => {
 
     expect((await listLibrary()).items).toEqual([]);
     expect(goBack).toHaveBeenCalled();
+  });
+
+  test('Remove from cloud on an item whose account is not connected changes nothing and says to connect it', async () => {
+    seedItem({ id: 'u', name: 'u.jpg', state: 'uploaded', spaceLabel: 'me' });
+    const { renderer, goBack } = await renderDetail('u');
+
+    await confirmed(renderer, 'Remove from cloud', 'Remove');
+
+    expect(alert).toHaveBeenLastCalledWith(
+      'Not finished',
+      'Connect me to delete its cloud copy',
+    );
+    expect((await listLibrary()).items[0].state).toBe('uploaded');
+    expect(goBack).not.toHaveBeenCalled();
+  });
+
+  test('a failed cloud delete shows its reason and leaves the item unchanged', async () => {
+    seedItem({
+      id: 'u',
+      name: 'u.jpg',
+      state: 'uploaded',
+      spaceLabel: 'me',
+      spaceConnected: true,
+    });
+    failRemoval('u', 'Drive request failed with 500');
+    const { renderer, goBack } = await renderDetail('u');
+
+    await confirmed(renderer, 'Delete from both', 'Delete');
+
+    expect(alert).toHaveBeenLastCalledWith(
+      'Not finished',
+      'Drive request failed with 500',
+    );
+    expect((await listLibrary()).items.map(item => item.state)).toEqual([
+      'uploaded',
+    ]);
+    expect(goBack).not.toHaveBeenCalled();
   });
 
   test('Delete from both on an item whose account is not connected says to connect it', async () => {
@@ -602,6 +647,21 @@ describe('upload', () => {
     expect(
       renderer.root.findAllByProps({ accessibilityLabel: 'Upload' }),
     ).toEqual([]);
+  });
+
+  test('Upload sends every On phone item and leaves Uploaded items out', async () => {
+    seedSpace({ label: 'me@example.com' });
+    seedItem({
+      id: 'done',
+      name: 'done.jpg',
+      state: 'uploaded',
+      spaceLabel: 'me@example.com',
+    });
+    const renderer = await renderVault();
+
+    await press(renderer, 'Upload');
+
+    expect((await uploadStatus()).runIds).toEqual(['a', 'b', 'c']);
   });
 
   test('cancelling keeps finished items Uploaded and Upload resumes the rest', async () => {

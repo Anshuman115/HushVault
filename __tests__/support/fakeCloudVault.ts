@@ -5,11 +5,10 @@ import type {
   UploadStatus,
 } from '../../src/platform/cloudVault';
 import {
-  dropItem,
   markDownloaded,
-  markOnPhone,
   markUploaded,
-  onPhoneIds,
+  onPhoneAmong,
+  removeItems,
 } from './fakeLocalLibrary';
 
 // In-memory stand-in for the native CloudVault module. Mock the facade with
@@ -22,6 +21,10 @@ const idle: UploadStatus = {
   totalItems: 0,
   sentBytes: 0,
   totalBytes: 0,
+  runIds: [],
+  currentId: null,
+  itemSentBytes: 0,
+  itemTotalBytes: 0,
   noRoom: [],
   stopped: false,
   error: null,
@@ -42,8 +45,10 @@ let vaults = new Map<string, string[]>();
 let opened: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
 let published: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
 let thumbnailRequests: string[] = [];
+let removalFailures = new Map<string, string>();
 
 export function resetCloud() {
+  removalFailures = new Map();
   vaults = new Map();
   opened = null;
   published = null;
@@ -114,6 +119,11 @@ export function setNextConnect(space: StorageSpace | null) {
   nextConnect = space;
 }
 
+/** Makes Remove from cloud and Delete from both fail for this item with `reason`, as a remote delete error does. */
+export function failRemoval(id: string, reason: string) {
+  removalFailures.set(id, reason);
+}
+
 /** Uploads every queued item, or only `count` of them, as the native job would. */
 export function finishUploads(
   count = queue.length,
@@ -171,11 +181,18 @@ export async function disconnectSpace(spaceKey: string) {
   spaces = spaces.filter(space => space.key !== spaceKey);
 }
 
-export async function startUpload() {
+export async function startUpload(ids: string[]) {
+  if (status.running) throw new Error('An upload is already running.');
   if (!spaces.length)
     throw new Error('Connect a storage space before uploading.');
-  queue = onPhoneIds();
-  status = { ...idle, running: true, totalItems: queue.length };
+  queue = onPhoneAmong(ids);
+  if (!queue.length) return;
+  status = {
+    ...idle,
+    running: true,
+    totalItems: queue.length,
+    runIds: queue.slice(),
+  };
 }
 
 export async function cancelUpload() {
@@ -220,10 +237,16 @@ export async function downloadStatus() {
   return { ...downloadProgress };
 }
 
-export async function removeFromCloud(id: string) {
-  markOnPhone(id);
+function requireNoUpload() {
+  if (status.running) throw new Error('Wait for the upload to finish.');
 }
 
-export async function deleteFromBoth(id: string) {
-  dropItem(id);
+export async function removeFromCloud(ids: string[]) {
+  requireNoUpload();
+  return removeItems(ids, 'cloud', removalFailures);
+}
+
+export async function deleteFromBoth(ids: string[]) {
+  requireNoUpload();
+  return removeItems(ids, 'both', removalFailures);
 }

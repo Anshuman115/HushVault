@@ -45,27 +45,33 @@ class UploadJobService : JobService() {
   private fun run(params: JobParameters, session: CloudSession.Session) {
     try {
       val state = LibraryStore.of(this).state()
-      val sizes = state.items.filter { it.spaceKey == null }.associate { it.id to it.size }
+      val wanted = UploadState.status.runIds.toSet()
+      val sizes = state.items.filter { it.id in wanted }.associate { it.id to it.size }
       var finishedBytes = 0L
       var finishedItems = 0
-      val result = session.engine(this).upload({ UploadState.cancelRequested }) { id, sent, total ->
+      val result = session.engine(this).upload(wanted, { UploadState.cancelRequested }) { id, sent, total ->
         val size = sizes.getValue(id)
         if (sent == total) {
           finishedBytes += size
           finishedItems += 1
         }
         val sentBytes = if (sent == total) finishedBytes else finishedBytes + (sent.toDouble() / total * size).toLong()
-        UploadState.status = UploadState.status.copy(doneItems = finishedItems, sentBytes = sentBytes)
+        UploadState.status = UploadState.status.copy(
+          doneItems = finishedItems,
+          sentBytes = sentBytes,
+          currentId = id,
+          itemSentBytes = sent,
+          itemTotalBytes = total,
+        )
         show(params, (sentBytes * 100 / maxOf(1, UploadState.status.totalBytes)).toInt().coerceAtMost(100))
       }
-      UploadState.status = UploadState.status.copy(
-        running = false,
+      UploadState.status = UploadState.status.finished().copy(
         doneItems = result.uploaded.size,
         noRoom = result.noRoom.map { id -> state.items.first { it.id == id }.name },
         stopped = result.stopped,
       )
     } catch (e: Exception) {
-      UploadState.status = UploadState.status.copy(running = false, error = e.message ?: "Upload failed")
+      UploadState.status = UploadState.status.finished().copy(error = e.message ?: "Upload failed")
     } finally {
       // A lock during the run could not wipe the key because this job held it.
       if (CloudSession.current !== session) session.vaultKey.fill(0)

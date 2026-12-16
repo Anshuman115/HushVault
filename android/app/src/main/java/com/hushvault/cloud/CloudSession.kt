@@ -53,17 +53,27 @@ fun CloudSession.Session.engine(context: Context) = CloudEngine(
   cloudTempDir(context),
 )
 
-/** [noRoom] holds item names. [error] is set when the run failed or could not start. */
+/**
+ * [runIds] are the item ids of the active or last run in upload order; [currentId] is the item being sent
+ * with its encrypted [itemSentBytes] of [itemTotalBytes]. [noRoom] holds item names.
+ * [error] is set when the run failed or could not start.
+ */
 data class UploadStatus(
   val running: Boolean = false,
   val doneItems: Int = 0,
   val totalItems: Int = 0,
   val sentBytes: Long = 0,
   val totalBytes: Long = 0,
+  val runIds: List<String> = emptyList(),
+  val currentId: String? = null,
+  val itemSentBytes: Long = 0,
+  val itemTotalBytes: Long = 0,
   val noRoom: List<String> = emptyList(),
   val stopped: Boolean = false,
   val error: String? = null,
-)
+) {
+  fun finished() = copy(running = false, currentId = null, itemSentBytes = 0, itemTotalBytes = 0)
+}
 
 /** Shared by the React module, the upload job and the notification's Cancel action, which all run in this process. */
 object UploadState {
@@ -77,10 +87,10 @@ object UploadState {
   private var started = false
 
   @Synchronized
-  fun begin(items: Int, bytes: Long) {
+  fun begin(runIds: List<String>, bytes: Long) {
     cancelRequested = false
     started = false
-    status = UploadStatus(running = true, totalItems = items, totalBytes = bytes)
+    status = UploadStatus(running = true, totalItems = runIds.size, totalBytes = bytes, runIds = runIds)
   }
 
   /** False when the run was cancelled before the job began, so there is nothing to start. */

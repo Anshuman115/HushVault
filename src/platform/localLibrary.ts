@@ -1,4 +1,5 @@
 import { NativeModules } from 'react-native';
+import type { RemovalResult } from '../domain/removalResult';
 
 export type LibraryItem = {
   id: string;
@@ -23,7 +24,7 @@ type NativeLocalLibrary = {
   ): Promise<{ added: LibraryItem[]; skipped: number; failed: number }>;
   list(): Promise<{ items: LibraryItem[]; order: string[] }>;
   setOrder(ids: string[]): Promise<void>;
-  removeFromPhone(id: string): Promise<void>;
+  removeFromPhone(ids: string[]): Promise<RemovalResult>;
 };
 
 const native = NativeModules.LocalLibrary as NativeLocalLibrary;
@@ -40,7 +41,7 @@ export function setLibraryOrder(ids: string[]) {
   return native.setOrder(ids);
 }
 
-/** Deletes the local file and keeps the thumbnail; the item becomes Cloud only. */
-export function removeFromPhone(id: string) {
-  return native.removeFromPhone(id);
+/** Deletes the local file of Uploaded items and keeps their thumbnails; they become Cloud only. */
+export function removeFromPhone(ids: string[]) {
+  return native.removeFromPhone(ids);
 }

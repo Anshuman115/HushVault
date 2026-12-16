@@ -14,6 +14,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.uimanager.ViewManager
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.auth.api.signin.GoogleSignInStatusCodes
@@ -196,15 +197,18 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
     }
   }
 
+  /** Uploads the On phone items among [ids]; rejects while a run is active. */
   @ReactMethod
-  fun startUpload(promise: Promise) {
+  fun startUpload(ids: ReadableArray, promise: Promise) {
+    val wanted = List(ids.size()) { ids.getString(it)!! }.toSet()
     run(promise) {
       unlockedSession()
+      check(!UploadState.status.running) { "An upload is already running." }
       check(SpaceStore.of(reactApplicationContext).list().isNotEmpty()) { "Connect a storage space before uploading." }
-      val items = LibraryStore.of(reactApplicationContext).state().items.filter { it.spaceKey == null }
-      if (items.isEmpty() || UploadState.status.running) return@run null
+      val items = LibraryStore.of(reactApplicationContext).state().items.filter { it.spaceKey == null && it.id in wanted }
+      if (items.isEmpty()) return@run null
       val bytes = items.sumOf { it.size }
-      UploadState.begin(items.size, bytes)
+      UploadState.begin(items.map { it.id }, bytes)
       val job = JobInfo.Builder(UPLOAD_JOB_ID, ComponentName(reactApplicationContext, UploadJobService::class.java))
         .setUserInitiated(true)
         .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
@@ -267,20 +271,18 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
     )
   }
 
+  /** Rejects while an upload runs. Resolves `{ done, skipped, failed }`. */
   @ReactMethod
-  fun removeFromCloud(id: String, promise: Promise) {
-    run(promise) {
-      engine().removeFromCloud(id)
-      null
-    }
+  fun removeFromCloud(ids: ReadableArray, promise: Promise) {
+    val list = List(ids.size()) { ids.getString(it)!! }
+    run(promise) { unlockedSession().sharedEngine(reactApplicationContext).removeFromCloud(list).toMap() }
   }
 
+  /** Rejects while an upload runs. Resolves `{ done, skipped, failed }`. */
   @ReactMethod
-  fun deleteFromBoth(id: String, promise: Promise) {
-    run(promise) {
-      engine().delete(id)
-      null
-    }
+  fun deleteFromBoth(ids: ReadableArray, promise: Promise) {
+    val list = List(ids.size()) { ids.getString(it)!! }
+    run(promise) { unlockedSession().sharedEngine(reactApplicationContext).deleteFromBoth(list).toMap() }
   }
 
   @ReactMethod
@@ -293,6 +295,10 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
         putInt("totalItems", status.totalItems)
         putDouble("sentBytes", status.sentBytes.toDouble())
         putDouble("totalBytes", status.totalBytes.toDouble())
+        putArray("runIds", Arguments.fromList(status.runIds))
+        putString("currentId", status.currentId)
+        putDouble("itemSentBytes", status.itemSentBytes.toDouble())
+        putDouble("itemTotalBytes", status.itemTotalBytes.toDouble())
         putArray("noRoom", Arguments.fromList(status.noRoom))
         putBoolean("stopped", status.stopped)
         putString("error", status.error)

@@ -191,7 +191,9 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
   async function startUploadRun() {
     setNotice('');
     try {
-      await startUpload();
+      await startUpload(
+        items.filter(item => item.state === 'onPhone').map(item => item.id),
+      );
       setUpload(await uploadStatus());
     } catch (error) {
       Alert.alert(
