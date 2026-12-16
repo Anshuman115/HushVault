@@ -27,6 +27,10 @@ object CloudCrypto {
     return hmac(prk, info + 1.toByte())
   }
 
+  /** The size of the file [encryptFile] writes for [plainSize] bytes of media or thumbnail. */
+  fun encryptedSize(plainSize: Long) =
+    HEADER_SIZE + plainSize + chunkCount(plainSize, CHUNK_SIZE.toLong()) * (NONCE_SIZE + TAG_BYTES)
+
   fun encryptFile(vaultKey: ByteArray, vaultId: String, itemId: String, source: File, dest: File, thumbnail: Boolean = false) {
     val key = fileKey(vaultKey, itemId, thumbnail)
     val chunks = chunkCount(source.length(), CHUNK_SIZE.toLong())

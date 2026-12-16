@@ -80,12 +80,11 @@ class GoogleDriveSpace(
     }
   }
 
-  override fun get(path: String, file: File, onProgress: (received: Long, total: Long) -> Unit) {
+  override fun get(path: String, file: File, onProgress: (received: Long) -> Unit) {
     val id = fileId(path) ?: throw FileNotFoundException(path)
     call(Request.Builder().url(api("/drive/v3/files/$id", "alt" to "media"))).use { response ->
       check(response)
       val body = response.body!!
-      val total = body.contentLength()
       val buffer = ByteArray(64 * 1024)
       var received = 0L
       body.byteStream().use { input ->
@@ -95,7 +94,7 @@ class GoogleDriveSpace(
             if (read < 0) break
             output.write(buffer, 0, read)
             received += read
-            onProgress(received, total)
+            onProgress(received)
           }
         }
       }

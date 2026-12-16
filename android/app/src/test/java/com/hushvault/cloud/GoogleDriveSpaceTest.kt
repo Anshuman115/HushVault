@@ -61,21 +61,20 @@ class GoogleDriveSpaceTest {
   }
 
   @Test
-  fun getReportsBytesReceivedAgainstTheContentLengthAndCanBeStopped() {
+  fun getReportsBytesReceivedAndCanBeStopped() {
     val source = fileOf(SLICE * 3)
     val space = space()
     space.put("items/a.enc", source)
 
-    val seen = ArrayList<Pair<Long, Long>>()
+    val seen = ArrayList<Long>()
     val back = tmp.newFile()
-    space.get("items/a.enc", back) { received, total -> seen += received to total }
+    space.get("items/a.enc", back) { received -> seen += received }
 
-    assertEquals(source.length(), seen.last().first)
-    assertTrue(seen.all { it.second == source.length() })
-    assertEquals(seen.map { it.first }.sorted(), seen.map { it.first })
+    assertEquals(source.length(), seen.last())
+    assertEquals(seen.sorted(), seen)
 
     assertThrows(CancellationException::class.java) {
-      space.get("items/a.enc", tmp.newFile()) { _, _ -> throw CancellationException() }
+      space.get("items/a.enc", tmp.newFile()) { throw CancellationException() }
     }
   }
 

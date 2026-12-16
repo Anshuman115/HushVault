@@ -128,7 +128,7 @@ class CloudEngineTest {
     assertThrows(CancellationException::class.java) {
       engineAB().download(itemId("a")) { received, total ->
         lastReceived = received
-        assertTrue(total > original.size)
+        assertEquals(CloudCrypto.encryptedSize(original.size.toLong()), total)
         if (received > total / 2) throw CancellationException()
       }
     }

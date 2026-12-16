@@ -45,6 +45,17 @@ class CloudCryptoTest {
   }
 
   @Test
+  fun encryptedSizeIsTheSizeEncryptFileWrites() {
+    for (size in listOf(0, 1, CHUNK_SIZE, CHUNK_SIZE + 1, 3 * CHUNK_SIZE + 7)) {
+      val plain = ByteArray(size)
+      assertEquals("size $size", encrypted(plain).length(), CloudCrypto.encryptedSize(size.toLong()))
+      val source = tmp.newFile().apply { writeBytes(plain) }
+      val thumb = tmp.newFile().also { CloudCrypto.encryptFile(key, "vault", "item", source, it, thumbnail = true) }
+      assertEquals("thumbnail size $size", thumb.length(), CloudCrypto.encryptedSize(size.toLong()))
+    }
+  }
+
+  @Test
   fun tamperedChunkFailsWithAnError() {
     val sealed = encrypted(ByteArray(CHUNK_SIZE + 100) { 7 })
     val bytes = sealed.readBytes()

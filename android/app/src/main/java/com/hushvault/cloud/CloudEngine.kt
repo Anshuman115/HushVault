@@ -83,7 +83,9 @@ class CloudEngine(
 
   /** Downloads and decrypts a Cloud only item into its local media file. [onProgress] may throw to cancel; nothing is left behind. */
   fun download(id: String, onProgress: (received: Long, total: Long) -> Unit = { _, _ -> }) {
-    fetch(spaceOf(item(library.state(), id)), "items/$id.enc", id, library.mediaFile(id), thumbnail = false, onProgress)
+    val item = item(library.state(), id)
+    val total = CloudCrypto.encryptedSize(item.size)
+    fetch(spaceOf(item), "items/$id.enc", id, library.mediaFile(id), thumbnail = false) { onProgress(it, total) }
     library.markDownloaded(id)
   }
 
@@ -284,7 +286,7 @@ class CloudEngine(
     id: String,
     dest: File,
     thumbnail: Boolean,
-    onProgress: (received: Long, total: Long) -> Unit = { _, _ -> },
+    onProgress: (received: Long) -> Unit = {},
   ) {
     // A thumbnail and the media of one item can download at the same time.
     val temp = File(tempDir, if (thumbnail) "$id.thumb.dl" else "$id.dl")

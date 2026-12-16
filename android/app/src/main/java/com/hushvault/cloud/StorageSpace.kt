@@ -24,8 +24,8 @@ interface StorageSpace {
    */
   fun put(path: String, file: File, resume: UploadSession? = null, onProgress: (UploadSession) -> Unit = {})
 
-  /** [onProgress] gets the bytes received and the total from Content-Length after every read, and may throw to stop the download. */
-  fun get(path: String, file: File, onProgress: (received: Long, total: Long) -> Unit = { _, _ -> })
+  /** [onProgress] gets the bytes received so far after every read, and may throw to stop the download. */
+  fun get(path: String, file: File, onProgress: (received: Long) -> Unit = {})
 
   /** Deleting a missing path does nothing. */
   fun delete(path: String)
