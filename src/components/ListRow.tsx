@@ -7,6 +7,9 @@ import { Colors, size, space, typography } from '../theme';
 type Props = {
   title: string;
   secondary?: string;
+  /** Icon or spinner before the title. */
+  leading?: React.ReactNode;
+  destructive?: boolean;
   value?: string;
   chevron?: boolean;
   toggle?: {
@@ -20,6 +23,8 @@ type Props = {
 export function ListRow({
   title,
   secondary,
+  leading,
+  destructive,
   value,
   chevron,
   toggle,
@@ -29,8 +34,15 @@ export function ListRow({
   const styles = useStyles(makeStyles);
   const body = (
     <>
+      {leading}
       <View style={styles.copy}>
-        <Text style={[styles.title, toggle?.disabled && styles.faint]}>
+        <Text
+          style={[
+            styles.title,
+            destructive && styles.destructive,
+            toggle?.disabled && styles.faint,
+          ]}
+        >
           {title}
         </Text>
         {secondary ? <Text style={styles.secondary}>{secondary}</Text> : null}
@@ -98,6 +110,7 @@ const makeStyles = (c: Colors) =>
     copy: { flex: 1 },
     title: { ...typography.body, color: c.text },
     faint: { color: c.textFaint },
+    destructive: { color: c.danger },
     secondary: { ...typography.bodySmall, color: c.textMuted },
     value: { ...typography.bodySmall, color: c.textMuted },
   });

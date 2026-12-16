@@ -30,7 +30,8 @@ export type IconName =
   | 'clock'
   | 'alert'
   | 'cloudUpload'
-  | 'phoneOff';
+  | 'phoneOff'
+  | 'drive';
 
 type Props = {
   name: IconName;
@@ -252,6 +253,12 @@ export function Icon({
           <Rect x="7" y="3" width="10" height="18" rx="2" {...common} />
           <Line x1="10.5" y1="18" x2="13.5" y2="18" {...common} />
           <Path d="M3 3 21 21" {...common} />
+        </>
+      ) : null}
+      {name === 'drive' ? (
+        <>
+          <Path d="M9 4h6l6 10.5-3 5.5H6l-3-5.5z" {...common} />
+          <Path d="M3 14.5h18M9 4l6 10.5" {...common} />
         </>
       ) : null}
     </Svg>

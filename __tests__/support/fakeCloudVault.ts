@@ -187,6 +187,7 @@ export async function connectGoogleDrive() {
 }
 
 export async function disconnectSpace(spaceKey: string) {
+  requireNoUpload();
   spaces = spaces.filter(space => space.key !== spaceKey);
 }
 

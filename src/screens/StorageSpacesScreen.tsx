@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { BackButton } from '../components/BackButton';
-import { LegacyButton as Button } from '../components/LegacyButton';
+import { Dialog } from '../components/Dialog';
 import { Icon } from '../components/Icon';
-import { ArchiveLabel, Screen } from '../components/Screen';
-import { SurfaceCard } from '../components/SurfaceCard';
+import { ListRow } from '../components/ListRow';
+import { ListSection } from '../components/ListSection';
+import { ScrollPage } from '../components/ScrollPage';
+import { Sheet } from '../components/Sheet';
+import { useToast } from '../components/Toast';
+import { useStyles, useTheme } from '../components/useTheme';
 import { formatBytes } from '../domain/formatBytes';
 import { RootStackParamList } from '../navigation/types';
 import {
@@ -14,137 +17,150 @@ import {
   listSpaces,
   StorageSpace,
 } from '../platform/cloudVault';
-import { colors, spacing, type } from '../theme';
+import { Colors, size, space, typography } from '../theme';
 
-function freeText(space: StorageSpace) {
-  if (space.freeBytes === null) return 'Free space unavailable';
-  return space.freeBytes >= 2 ** 60
+function freeText(storageSpace: StorageSpace) {
+  if (storageSpace.freeBytes === null) return 'Free space unknown';
+  return storageSpace.freeBytes >= 2 ** 60
     ? 'Unlimited free space'
-    : `${formatBytes(space.freeBytes)} free`;
-}
-
-function showError(title: string, error: unknown) {
-  Alert.alert(title, error instanceof Error ? error.message : 'Try again.');
+    : `${formatBytes(storageSpace.freeBytes)} free`;
 }
 
 export function StorageSpacesScreen({
   navigation,
 }: NativeStackScreenProps<RootStackParamList, 'StorageSpaces'>) {
-  const [spaces, setSpaces] = useState<StorageSpace[] | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { colors } = useTheme();
+  const styles = useStyles(makeStyles);
+  const toast = useToast();
+  const [spaces, setSpaces] = useState<StorageSpace[]>([]);
+  const [connecting, setConnecting] = useState(false);
+  const [target, setTarget] = useState<StorageSpace | null>(null);
+  const [step, setStep] = useState<'menu' | 'confirm' | null>(null);
+
+  const fail = useCallback(
+    (title: string, error: unknown) =>
+      toast(
+        `${title}: ${error instanceof Error ? error.message : 'Try again.'}`,
+      ),
+    [toast],
+  );
 
   const load = useCallback(async () => {
     try {
       setSpaces(await listSpaces());
     } catch (error) {
-      showError('Could not load storage spaces', error);
+      fail('Could not load storage spaces', error);
     }
-  }, []);
+  }, [fail]);
 
   useEffect(() => {
     load();
   }, [load]);
 
   async function connect() {
-    setBusy(true);
+    setConnecting(true);
     try {
       // A cancelled sign-in resolves null and changes nothing.
       if (await connectGoogleDrive()) await load();
     } catch (error) {
-      showError('Could not connect', error);
+      fail('Could not connect', error);
     } finally {
-      setBusy(false);
+      setConnecting(false);
     }
   }
 
-  function confirmDisconnect(space: StorageSpace) {
-    Alert.alert(
-      `Disconnect ${space.label}?`,
-      'Items on this account stay in your gallery. Connect it again to reach them.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Disconnect',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await disconnectSpace(space.key);
-              await load();
-            } catch (error) {
-              showError('Could not disconnect', error);
-            }
-          },
-        },
-      ],
-    );
+  async function disconnect(storageSpace: StorageSpace) {
+    setStep(null);
+    try {
+      await disconnectSpace(storageSpace.key);
+      await load();
+    } catch (error) {
+      fail('Could not disconnect', error);
+    }
   }
 
   return (
-    <Screen
-      scroll
-      headerRight={<BackButton onPress={() => navigation.goBack()} />}
-      title="Storage spaces"
-      subtitle="Each item is uploaded to one account, so free space adds up."
-    >
-      <ArchiveLabel>Connected accounts</ArchiveLabel>
-      <SurfaceCard padded={false}>
-        {spaces && !spaces.length ? (
-          <Text style={styles.empty}>No storage space connected yet.</Text>
-        ) : null}
-        {spaces?.map(space => (
-          <View key={space.key} style={styles.row}>
-            <View style={styles.copy}>
-              <Text numberOfLines={1} style={styles.rowTitle}>
-                {space.label}
-              </Text>
-              <Text style={styles.rowDetail}>{freeText(space)}</Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Disconnect ${space.label}`}
-              onPress={() => confirmDisconnect(space)}
-              style={styles.disconnect}
-            >
-              <Text style={styles.disconnectText}>Disconnect</Text>
-            </Pressable>
-          </View>
-        ))}
-      </SurfaceCard>
-      <View style={styles.connect}>
-        <Button
-          label="Connect Google Drive"
-          onPress={connect}
-          loading={busy}
-          icon={<Icon name="plus" size={18} color={colors.white} />}
+    <ScrollPage title="Storage spaces" onBack={() => navigation.goBack()}>
+      <Text style={styles.intro}>
+        Each upload goes to the space with the most free space.
+      </Text>
+      {spaces.length ? (
+        <ListSection title="Connected">
+          {spaces.map(storageSpace => (
+            <ListRow
+              key={storageSpace.key}
+              leading={
+                <Icon name="drive" size={size.icon} color={colors.textMuted} />
+              }
+              title={storageSpace.label}
+              secondary={freeText(storageSpace)}
+              onPress={() => {
+                setTarget(storageSpace);
+                setStep('menu');
+              }}
+            />
+          ))}
+        </ListSection>
+      ) : null}
+      <ListSection title="Add">
+        <ListRow
+          title="Google Drive"
+          leading={
+            connecting ? (
+              <ActivityIndicator color={colors.accent} style={styles.spinner} />
+            ) : (
+              <Icon name="plus" size={size.icon} color={colors.accent} />
+            )
+          }
+          onPress={connecting ? undefined : connect}
         />
-      </View>
-    </Screen>
+      </ListSection>
+      {target ? (
+        <>
+          <Sheet visible={step === 'menu'} onClose={() => setStep(null)}>
+            <Text accessibilityRole="header" style={styles.sheetTitle}>
+              {target.label}
+            </Text>
+            <ListRow
+              title="Disconnect"
+              destructive
+              leading={
+                <Icon name="trash" size={size.icon} color={colors.danger} />
+              }
+              onPress={() => setStep('confirm')}
+            />
+          </Sheet>
+          <Dialog
+            visible={step === 'confirm'}
+            title={`Disconnect ${target.label}?`}
+            message="Items on this account stay in your gallery. Connect it again to reach them."
+            confirmLabel="Disconnect"
+            cancelLabel="Cancel"
+            destructive
+            onConfirm={() => disconnect(target)}
+            onClose={() => setStep(null)}
+          />
+        </>
+      ) : null}
+    </ScrollPage>
   );
 }
 
-const styles = StyleSheet.create({
-  empty: { ...type.data, color: colors.muted, padding: spacing.md },
-  row: {
-    minHeight: 74,
-    padding: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  copy: { flex: 1, minWidth: 0 },
-  rowTitle: { ...type.bodyBold, color: colors.textDark },
-  rowDetail: { ...type.data, color: colors.muted, marginTop: 3 },
-  disconnect: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  disconnectText: { ...type.dataBold, color: colors.danger },
-  connect: { marginTop: spacing.lg },
-});
+const makeStyles = (c: Colors) =>
+  StyleSheet.create({
+    intro: {
+      ...typography.bodySmall,
+      color: c.textMuted,
+      paddingHorizontal: space.lg,
+      paddingTop: space.lg,
+    },
+    // Matches the 24dp icon it replaces so the row does not shift.
+    spinner: { width: size.icon, height: size.icon },
+    sheetTitle: {
+      ...typography.title,
+      color: c.text,
+      paddingHorizontal: space.lg,
+      paddingTop: space.lg,
+      paddingBottom: space.sm,
+    },
+  });
