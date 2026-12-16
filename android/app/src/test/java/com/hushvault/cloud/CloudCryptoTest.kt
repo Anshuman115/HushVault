@@ -80,6 +80,23 @@ class CloudCryptoTest {
   }
 
   @Test
+  fun thumbnailAndMediaFilesDoNotDecryptAsEachOther() {
+    val plain = ByteArray(50) { 1 }
+    val source = tmp.newFile().apply { writeBytes(plain) }
+    val thumb = tmp.newFile().also { CloudCrypto.encryptFile(key, "vault", "item", source, it, thumbnail = true) }
+    val media = encrypted(plain)
+
+    assertArrayEquals(plain, decrypt(media))
+    assertThrows(AEADBadTagException::class.java) { decrypt(thumb) }
+    val out = tmp.newFile()
+    CloudCrypto.decryptFile(key, "vault", "item", thumb, out, thumbnail = true)
+    assertArrayEquals(plain, out.readBytes())
+    assertThrows(AEADBadTagException::class.java) {
+      CloudCrypto.decryptFile(key, "vault", "item", media, tmp.newFile(), thumbnail = true)
+    }
+  }
+
+  @Test
   fun unknownFormatVersionIsRejected() {
     val sealed = encrypted(ByteArray(50) { 1 })
     sealed.writeBytes(sealed.readBytes().also { it[0] = 2 })

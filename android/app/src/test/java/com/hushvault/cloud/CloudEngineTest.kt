@@ -118,7 +118,7 @@ class CloudEngineTest {
 
     val sealed = driveA.file(VAULT, "thumbs/a.enc")!!.bytes.toByteArray()
     val plain = File(tempDir, "plain")
-    CloudCrypto.decryptFile(key, VAULT, "a", tmp.newFile().apply { writeBytes(sealed) }, plain)
+    CloudCrypto.decryptFile(key, VAULT, "a", tmp.newFile().apply { writeBytes(sealed) }, plain, thumbnail = true)
     assertArrayEquals(thumb, plain.readBytes())
   }
 

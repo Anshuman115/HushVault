@@ -27,8 +27,8 @@ object CloudCrypto {
     return hmac(prk, info + 1.toByte())
   }
 
-  fun encryptFile(vaultKey: ByteArray, vaultId: String, itemId: String, source: File, dest: File) {
-    val key = itemKey(vaultKey, itemId)
+  fun encryptFile(vaultKey: ByteArray, vaultId: String, itemId: String, source: File, dest: File, thumbnail: Boolean = false) {
+    val key = fileKey(vaultKey, itemId, thumbnail)
     val chunks = chunkCount(source.length(), CHUNK_SIZE.toLong())
     source.inputStream().use { input ->
       dest.outputStream().buffered().use { out ->
@@ -46,8 +46,8 @@ object CloudCrypto {
   }
 
   /** Throws when any chunk fails authentication; [dest] then holds a partial result the caller must delete. */
-  fun decryptFile(vaultKey: ByteArray, vaultId: String, itemId: String, source: File, dest: File) {
-    val key = itemKey(vaultKey, itemId)
+  fun decryptFile(vaultKey: ByteArray, vaultId: String, itemId: String, source: File, dest: File, thumbnail: Boolean = false) {
+    val key = fileKey(vaultKey, itemId, thumbnail)
     val sealedChunk = CHUNK_SIZE + NONCE_SIZE + TAG_BYTES
     val chunks = chunkCount(source.length() - HEADER_SIZE, sealedChunk.toLong())
     source.inputStream().use { input ->
@@ -79,8 +79,9 @@ object CloudCrypto {
     return cipher.doFinal(sealed, NONCE_SIZE, sealed.size - NONCE_SIZE)
   }
 
-  private fun itemKey(vaultKey: ByteArray, itemId: String) =
-    SecretKeySpec(hkdf(vaultKey, "hushvault-item:$itemId".toByteArray()), "AES")
+  // Thumbnails have their own key so a swapped media and thumbnail file never decrypts as the other.
+  private fun fileKey(vaultKey: ByteArray, itemId: String, thumbnail: Boolean) =
+    SecretKeySpec(hkdf(vaultKey, "hushvault-${if (thumbnail) "thumb" else "item"}:$itemId".toByteArray()), "AES")
 
   private fun catalogKey(vaultKey: ByteArray) = SecretKeySpec(hkdf(vaultKey, "hushvault-catalog".toByteArray()), "AES")
 

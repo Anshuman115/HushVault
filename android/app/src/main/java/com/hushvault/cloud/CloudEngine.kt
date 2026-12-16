@@ -118,7 +118,7 @@ class CloudEngine(
     if (thumb.exists()) {
       val sealed = File(tempDir, "$id.thumb.enc")
       try {
-        CloudCrypto.encryptFile(vaultKey, vaultId, id, thumb, sealed)
+        CloudCrypto.encryptFile(vaultKey, vaultId, id, thumb, sealed, thumbnail = true)
         space.put("thumbs/$id.enc", sealed)
       } finally {
         sealed.delete()
