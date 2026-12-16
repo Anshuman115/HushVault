@@ -5,6 +5,7 @@ import java.io.File
 /** In-memory [CloudLibrary]; items are plain files under [dir]. */
 class FakeLibrary(private val dir: File) : CloudLibrary {
   var rev = 0L
+  var publishedRev = 0L
   var spaces = emptyList<SpaceInfo>()
   var items = mutableListOf<CatalogItem>()
   var order = mutableListOf<String>()
@@ -25,7 +26,7 @@ class FakeLibrary(private val dir: File) : CloudLibrary {
     order += id
   }
 
-  override fun state() = CloudState(rev, spaces, items.toList(), order.toList(), pending.toMap())
+  override fun state() = CloudState(rev, publishedRev, spaces, items.toList(), order.toList(), pending.toMap())
 
   override fun mediaFile(id: String) = File(dir, "$id.media")
 
@@ -41,6 +42,10 @@ class FakeLibrary(private val dir: File) : CloudLibrary {
     val inCatalog = catalog.items.associateBy { it.id }
     items = items.map { it.copy(spaceKey = inCatalog[it.id]?.spaceKey) }.toMutableList()
     inCatalog.keys.forEach { pending.remove(it) }
+  }
+
+  override fun savePublishedRev(rev: Long) {
+    publishedRev = rev
   }
 
   override fun markDownloaded(id: String) {

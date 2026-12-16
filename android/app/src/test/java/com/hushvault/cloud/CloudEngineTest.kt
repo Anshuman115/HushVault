@@ -346,4 +346,26 @@ class CloudEngineTest {
       assertEquals(3, catalog(drive).getJSONArray("items").length())
     }
   }
+
+  @Test
+  fun failedPublishIsRepublishedByTheNextUploadEvenWithNothingToSend() {
+    library.addItem(itemId("a"), "a.jpg", bytes(100))
+    run(engineAB())
+    assertEquals(1, library.publishedRev)
+    library.addItem(itemId("b"), "b.jpg", bytes(100))
+    driveB.fail = { request, _ -> request.path!!.startsWith("/upload") }
+    assertThrows(IOException::class.java) { run(engineAB()) }
+    assertEquals(2, library.rev)
+    assertEquals(1, library.publishedRev)
+    assertEquals(1, catalog(driveB).getLong("rev"))
+    driveB.fail = { _, _ -> false }
+
+    val result = run(engineAB())
+
+    assertEquals(emptyList<String>(), result.uploaded)
+    assertEquals(2, library.rev)
+    assertEquals(2, library.publishedRev)
+    assertEquals(catalog(driveA).toString(), catalog(driveB).toString())
+    assertEquals(2, catalog(driveB).getJSONArray("items").length())
+  }
 }

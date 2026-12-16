@@ -5,9 +5,13 @@ import java.io.File
 /** Upload bookkeeping saved before any bytes are sent, so a rerun uses the same space and session. */
 data class Pending(val spaceKey: String, val session: UploadSession?)
 
-/** [items] holds every local item in import order; [CatalogItem.spaceKey] is null until the item is in the cloud. */
+/**
+ * [items] holds every local item in import order; [CatalogItem.spaceKey] is null until the item is in the cloud.
+ * [publishedRev] is the last rev that reached every connected space; below [rev] the catalog is republished.
+ */
 data class CloudState(
   val rev: Long,
+  val publishedRev: Long,
   val spaces: List<SpaceInfo>,
   val items: List<CatalogItem>,
   val order: List<String>,
@@ -31,6 +35,9 @@ interface CloudLibrary {
    * state of items that are in the catalog.
    */
   fun saveCatalog(catalog: CloudCatalog)
+
+  /** Called after the catalog with this rev reached every connected space. */
+  fun savePublishedRev(rev: Long)
 
   fun markDownloaded(id: String)
 

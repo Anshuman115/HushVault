@@ -37,6 +37,7 @@ class CloudEngine(
   fun upload(isStopped: () -> Boolean, onProgress: (itemId: String, sent: Long, total: Long) -> Unit): UploadResult {
     val state = library.state()
     state.items.forEach { requireItemId(it.id) }
+    republishIfStale(state)
     val remaining = spaces.associate { it.info.key to it.freeBytes() }.toMutableMap()
     val uploaded = mutableMapOf<String, String>()
     val noRoom = ArrayList<String>()
@@ -92,7 +93,9 @@ class CloudEngine(
 
   fun removeFromCloud(id: String) {
     val state = library.state()
-    deleteRemote(spaceOf(item(state, id)), id)
+    val space = spaceOf(item(state, id))
+    republishIfStale(state)
+    deleteRemote(space, id)
     writeCatalog(state, state.items.map { if (it.id == id) it.copy(spaceKey = null) else it })
   }
 
@@ -101,7 +104,9 @@ class CloudEngine(
     val state = library.state()
     val item = item(state, id)
     if (item.spaceKey != null) {
-      deleteRemote(spaceOf(item), id)
+      val space = spaceOf(item)
+      republishIfStale(state)
+      deleteRemote(space, id)
       writeCatalog(state, state.items.filter { it.id != id })
     }
     File(tempDir, "$id.enc").delete()
@@ -140,7 +145,7 @@ class CloudEngine(
     onProgress(id, total, total)
   }
 
-  /** Writes `catalog.enc` and `vault.json` to every connected space; [items] not in the cloud are left out. */
+  /** Writes the next rev of the catalog to every connected space; [items] not in the cloud are left out. */
   private fun writeCatalog(state: CloudState, items: List<CatalogItem>) {
     val inCloud = items.filter { it.spaceKey != null }
     val ids = inCloud.map { it.id }.toSet()
@@ -153,6 +158,18 @@ class CloudEngine(
     )
     // The rev advances locally first: a partial publish followed by a retry then never reuses a rev.
     library.saveCatalog(catalog)
+    publish(catalog)
+  }
+
+  /** A previous publish failed part way: send the same rev again so every space ends on one catalog. */
+  private fun republishIfStale(state: CloudState) {
+    if (state.publishedRev >= state.rev) return
+    val inCloud = state.items.filter { it.spaceKey != null }
+    val ids = inCloud.map { it.id }.toSet()
+    publish(CloudCatalog(state.rev, state.spaces, inCloud, state.order.filter { it in ids }))
+  }
+
+  private fun publish(catalog: CloudCatalog) {
     val catalogFile = File(tempDir, "catalog.enc")
     val vaultFile = File(tempDir, "vault.json")
     try {
@@ -166,6 +183,7 @@ class CloudEngine(
       catalogFile.delete()
       vaultFile.delete()
     }
+    library.savePublishedRev(catalog.rev)
   }
 
   private fun deleteRemote(space: StorageSpace, id: String) {
