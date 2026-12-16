@@ -6,7 +6,22 @@ import java.io.File
 
 /** The unlocked vault as the cloud side needs it. Lives in memory only; a running upload keeps its own reference. */
 object CloudSession {
-  class Session(val vaultId: String, val vaultKey: ByteArray, val vaultJson: ByteArray)
+  class Session(val vaultId: String, val vaultKey: ByteArray, val vaultJson: ByteArray) {
+    private var shared: CloudEngine? = null
+
+    /**
+     * The engine of the React module's calls, which all run on one thread, so its Drive folder and file id
+     * caches survive between thumbnails and downloads. The upload job builds its own engine.
+     */
+    @Synchronized
+    fun sharedEngine(context: Context): CloudEngine = shared ?: engine(context).also { shared = it }
+
+    /** Called when the connected spaces change. */
+    @Synchronized
+    fun dropSharedEngine() {
+      shared = null
+    }
+  }
 
   @Volatile
   var current: Session? = null

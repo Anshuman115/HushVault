@@ -16,7 +16,10 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.uimanager.ViewManager
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.auth.api.signin.GoogleSignInStatusCodes
 import com.google.android.gms.common.AccountPicker
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import com.hushvault.library.LibraryStore
 import org.json.JSONObject
 import java.util.Base64
@@ -25,6 +28,7 @@ import kotlin.coroutines.cancellation.CancellationException
 
 private const val PICK_ACCOUNT = 7101
 private const val AUTHORIZE = 7102
+private val CANCEL_CODES = setOf(CommonStatusCodes.CANCELED, GoogleSignInStatusCodes.SIGN_IN_CANCELLED)
 
 class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
   // One thread runs every call that blocks, in the order JS made them.
@@ -45,12 +49,10 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
             val account = data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
             if (resultCode == Activity.RESULT_OK && account != null) authorize(activity, account) else finishConnect(null)
           }
-          AUTHORIZE ->
-            if (resultCode == Activity.RESULT_OK) {
-              saveAccount(Identity.getAuthorizationClient(activity).getAuthorizationResultFromIntent(data).accessToken!!)
-            } else {
-              finishConnect(null)
-            }
+          AUTHORIZE -> {
+            val token = authorizedToken(activity, resultCode, data)
+            if (token != null) saveAccount(token) else finishConnect(null)
+          }
         }
       } catch (e: Exception) {
         failConnect(e)
@@ -101,11 +103,21 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
     }
   }
 
+  /** The vault was unlocked with its recovery key and given a new password: [vaultConfigJson] is the new config. */
+  @ReactMethod
+  fun publishVault(vaultKeyBase64: String, vaultConfigJson: String, promise: Promise) {
+    run(promise) {
+      check(!UploadState.status.running) { "Wait for the upload to finish." }
+      session(vaultKeyBase64, vaultConfigJson).engine(reactApplicationContext).publishVault()
+      null
+    }
+  }
+
   /** Resolves the thumbnail file URI once the encrypted thumbnail is downloaded and decrypted. */
   @ReactMethod
   fun loadThumbnail(id: String, promise: Promise) {
     run(promise) {
-      unlockedSession().engine(reactApplicationContext).downloadThumbnail(id)
+      unlockedSession().sharedEngine(reactApplicationContext).downloadThumbnail(id)
       "file://${LibraryStore.of(reactApplicationContext).thumbFile(id).absolutePath}"
     }
   }
@@ -171,6 +183,7 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
   fun disconnectSpace(spaceKey: String, promise: Promise) {
     run(promise) {
       SpaceStore.of(reactApplicationContext).remove(spaceKey)
+      CloudSession.current?.dropSharedEngine()
       null
     }
   }
@@ -278,7 +291,7 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
   private fun engine(): CloudEngine {
     val session = unlockedSession()
     check(!UploadState.status.running) { "Wait for the upload to finish." }
-    return session.engine(reactApplicationContext)
+    return session.sharedEngine(reactApplicationContext)
   }
 
   private fun authorize(activity: Activity, account: String) {
@@ -295,8 +308,23 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
           failConnect(e)
         }
       }
-      .addOnFailureListener { failConnect(it) }
+      .addOnFailureListener { failConnect(googleDenied(it)) }
   }
+
+  /** The access token, or null when the user cancelled. A denied or blocked authorization throws. */
+  private fun authorizedToken(activity: Activity, resultCode: Int, data: Intent?): String? {
+    if (resultCode != Activity.RESULT_OK && data == null) return null
+    try {
+      return Identity.getAuthorizationClient(activity).getAuthorizationResultFromIntent(data).accessToken!!
+    } catch (e: ApiException) {
+      if (resultCode != Activity.RESULT_OK && e.statusCode in CANCEL_CODES) return null
+      throw googleDenied(e)
+    }
+  }
+
+  // Google's own message says why, for example access_denied when the app is not verified or the account is not a test user.
+  private fun googleDenied(cause: Exception) =
+    Exception("Google did not allow HushVault to use this account. ${cause.message}", cause)
 
   private fun saveAccount(accessToken: String) {
     val account = connectingAccount
@@ -308,11 +336,13 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
         store.add(SpaceRecord(info, account))
         // Without a session this is Open existing vault, which has no vault key yet and reads the catalog itself.
         val session = CloudSession.current
+        session?.dropSharedEngine()
         if (first && session != null) {
           try {
-            session.engine(reactApplicationContext).attach(info.key)
+            session.sharedEngine(reactApplicationContext).attach(info.key)
           } catch (e: Exception) {
             store.remove(info.key)
+            session.dropSharedEngine()
             throw e
           }
         }

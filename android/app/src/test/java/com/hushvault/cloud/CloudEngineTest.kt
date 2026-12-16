@@ -343,7 +343,7 @@ class CloudEngineTest {
   @Test
   fun hostileItemIdsNeverReachFilesOrRequests() {
     for (hostile in listOf("../../../tmp/evil", "x'y\\z".padEnd(22, '_'), "a".repeat(21), "a".repeat(23))) {
-      library.items = mutableListOf(CatalogItem(hostile, "n", "photo", "image/jpeg", 1, "2024-05-01T10:00:00Z", null, "gdrive:a"))
+      library.items = mutableListOf(CatalogItem(hostile, "n", "photo", "image/jpeg", 1, "2024-05-01T10:00:00Z", null, "gdrive:a", sha256Hex(ByteArray(1))))
       val engine = engineAB()
       assertThrows(IllegalArgumentException::class.java) { engine.download(hostile) }
       assertThrows(IllegalArgumentException::class.java) { engine.removeFromCloud(hostile) }
@@ -411,7 +411,7 @@ class CloudEngineTest {
   }
 
   private fun cloudItem(id: String, spaceKey: String) =
-    CatalogItem(id, "$id.jpg", "photo", "image/jpeg", 100, "2024-05-01T10:00:00Z", null, spaceKey)
+    CatalogItem(id, "$id.jpg", "photo", "image/jpeg", 100, "2024-05-01T10:00:00Z", null, spaceKey, sha256Hex(id.toByteArray()))
 
   private fun vaultSpace(drive: FakeDrive, vaultId: String) =
     GoogleDriveSpace(SpaceInfo("gdrive:a", "gdrive", "a@example.com"), vaultId, { "token" }, baseUrl = drive.baseUrl(), chunkSize = 256 * 1024)
@@ -523,6 +523,7 @@ class CloudEngineTest {
       CloudCatalog(1, emptyList(), listOf(good), listOf(good.id, "../x")),
       CloudCatalog(1, emptyList(), listOf(good), listOf(good.id, itemId("missing"))),
       CloudCatalog(1, emptyList(), listOf(good, good), listOf(good.id)),
+      CloudCatalog(1, emptyList(), listOf(good.copy(digest = "abc")), listOf(good.id)),
     )
     for (hostile in catalogs) {
       publishRaw(driveA, hostile.toJson())
@@ -537,7 +538,7 @@ class CloudEngineTest {
   @Test
   fun aCatalogItemWithANullSpaceKeyIsRejected() {
     val id = itemId("x")
-    val item = """{"id":"$id","name":"n","kind":"photo","mimeType":"image/jpeg","size":1,"takenAt":"t","durationMs":null,"spaceKey":null}"""
+    val item = """{"id":"$id","name":"n","kind":"photo","mimeType":"image/jpeg","size":1,"takenAt":"t","durationMs":null,"spaceKey":null,"digest":"${sha256Hex(ByteArray(1))}"}"""
     publishRaw(driveA, """{"rev":1,"spaces":[],"items":[$item],"order":["$id"]}""".toByteArray())
 
     assertThrows(IllegalArgumentException::class.java) { phoneEngine(newPhone(), space(driveA, "a")).open() }
@@ -591,5 +592,48 @@ class CloudEngineTest {
     } finally {
       mismatched.server.shutdown()
     }
+  }
+
+  @Test
+  fun publishVaultWritesTheNewVaultJsonAndTheNextRevToEveryConnectedSpace() {
+    library.addItem(itemId("one"), "one.jpg", bytes(100))
+    run(engineAB())
+    val changed = """{"vaultId":"$VAULT","wrappedVaultKey":"new"}""".toByteArray()
+
+    CloudEngine(VAULT, key, changed, library, listOf(space(driveA, "a"), space(driveB, "b")), tempDir).publishVault()
+
+    for (drive in listOf(driveA, driveB)) {
+      assertArrayEquals(changed, drive.file(VAULT, "vault.json")!!.bytes.toByteArray())
+      assertEquals(2, catalog(drive).getLong("rev"))
+      assertEquals(1, catalog(drive).getJSONArray("items").length())
+    }
+    assertEquals(2, library.publishedRev)
+  }
+
+  @Test
+  fun publishVaultWithNoConnectedSpaceChangesNothing() {
+    library.addItem(itemId("one"), "one.jpg", bytes(100))
+
+    phoneEngine(library).publishVault()
+
+    assertEquals(0, library.rev)
+  }
+
+  @Test
+  fun anEngineKeepsItsFolderLookupsBetweenThumbnails() {
+    library.addItem(itemId("one"), "one.jpg", bytes(100), thumb = bytes(50, 2))
+    library.addItem(itemId("two"), "two.jpg", bytes(100), thumb = bytes(50, 3))
+    run(engineAB())
+    val phone = newPhone()
+    val engine = phoneEngine(phone, space(driveA, "a"))
+    engine.open()
+
+    val before = driveA.requests.size
+    engine.downloadThumbnail(itemId("one"))
+    val first = driveA.requests.size - before
+    engine.downloadThumbnail(itemId("two"))
+    val second = driveA.requests.size - before - first
+
+    assertTrue("first $first second $second", second < first)
   }
 }

@@ -97,6 +97,13 @@ class CloudEngine(
     writeCatalog(state, state.items)
   }
 
+  /** Writes the current catalog and this engine's `vault.json` to every connected space, for example after a new password. */
+  fun publishVault() {
+    if (spaces.isEmpty()) return
+    val state = library.state()
+    writeCatalog(state, state.items)
+  }
+
   /**
    * The space [spaceKey] was just connected: adds its items that are missing from the phone's catalog,
    * then writes the catalog to every connected space so the new one holds it too.

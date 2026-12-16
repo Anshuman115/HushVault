@@ -147,7 +147,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
     catalog.publishedRev,
     catalog.spaces,
     catalog.items.map {
-      CatalogItem(it.id, it.name, it.kind, it.mimeType, it.size, it.takenAt, it.durationMs, it.spaceKey)
+      CatalogItem(it.id, it.name, it.kind, it.mimeType, it.size, it.takenAt, it.durationMs, it.spaceKey, it.digest)
     },
     catalog.order,
     catalog.items.mapNotNull { item -> item.pending?.let { item.id to it } }.toMap(),
@@ -180,10 +180,9 @@ class LibraryStore(private val root: File) : CloudLibrary {
     val added = catalog.items.filter { it.id !in known }
     val addedIds = added.map { it.id }.toSet()
     val now = Instant.now().toString()
-    // A catalog does not carry content digests, so these items never match a later import.
     val items = added.map {
       StoredItem(
-        it.id, it.name, it.kind, it.mimeType, it.size, it.takenAt, now, it.durationMs, "",
+        it.id, it.name, it.kind, it.mimeType, it.size, it.takenAt, now, it.durationMs, it.digest,
         extensionFor(it.name, it.mimeType), hasLocalCopy = false, spaceKey = it.spaceKey,
       )
     }

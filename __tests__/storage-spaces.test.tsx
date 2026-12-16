@@ -7,6 +7,7 @@ import {
   resetCloud,
   seedSpace,
   setNextConnect,
+  setNextConnectError,
 } from './support/fakeCloudVault';
 
 jest.mock('../src/platform/cloudVault', () =>
@@ -119,4 +120,20 @@ test('disconnecting asks first and then removes only that account', async () => 
 
   expect(has('one@example.com')).toBe(false);
   expect(has('two@example.com')).toBe(true);
+});
+
+test('a Google authorization error is shown with its text', async () => {
+  seedSpace({ label: 'one@example.com' });
+  setNextConnectError(
+    'Google did not allow HushVault to use this account. 403',
+  );
+  await render();
+
+  await press('Connect Google Drive');
+
+  expect(alert).toHaveBeenCalledWith(
+    'Could not connect',
+    'Google did not allow HushVault to use this account. 403',
+  );
+  expect(has('one@example.com')).toBe(true);
 });

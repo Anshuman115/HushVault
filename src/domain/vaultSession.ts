@@ -7,7 +7,7 @@ import {
 } from '../crypto/vault';
 import { loadVaultConfig, saveVaultConfig } from '../platform/secureConfig';
 import { formatRecoveryKey, parseRecoveryKey } from '../crypto/recovery';
-import { openCloudVault } from '../platform/cloudVault';
+import { openCloudVault, publishCloudVault } from '../platform/cloudVault';
 import {
   biometricUnlockIsAvailable as platformBiometricUnlockIsAvailable,
   disableBiometricUnlock as platformDisableBiometricUnlock,
@@ -63,6 +63,8 @@ export async function unlockVaultSessionWithRecovery(
     config.vaultId,
     config.recovery,
   );
+  // Published first, so a failure leaves the old password working on this phone and in the cloud.
+  await publishCloudVault(vaultKey, nextConfig);
   await saveVaultConfig(nextConfig);
   if (await platformBiometricUnlockIsAvailable())
     await platformEnableBiometricUnlock(vaultKey);

@@ -29,6 +29,7 @@ const idle: UploadStatus = {
 
 let spaces: StorageSpace[] = [];
 let nextConnect: StorageSpace | null = null;
+let nextConnectError: Error | null = null;
 let status: UploadStatus = idle;
 let queue: string[] = [];
 let download: {
@@ -39,11 +40,14 @@ let download: {
 let downloadProgress: DownloadStatus = { receivedBytes: 0, totalBytes: 0 };
 let vaults = new Map<string, string[]>();
 let opened: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
+let published: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
 let thumbnailRequests: string[] = [];
 
 export function resetCloud() {
   vaults = new Map();
   opened = null;
+  published = null;
+  nextConnectError = null;
   thumbnailRequests = [];
   spaces = [];
   nextConnect = null;
@@ -61,6 +65,16 @@ export function seedVault(spaceKey: string, vaultJson: string) {
 /** What the last openCloudVault call received, the config the native side writes as vault.json. */
 export function openedVault() {
   return opened;
+}
+
+/** What the last publishCloudVault call received. */
+export function publishedVault() {
+  return published;
+}
+
+/** Makes the next Connect Google Drive fail as an authorization error does. */
+export function setNextConnectError(message: string) {
+  nextConnectError = new Error(message);
 }
 
 /** Item ids loadThumbnail was asked for. */
@@ -130,6 +144,13 @@ export async function openCloudVault(
   opened = { vaultKey, config };
 }
 
+export async function publishCloudVault(
+  vaultKey: Uint8Array,
+  config: VaultConfig,
+) {
+  published = { vaultKey, config };
+}
+
 export async function loadThumbnail(id: string) {
   thumbnailRequests.push(id);
   return `file:///library/thumbs/${id}.jpg`;
@@ -140,6 +161,7 @@ export async function listSpaces() {
 }
 
 export async function connectGoogleDrive() {
+  if (nextConnectError) throw nextConnectError;
   if (!nextConnect) return null;
   spaces = [...spaces.filter(s => s.key !== nextConnect!.key), nextConnect];
   return nextConnect;

@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
+import { Alert } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { OpenVaultScreen } from '../src/screens/OpenVaultScreen';
 import { createVault, unlockVault } from '../src/crypto/vault';
@@ -11,6 +12,7 @@ import {
   resetCloud,
   seedVault,
   setNextConnect,
+  setNextConnectError,
 } from './support/fakeCloudVault';
 
 jest.mock('../src/platform/vaultKdf', () => require('./support/fakeVaultKdf'));
@@ -210,4 +212,20 @@ test('going back disconnects the account that was connected', async () => {
 
   expect(await listSpaces()).toEqual([]);
   expect(onBack).toHaveBeenCalledTimes(1);
+});
+
+test('a Google authorization error is shown in an alert and nothing is connected', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  setNextConnectError(
+    'Google did not allow HushVault to use this account. 403 access_denied',
+  );
+
+  await connect();
+
+  expect(alert).toHaveBeenCalledWith(
+    'Could not connect',
+    'Google did not allow HushVault to use this account. 403 access_denied',
+  );
+  expect(has('Connect Google Drive')).toBe(true);
+  alert.mockRestore();
 });

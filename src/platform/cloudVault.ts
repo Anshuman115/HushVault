@@ -34,6 +34,7 @@ type NativeCloudVault = {
   clearSession(): Promise<void>;
   findVaults(spaceKey: string): Promise<string[]>;
   openVault(vaultKeyBase64: string, vaultConfigJson: string): Promise<void>;
+  publishVault(vaultKeyBase64: string, vaultConfigJson: string): Promise<void>;
   loadThumbnail(id: string): Promise<string>;
   listSpaces(): Promise<StorageSpace[]>;
   connectGoogleDrive(): Promise<StorageSpace | null>;
@@ -70,6 +71,11 @@ export function findVaults(spaceKey: string) {
  */
 export function openCloudVault(vaultKey: Uint8Array, config: VaultConfig) {
   return native.openVault(bytesToBase64(vaultKey), JSON.stringify(config));
+}
+
+/** Writes a changed vault config as `vault.json`, with the catalog, to every connected account; does nothing when none is connected. */
+export function publishCloudVault(vaultKey: Uint8Array, config: VaultConfig) {
+  return native.publishVault(bytesToBase64(vaultKey), JSON.stringify(config));
 }
 
 const thumbnails = new Map<string, Promise<string>>();

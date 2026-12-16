@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text } from 'react-native';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
 import { Icon } from '../components/Icon';
@@ -52,7 +52,16 @@ export function OpenVaultScreen({
   const connect = () =>
     attempt(async () => {
       // A cancelled sign-in resolves null and changes nothing.
-      const connected = await connectGoogleDrive();
+      let connected: StorageSpace | null;
+      try {
+        connected = await connectGoogleDrive();
+      } catch (caught) {
+        Alert.alert(
+          'Could not connect',
+          caught instanceof Error ? caught.message : 'Try again.',
+        );
+        return;
+      }
       if (!connected) return;
       let found: VaultConfig[];
       try {

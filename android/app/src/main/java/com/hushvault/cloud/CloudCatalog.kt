@@ -3,6 +3,8 @@ package com.hushvault.cloud
 import org.json.JSONArray
 import org.json.JSONObject
 
+private val DIGEST = Regex("[0-9a-f]{64}")
+
 data class CatalogItem(
   val id: String,
   val name: String,
@@ -12,6 +14,8 @@ data class CatalogItem(
   val takenAt: String,
   val durationMs: Long?,
   val spaceKey: String?,
+  /** SHA-256 hex of the media content, so a restored item still blocks a duplicate import. */
+  val digest: String,
 )
 
 data class CloudCatalog(
@@ -39,6 +43,7 @@ data class CloudCatalog(
             .put("takenAt", it.takenAt)
             .put("durationMs", it.durationMs ?: JSONObject.NULL)
             .put("spaceKey", it.spaceKey)
+            .put("digest", it.digest)
         },
       ),
     )
@@ -65,6 +70,7 @@ data class CloudCatalog(
           it.string("takenAt"),
           if (it.isNull("durationMs")) null else it.getLong("durationMs"),
           it.string("spaceKey"),
+          it.string("digest").also { digest -> require(DIGEST.matches(digest)) { "Not a content digest" } },
         )
       }
       val order = root.getJSONArray("order").let { array -> List(array.length()) { requireItemId(array.get(it) as String) } }

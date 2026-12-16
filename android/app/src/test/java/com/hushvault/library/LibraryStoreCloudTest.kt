@@ -7,6 +7,7 @@ import com.hushvault.cloud.FakeDrive
 import com.hushvault.cloud.GoogleDriveSpace
 import com.hushvault.cloud.Pending
 import com.hushvault.cloud.SpaceInfo
+import com.hushvault.cloud.sha256Hex
 import com.hushvault.cloud.UploadSession
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,7 +49,7 @@ class LibraryStoreCloudTest {
     val items = ids.map { id ->
       val bytes = ByteArray(5000).also { Random(id.hashCode().toLong()).nextBytes(it) }
       File(root, "media/$id.jpg").writeBytes(bytes)
-      StoredItem(id, "$id.jpg", "photo", "image/jpeg", bytes.size.toLong(), "2024-05-01T10:00:00Z", "2024-05-02T10:00:00Z", null, "digest-$id", "jpg")
+      StoredItem(id, "$id.jpg", "photo", "image/jpeg", bytes.size.toLong(), "2024-05-01T10:00:00Z", "2024-05-02T10:00:00Z", null, sha256Hex(id.toByteArray()), "jpg")
     }
     File(root, "catalog.json").writeText(
       JSONObject()
@@ -152,7 +153,7 @@ class LibraryStoreCloudTest {
   @Test
   fun mergedCloudOnlyItemsSurviveRestartAndLeaveLocalItemsAlone() {
     val newId = "new".padEnd(22, 'x')
-    val item = { id: String, space: String -> CatalogItem(id, "$id.jpg", "photo", "image/jpeg", 42, "2024-05-03T10:00:00Z", null, space) }
+    val item = { id: String, space: String -> CatalogItem(id, "$id.jpg", "photo", "image/jpeg", 42, "2024-05-03T10:00:00Z", null, space, sha256Hex(id.toByteArray())) }
     LibraryStore(root).mergeCatalog(
       CloudCatalog(
         7,
@@ -168,6 +169,7 @@ class LibraryStoreCloudTest {
     val merged = reopened.catalog.items.last()
     assertFalse(merged.hasLocalCopy)
     assertEquals("gdrive:b", merged.spaceKey)
+    assertEquals(sha256Hex(newId.toByteArray()), merged.digest)
     assertFalse(reopened.mediaFile(merged).exists())
     assertNull(reopened.catalog.items.first { it.id == ONE }.spaceKey)
     assertTrue(reopened.catalog.items.first { it.id == ONE }.hasLocalCopy)
@@ -187,6 +189,7 @@ class LibraryStoreCloudTest {
 
     assertEquals(IDS, phone.catalog.items.map { it.id })
     assertTrue(phone.catalog.items.none { it.hasLocalCopy })
+    assertEquals(IDS.map { sha256Hex(it.toByteArray()) }, phone.catalog.items.map { it.digest })
     assertEquals(2, phone.catalog.rev)
     engine.download(TWO)
     assertArrayEquals(original, File(phoneRoot, "media/$TWO.jpg").readBytes())

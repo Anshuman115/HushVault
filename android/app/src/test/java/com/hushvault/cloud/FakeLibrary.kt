@@ -1,6 +1,9 @@
 package com.hushvault.cloud
 
 import java.io.File
+import java.security.MessageDigest
+
+fun sha256Hex(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
 /** In-memory [CloudLibrary]; items are plain files under [dir]. */
 class FakeLibrary(private val dir: File) : CloudLibrary {
@@ -22,7 +25,7 @@ class FakeLibrary(private val dir: File) : CloudLibrary {
   ) {
     mediaFile(id).writeBytes(bytes)
     thumb?.let { thumbFile(id).writeBytes(it) }
-    items += CatalogItem(id, name, "photo", mimeType, declaredSize, "2024-05-01T10:00:00Z", null, null)
+    items += CatalogItem(id, name, "photo", mimeType, declaredSize, "2024-05-01T10:00:00Z", null, null, sha256Hex(bytes))
     order += id
   }
 
