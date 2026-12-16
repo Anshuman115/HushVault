@@ -1,6 +1,5 @@
 import React from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Button } from '../src/components/Button';
 import { act, create, ReactTestRenderer } from 'react-test-renderer';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { WelcomeScreen } from '../src/screens/WelcomeScreen';
@@ -26,6 +25,7 @@ test('welcome and create screens scroll and preserve system bar insets', async (
   const tree = await render(
     <WelcomeScreen
       hasVault={false}
+      onOpenExisting={jest.fn()}
       onCreate={jest.fn()}
       onUnlock={jest.fn()}
       onBiometric={jest.fn()}
@@ -38,7 +38,7 @@ test('welcome and create screens scroll and preserve system bar insets', async (
     paddingBottom: 32,
   });
   await act(async () => {
-    tree.root.findByType(Button).props.onPress();
+    tree.root.findByProps({ label: 'Create vault' }).props.onPress();
   });
   expect(tree.root.findByType(ScrollView).props.keyboardShouldPersistTaps).toBe(
     'handled',

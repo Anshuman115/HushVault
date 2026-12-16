@@ -20,6 +20,7 @@ test('welcome flow uses HushVault branding and the reference actions', async () 
     renderer = renderWithInsets(
       <WelcomeScreen
         hasVault={false}
+        onOpenExisting={jest.fn()}
         onCreate={async () => undefined}
         onUnlock={async () => undefined}
         onBiometric={async () => undefined}
@@ -27,7 +28,7 @@ test('welcome flow uses HushVault branding and the reference actions', async () 
     );
   });
   expect(renderer?.root.findByProps({ children: 'Vault' })).toBeTruthy();
-  expect(renderer?.root.findByProps({ children: 'Get Started' })).toBeTruthy();
+  expect(renderer?.root.findByProps({ children: 'Create vault' })).toBeTruthy();
 });
 
 test('locked state exposes an unlock action and password fallback', async () => {

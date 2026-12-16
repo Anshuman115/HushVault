@@ -13,19 +13,27 @@ function renderWithInsets(element: React.ReactElement) {
 }
 import { WelcomeScreen } from '../src/screens/WelcomeScreen';
 
-test('renders the first-run vault prompt', async () => {
+test('first run offers to create a vault or open an existing one', async () => {
+  const onOpenExisting = jest.fn();
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await ReactTestRenderer.act(() => {
     renderer = renderWithInsets(
       <WelcomeScreen
         hasVault={false}
+        onOpenExisting={onOpenExisting}
         onCreate={async () => undefined}
         onUnlock={async () => undefined}
         onBiometric={async () => undefined}
       />,
     );
   });
-  expect(renderer?.root.findByProps({ children: 'Get Started' })).toBeTruthy();
+  expect(renderer?.root.findByProps({ children: 'Create vault' })).toBeTruthy();
+  ReactTestRenderer.act(() => {
+    renderer?.root
+      .findByProps({ accessibilityLabel: 'Open existing vault' })
+      .props.onPress();
+  });
+  expect(onOpenExisting).toHaveBeenCalledTimes(1);
 });
 
 test('does not offer to overwrite an existing vault', async () => {
@@ -34,6 +42,7 @@ test('does not offer to overwrite an existing vault', async () => {
     renderer = renderWithInsets(
       <WelcomeScreen
         hasVault={true}
+        onOpenExisting={jest.fn()}
         onCreate={async () => undefined}
         onUnlock={async () => undefined}
         onBiometric={async () => undefined}

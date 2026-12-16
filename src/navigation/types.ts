@@ -6,7 +6,6 @@ export type RootStackParamList = {
   MediaDetail: { id: string };
   Settings: undefined;
   StorageSpaces: undefined;
-  RecoveryKey: undefined;
 };
 
 export type ScreenProps<RouteName extends keyof RootStackParamList> =

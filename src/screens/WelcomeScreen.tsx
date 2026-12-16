@@ -11,6 +11,7 @@ import { colors, type } from '../theme';
 
 type Props = {
   hasVault: boolean;
+  onOpenExisting: () => void;
   onCreate: (password: string) => Promise<void>;
   onUnlock: (password: string) => Promise<void>;
   onBiometric: () => Promise<void>;
@@ -18,6 +19,7 @@ type Props = {
 
 export function WelcomeScreen({
   hasVault,
+  onOpenExisting,
   onCreate,
   onUnlock,
   onBiometric,
@@ -95,7 +97,12 @@ export function WelcomeScreen({
             Some memories{'\n'}are meant to stay yours.
           </Text>
           <View style={styles.cta}>
-            <Button label="Get Started" onPress={() => setMode('create')} />
+            <Button label="Create vault" onPress={() => setMode('create')} />
+            <Button
+              label="Open existing vault"
+              variant="secondary"
+              onPress={onOpenExisting}
+            />
           </View>
           <Text style={styles.footer}>Your privacy. Your control.</Text>
         </View>
@@ -239,7 +246,7 @@ function Check({ text, active }: { text: string; active: boolean }) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.ivory },
   scroll: { flexGrow: 1 },
-  cta: { alignSelf: 'stretch', marginTop: 28 },
+  cta: { alignSelf: 'stretch', marginTop: 28, gap: 12 },
   darkRoot: { backgroundColor: colors.forest },
   welcomeInner: {
     flexGrow: 1,

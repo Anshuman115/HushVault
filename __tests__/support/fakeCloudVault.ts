@@ -1,3 +1,4 @@
+import type { VaultConfig } from '../../src/crypto/vault';
 import type {
   DownloadStatus,
   StorageSpace,
@@ -36,14 +37,35 @@ let download: {
   fail: (error: Error) => void;
 } | null = null;
 let downloadProgress: DownloadStatus = { receivedBytes: 0, totalBytes: 0 };
+let vaults = new Map<string, string[]>();
+let opened: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
+let thumbnailRequests: string[] = [];
 
 export function resetCloud() {
+  vaults = new Map();
+  opened = null;
+  thumbnailRequests = [];
   spaces = [];
   nextConnect = null;
   status = idle;
   queue = [];
   download = null;
   downloadProgress = { receivedBytes: 0, totalBytes: 0 };
+}
+
+/** Puts a `vault.json` text in the account that connecting `spaceKey` reaches. */
+export function seedVault(spaceKey: string, vaultJson: string) {
+  vaults.set(spaceKey, [...(vaults.get(spaceKey) ?? []), vaultJson]);
+}
+
+/** What the last openCloudVault call received, the config the native side writes as vault.json. */
+export function openedVault() {
+  return opened;
+}
+
+/** Item ids loadThumbnail was asked for. */
+export function requestedThumbnails() {
+  return thumbnailRequests;
 }
 
 /** Ids passed to downloadItem that have not finished, for assertions. */
@@ -96,6 +118,22 @@ export function finishUploads(
 export async function setCloudSession() {}
 
 export async function clearCloudSession() {}
+
+export async function findVaults(spaceKey: string) {
+  return vaults.get(spaceKey) ?? [];
+}
+
+export async function openCloudVault(
+  vaultKey: Uint8Array,
+  config: VaultConfig,
+) {
+  opened = { vaultKey, config };
+}
+
+export async function loadThumbnail(id: string) {
+  thumbnailRequests.push(id);
+  return `file:///library/thumbs/${id}.jpg`;
+}
 
 export async function listSpaces() {
   return spaces.slice();

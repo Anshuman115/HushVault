@@ -20,6 +20,7 @@ import { LockedScreen } from './src/screens/LockedScreen';
 import { VaultScreen } from './src/screens/VaultScreen';
 import { MediaDetailScreen } from './src/screens/MediaDetailScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
+import { OpenVaultScreen } from './src/screens/OpenVaultScreen';
 import { RecoveryKeyScreen } from './src/screens/RecoveryKeyScreen';
 import { StorageSpacesScreen } from './src/screens/StorageSpacesScreen';
 import { BrandMark } from './src/components/BrandMark';
@@ -27,6 +28,7 @@ import { colors } from './src/theme';
 import {
   biometricUnlockIsAvailable,
   createVaultSession,
+  saveNewVault,
   unlockVaultSession,
   unlockVaultSessionWithRecovery,
   unlockWithBiometrics,
@@ -57,6 +59,11 @@ function App() {
   const [ready, setReady] = useState(false);
   const [hasVault, setHasVault] = useState(false);
   const [session, setSession] = useState<VaultSession | null>(null);
+  const [newVault, setNewVault] = useState<{
+    session: VaultSession;
+    recoveryKey: string;
+  } | null>(null);
+  const [opening, setOpening] = useState(false);
   const [locked, setLocked] = useState(false);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [lockTimeoutMs, setLockTimeoutMsState] = useState(
@@ -146,7 +153,18 @@ function App() {
   }, [navigationRef, session]);
 
   async function create(password: string) {
-    const next = await createVaultSession(password);
+    setNewVault(await createVaultSession(password));
+  }
+  // The vault is stored only once the user has seen its recovery key.
+  async function finishCreate(created: VaultSession) {
+    await saveNewVault(created);
+    setNewVault(null);
+    setHasVault(true);
+    setLocked(false);
+    setSession(created);
+  }
+  function opened(next: VaultSession) {
+    setOpening(false);
     setHasVault(true);
     setLocked(false);
     setSession(next);
@@ -193,6 +211,13 @@ function App() {
       />
       {!ready ? (
         <Loading />
+      ) : newVault ? (
+        <RecoveryKeyScreen
+          recoveryKey={newVault.recoveryKey}
+          onDone={() => finishCreate(newVault.session)}
+        />
+      ) : opening ? (
+        <OpenVaultScreen onBack={() => setOpening(false)} onOpened={opened} />
       ) : !session && locked ? (
         <LockedScreen
           onUnlock={unlock}
@@ -203,6 +228,7 @@ function App() {
       ) : !session ? (
         <WelcomeScreen
           hasVault={hasVault}
+          onOpenExisting={() => setOpening(true)}
           onCreate={create}
           onUnlock={unlock}
           onBiometric={biometric}
@@ -243,11 +269,6 @@ function App() {
             </Stack.Screen>
             <Stack.Screen name="StorageSpaces">
               {props => <StorageSpacesScreen {...props} />}
-            </Stack.Screen>
-            <Stack.Screen name="RecoveryKey">
-              {props => (
-                <RecoveryKeyScreen {...props} session={session} onLock={lock} />
-              )}
             </Stack.Screen>
           </Stack.Navigator>
         </NavigationContainer>

@@ -13,6 +13,13 @@ export type EncryptedEnvelope = {
   associatedData: string;
 };
 
+export type RecoveryEnvelope = {
+  version: 1;
+  keyId: string;
+  wrappedVaultKey: EncryptedEnvelope;
+};
+
+/** Stored on the phone and uploaded as `vault.json`, so it carries both wrappings of the vault key. */
 export type VaultConfig = {
   version: 1;
   vaultId: string;
@@ -25,11 +32,13 @@ export type VaultConfig = {
     dkLen: 32;
   };
   wrappedVaultKey: EncryptedEnvelope;
+  recovery: RecoveryEnvelope;
 };
 
 export type VaultSetup = {
   config: VaultConfig;
   vaultKey: Uint8Array;
+  recoverySecret: Uint8Array;
 };
 
 const KDF_OPTIONS = {
@@ -84,19 +93,22 @@ export async function createVault(password: string): Promise<VaultSetup> {
   const salt = secureRandomBytes(16);
   const vaultKey = secureRandomBytes(32);
   const vaultId = bytesToBase64Url(secureRandomBytes(16));
+  const recovery = await createRecovery(vaultKey);
   const config = await createVaultConfigForKey(
     password,
     vaultKey,
     vaultId,
+    recovery.envelope,
     salt,
   );
-  return { config, vaultKey };
+  return { config, vaultKey, recoverySecret: recovery.secret };
 }
 
 export async function createVaultConfigForKey(
   password: string,
   vaultKey: Uint8Array,
   vaultId: string,
+  recovery: RecoveryEnvelope,
   salt = secureRandomBytes(16),
 ): Promise<VaultConfig> {
   if (password.length < 10) {
@@ -115,7 +127,45 @@ export async function createVaultConfigForKey(
     vaultId,
     kdf: { name: 'scrypt', salt: bytesToBase64(salt), ...KDF_OPTIONS },
     wrappedVaultKey,
+    recovery,
   };
+}
+
+export async function createRecovery(vaultKey: Uint8Array): Promise<{
+  secret: Uint8Array;
+  envelope: RecoveryEnvelope;
+}> {
+  if (vaultKey.length !== 32) throw new Error('Invalid vault key');
+  const secret = secureRandomBytes(32);
+  return {
+    secret,
+    envelope: {
+      version: 1,
+      keyId: digestBytes(secret),
+      wrappedVaultKey: await encryptBytes(
+        vaultKey,
+        secret,
+        'hushvault-recovery-v1',
+      ),
+    },
+  };
+}
+
+export async function unlockRecovery(
+  secret: Uint8Array,
+  envelope: RecoveryEnvelope,
+): Promise<Uint8Array> {
+  if (
+    secret.length !== 32 ||
+    envelope.version !== 1 ||
+    envelope.keyId !== digestBytes(secret)
+  )
+    throw new Error('Invalid recovery key');
+  return decryptBytes(
+    envelope.wrappedVaultKey,
+    secret,
+    'hushvault-recovery-v1',
+  );
 }
 
 export async function unlockVault(

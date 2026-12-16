@@ -107,7 +107,13 @@ class GoogleDriveSpace(
 
   override fun list(prefix: String): List<String> {
     val parent = folder(prefix.trimEnd('/'), create = false) ?: return emptyList()
-    val paths = ArrayList<String>()
+    return names(parent).map { prefix + it }
+  }
+
+  override fun vaultIds(): List<String> = child("root", "HushVault")?.let(::names).orEmpty()
+
+  private fun names(parent: String): List<String> {
+    val names = ArrayList<String>()
     var token: String? = null
     do {
       val query = buildList {
@@ -117,11 +123,11 @@ class GoogleDriveSpace(
         token?.let { add("pageToken" to it) }
       }
       val page = json(Request.Builder().url(api("/drive/v3/files", *query.toTypedArray())))
-      val names = page.getJSONArray("files")
-      for (i in 0 until names.length()) paths += prefix + names.getJSONObject(i).getString("name")
+      val files = page.getJSONArray("files")
+      for (i in 0 until files.length()) names += files.getJSONObject(i).getString("name")
       token = page.optString("nextPageToken").ifEmpty { null }
     } while (token != null)
-    return paths
+    return names
   }
 
   /** Returns the resumable session URL; the file is created or updated when the last slice lands. */

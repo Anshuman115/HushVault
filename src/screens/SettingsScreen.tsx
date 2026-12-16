@@ -102,17 +102,6 @@ export function SettingsScreen({
         />
       </SurfaceCard>
 
-      <ArchiveLabel>Recovery</ArchiveLabel>
-      <SurfaceCard padded={false}>
-        <SettingRow
-          title="Recovery key"
-          detail="Create a one-time offline unlock key"
-          onPress={() => navigation.navigate('RecoveryKey')}
-          control={<Icon name="key" size={19} color={colors.brand} />}
-          hideDivider
-        />
-      </SurfaceCard>
-
       <ArchiveLabel>Appearance</ArchiveLabel>
       <SurfaceCard padded={false}>
         <SettingRow

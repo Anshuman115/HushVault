@@ -36,6 +36,13 @@ interface CloudLibrary {
    */
   fun saveCatalog(catalog: CloudCatalog)
 
+  /**
+   * Adds every item of [catalog] the phone does not have as a Cloud only item (in the cloud, no local copy)
+   * and appends it to the custom order. Raises the stored rev to the catalog's when that is higher,
+   * and learns the spaces it does not know yet.
+   */
+  fun mergeCatalog(catalog: CloudCatalog)
+
   /** Called after the catalog with this rev reached every connected space. */
   fun savePublishedRev(rev: Long)
 

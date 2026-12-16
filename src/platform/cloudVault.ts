@@ -32,6 +32,9 @@ export type DownloadStatus = {
 type NativeCloudVault = {
   setSession(vaultKeyBase64: string, vaultConfigJson: string): Promise<void>;
   clearSession(): Promise<void>;
+  findVaults(spaceKey: string): Promise<string[]>;
+  openVault(vaultKeyBase64: string, vaultConfigJson: string): Promise<void>;
+  loadThumbnail(id: string): Promise<string>;
   listSpaces(): Promise<StorageSpace[]>;
   connectGoogleDrive(): Promise<StorageSpace | null>;
   disconnectSpace(spaceKey: string): Promise<void>;
@@ -54,6 +57,31 @@ export function setCloudSession(vaultKey: Uint8Array, config: VaultConfig) {
 
 export function clearCloudSession() {
   return native.clearSession();
+}
+
+/** The `vault.json` text of every HushVault vault in a connected account. */
+export function findVaults(spaceKey: string) {
+  return native.findVaults(spaceKey);
+}
+
+/**
+ * New phone: reads the newest catalog of the connected accounts into the library as Cloud only items
+ * and writes the vault config as `vault.json` to every connected account. [config] must be what [vaultKey] unlocked.
+ */
+export function openCloudVault(vaultKey: Uint8Array, config: VaultConfig) {
+  return native.openVault(bytesToBase64(vaultKey), JSON.stringify(config));
+}
+
+const thumbnails = new Map<string, Promise<string>>();
+
+/** Downloads and decrypts the thumbnail of a Cloud only item and resolves its file URI. One request runs per item. */
+export function loadThumbnail(id: string) {
+  let request = thumbnails.get(id);
+  if (!request) {
+    request = native.loadThumbnail(id).finally(() => thumbnails.delete(id));
+    thumbnails.set(id, request);
+  }
+  return request;
 }
 
 export function listSpaces() {

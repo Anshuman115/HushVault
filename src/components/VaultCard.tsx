@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { loadThumbnail } from '../platform/cloudVault';
 import { LibraryItem } from '../platform/localLibrary';
 import { colors, radius, type } from '../theme';
 import { Icon } from './Icon';
@@ -14,6 +15,15 @@ type Props = {
 
 export function VaultCard({ item, onPress, index, columns = 3 }: Props) {
   const isVideo = item.kind === 'video';
+  const [downloadedThumb, setDownloadedThumb] = useState<string | null>(null);
+  const thumbUri = item.thumbUri ?? downloadedThumb;
+  const needsThumb =
+    !item.thumbUri && item.state === 'cloudOnly' && item.spaceConnected;
+  // The card mounts as its tile scrolls into view, so thumbnails load on demand.
+  useEffect(() => {
+    if (!needsThumb) return;
+    loadThumbnail(item.id).then(setDownloadedThumb, () => undefined);
+  }, [needsThumb, item.id]);
   const inCloud = item.state !== 'onPhone';
   const stateText = {
     onPhone: 'On phone',
@@ -35,9 +45,9 @@ export function VaultCard({ item, onPress, index, columns = 3 }: Props) {
       ]}
     >
       <View style={styles.media}>
-        {item.thumbUri ? (
+        {thumbUri ? (
           <Image
-            source={{ uri: item.thumbUri }}
+            source={{ uri: thumbUri }}
             resizeMode="cover"
             style={styles.image}
           />

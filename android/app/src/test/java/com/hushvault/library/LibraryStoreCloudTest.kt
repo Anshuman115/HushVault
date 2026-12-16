@@ -1,5 +1,7 @@
 package com.hushvault.library
 
+import com.hushvault.cloud.CatalogItem
+import com.hushvault.cloud.CloudCatalog
 import com.hushvault.cloud.CloudEngine
 import com.hushvault.cloud.FakeDrive
 import com.hushvault.cloud.GoogleDriveSpace
@@ -145,5 +147,49 @@ class LibraryStoreCloudTest {
     assertEquals(listOf(ONE, THREE), LibraryStore(root).catalog.items.map { it.id })
     assertNull(drive.file(VAULT, "items/$TWO.enc"))
     assertNotNull(drive.file(VAULT, "items/$ONE.enc"))
+  }
+
+  @Test
+  fun mergedCloudOnlyItemsSurviveRestartAndLeaveLocalItemsAlone() {
+    val newId = "new".padEnd(22, 'x')
+    val item = { id: String, space: String -> CatalogItem(id, "$id.jpg", "photo", "image/jpeg", 42, "2024-05-03T10:00:00Z", null, space) }
+    LibraryStore(root).mergeCatalog(
+      CloudCatalog(
+        7,
+        listOf(SpaceInfo("gdrive:b", "gdrive", "b@example.com")),
+        listOf(item(ONE, "gdrive:b"), item(newId, "gdrive:b")),
+        listOf(ONE, newId),
+      ),
+    )
+
+    val reopened = LibraryStore(root)
+    assertEquals(IDS + newId, reopened.catalog.items.map { it.id })
+    assertEquals(IDS + newId, reopened.catalog.order)
+    val merged = reopened.catalog.items.last()
+    assertFalse(merged.hasLocalCopy)
+    assertEquals("gdrive:b", merged.spaceKey)
+    assertFalse(reopened.mediaFile(merged).exists())
+    assertNull(reopened.catalog.items.first { it.id == ONE }.spaceKey)
+    assertTrue(reopened.catalog.items.first { it.id == ONE }.hasLocalCopy)
+    assertEquals(7, reopened.catalog.rev)
+    assertEquals("b@example.com", reopened.catalog.spaces.single().label)
+  }
+
+  @Test
+  fun aNewPhoneOpensTheVaultThenDownloadsAnItem() {
+    engine(LibraryStore(root)).upload({ false }, { _, _, _ -> })
+    val original = File(root, "media/$TWO.jpg").readBytes()
+    val phoneRoot = tmp.newFolder("phone")
+    val phone = LibraryStore(phoneRoot)
+    val engine = engine(phone)
+
+    engine.open()
+
+    assertEquals(IDS, phone.catalog.items.map { it.id })
+    assertTrue(phone.catalog.items.none { it.hasLocalCopy })
+    assertEquals(2, phone.catalog.rev)
+    engine.download(TWO)
+    assertArrayEquals(original, File(phoneRoot, "media/$TWO.jpg").readBytes())
+    assertTrue(LibraryStore(phoneRoot).catalog.items.first { it.id == TWO }.hasLocalCopy)
   }
 }

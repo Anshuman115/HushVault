@@ -39,6 +39,8 @@ test('settings uses HushVault security, storage, and appearance groups', async (
   });
   if (!renderer) throw new Error('Renderer was not created');
   expect(renderer.root.findByProps({ children: 'Security' })).toBeTruthy();
-  expect(renderer.root.findByProps({ children: 'Recovery key' })).toBeTruthy();
+  expect(
+    renderer.root.findAllByProps({ children: 'Recovery key' }),
+  ).toHaveLength(0);
   expect(renderer.root.findByProps({ children: 'Appearance' })).toBeTruthy();
 });

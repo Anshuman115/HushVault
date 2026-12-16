@@ -1,15 +1,13 @@
 import {
   createVault,
   createVaultConfigForKey,
+  unlockRecovery,
   unlockVault,
   VaultConfig,
 } from '../crypto/vault';
-import {
-  loadRecoveryEnvelope,
-  loadVaultConfig,
-  saveVaultConfig,
-} from '../platform/secureConfig';
-import { parseRecoveryKey, unlockRecovery } from '../crypto/recovery';
+import { loadVaultConfig, saveVaultConfig } from '../platform/secureConfig';
+import { formatRecoveryKey, parseRecoveryKey } from '../crypto/recovery';
+import { openCloudVault } from '../platform/cloudVault';
 import {
   biometricUnlockIsAvailable as platformBiometricUnlockIsAvailable,
   disableBiometricUnlock as platformDisableBiometricUnlock,
@@ -22,15 +20,22 @@ export type VaultSession = {
   config: VaultConfig;
 };
 
+/** Nothing is stored yet: the caller saves the config once the user has seen the recovery key. */
 export async function createVaultSession(
   password: string,
-): Promise<VaultSession> {
+): Promise<{ session: VaultSession; recoveryKey: string }> {
   if (await loadVaultConfig()) {
     throw new Error('A vault already exists. Unlock it instead.');
   }
   const setup = await createVault(password);
-  await saveVaultConfig(setup.config);
-  return { vaultKey: setup.vaultKey, config: setup.config };
+  return {
+    session: { vaultKey: setup.vaultKey, config: setup.config },
+    recoveryKey: formatRecoveryKey(setup.recoverySecret),
+  };
+}
+
+export function saveNewVault(session: VaultSession): Promise<void> {
+  return saveVaultConfig(session.config);
 }
 
 export async function unlockVaultSession(
@@ -47,21 +52,77 @@ export async function unlockVaultSessionWithRecovery(
   newPassword: string,
 ): Promise<VaultSession> {
   const config = await loadVaultConfig();
-  const envelope = await loadRecoveryEnvelope();
-  if (!config || !envelope) throw new Error('No recovery key has been created');
+  if (!config) throw new Error('No vault has been created yet');
   const vaultKey = await unlockRecovery(
     parseRecoveryKey(recoveryKey),
-    envelope,
+    config.recovery,
   );
   const nextConfig = await createVaultConfigForKey(
     newPassword,
     vaultKey,
     config.vaultId,
+    config.recovery,
   );
   await saveVaultConfig(nextConfig);
   if (await platformBiometricUnlockIsAvailable())
     await platformEnableBiometricUnlock(vaultKey);
   return { vaultKey, config: nextConfig };
+}
+
+/** The first config, among those found in the account, that the secret unlocks. */
+async function firstUnlocked(
+  configs: VaultConfig[],
+  unlock: (config: VaultConfig) => Promise<Uint8Array>,
+) {
+  for (const config of configs) {
+    try {
+      return { config, vaultKey: await unlock(config) };
+    } catch {
+      // The account may hold another vault that this secret opens.
+    }
+  }
+  return null;
+}
+
+async function startOpenedVault(
+  vaultKey: Uint8Array,
+  config: VaultConfig,
+): Promise<VaultSession> {
+  await openCloudVault(vaultKey, config);
+  await saveVaultConfig(config);
+  return { vaultKey, config };
+}
+
+/** Opens a vault found in a connected storage account on a phone that has none. */
+export async function openExistingVault(
+  configs: VaultConfig[],
+  password: string,
+): Promise<VaultSession> {
+  const found = await firstUnlocked(configs, config =>
+    unlockVault(password, config),
+  );
+  if (!found) throw new Error('Vault password was not accepted');
+  return startOpenedVault(found.vaultKey, found.config);
+}
+
+/** The recovery key opens the vault and [newPassword] replaces the password in the config written to the cloud. */
+export async function openExistingVaultWithRecovery(
+  configs: VaultConfig[],
+  recoveryKey: string,
+  newPassword: string,
+): Promise<VaultSession> {
+  const secret = parseRecoveryKey(recoveryKey);
+  const found = await firstUnlocked(configs, config =>
+    unlockRecovery(secret, config.recovery),
+  );
+  if (!found) throw new Error('Recovery key was not accepted');
+  const config = await createVaultConfigForKey(
+    newPassword,
+    found.vaultKey,
+    found.config.vaultId,
+    found.config.recovery,
+  );
+  return startOpenedVault(found.vaultKey, config);
 }
 
 export async function enableBiometricUnlock(

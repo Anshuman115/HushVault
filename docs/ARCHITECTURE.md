@@ -16,7 +16,7 @@ android/.../library  LocalLibrary native module: import, thumbnails, catalog, de
 
 ## App lock
 
-Creating a vault draws a random 32-byte vault key and wraps it with a key derived from the password by scrypt. The wrapped key and its parameters are saved through `react-native-keychain` (`src/platform/secureConfig.ts`). Unlocking derives the key again and unwraps the vault key into memory. The recovery key wraps the same vault key. Biometric unlock stores the vault key behind Android Keystore biometric access control. The app locks after the chosen timeout and whenever it leaves the foreground.
+Creating a vault draws a random 32-byte vault key and wraps it with a key derived from the password by scrypt. The wrapped key and its parameters are saved through `react-native-keychain` (`src/platform/secureConfig.ts`). Unlocking derives the key again and unwraps the vault key into memory. The recovery key wraps the same vault key; that wrapping is part of the vault config, so the config uploaded as `vault.json` lets a new phone open the vault with the password or the recovery key. The recovery key is shown once, as the last step of creating a vault. Biometric unlock stores the vault key behind Android Keystore biometric access control. The app locks after the chosen timeout and whenever it leaves the foreground.
 
 ## Local library
 

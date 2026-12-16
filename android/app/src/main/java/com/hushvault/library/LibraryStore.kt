@@ -175,6 +175,29 @@ class LibraryStore(private val root: File) : CloudLibrary {
   }
 
   @Synchronized
+  override fun mergeCatalog(catalog: CloudCatalog) {
+    val known = this.catalog.items.map { it.id }.toSet()
+    val added = catalog.items.filter { it.id !in known }
+    val addedIds = added.map { it.id }.toSet()
+    val now = Instant.now().toString()
+    // A catalog does not carry content digests, so these items never match a later import.
+    val items = added.map {
+      StoredItem(
+        it.id, it.name, it.kind, it.mimeType, it.size, it.takenAt, now, it.durationMs, "",
+        extensionFor(it.name, it.mimeType), hasLocalCopy = false, spaceKey = it.spaceKey,
+      )
+    }
+    save(
+      this.catalog.copy(
+        items = this.catalog.items + items,
+        order = this.catalog.order + catalog.order.filter { it in addedIds },
+        rev = max(this.catalog.rev, catalog.rev),
+        spaces = this.catalog.spaces + catalog.spaces.filter { space -> this.catalog.spaces.none { it.key == space.key } },
+      ),
+    )
+  }
+
+  @Synchronized
   override fun markDownloaded(id: String) = update(id) { it.copy(hasLocalCopy = true) }
 
   /** Deletes the media file and keeps the thumbnail; only an item that is in the cloud may lose its local copy. */

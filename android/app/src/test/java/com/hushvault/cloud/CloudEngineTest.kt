@@ -399,4 +399,197 @@ class CloudEngineTest {
     assertEquals(catalog(driveA).toString(), catalog(driveB).toString())
     assertEquals(2, catalog(driveB).getJSONArray("items").length())
   }
+
+  private fun newPhone() = FakeLibrary(tmp.newFolder())
+
+  private fun phoneEngine(phone: FakeLibrary, vararg spaces: StorageSpace) =
+    CloudEngine(VAULT, key, vaultJson, phone, spaces.toList(), tmp.newFolder())
+
+  private fun publishRaw(drive: FakeDrive, plain: ByteArray) {
+    val file = tmp.newFile().apply { writeBytes(CloudCrypto.encryptCatalog(key, VAULT, plain)) }
+    space(drive, "a").put("catalog.enc", file)
+  }
+
+  private fun cloudItem(id: String, spaceKey: String) =
+    CatalogItem(id, "$id.jpg", "photo", "image/jpeg", 100, "2024-05-01T10:00:00Z", null, spaceKey)
+
+  private fun vaultSpace(drive: FakeDrive, vaultId: String) =
+    GoogleDriveSpace(SpaceInfo("gdrive:a", "gdrive", "a@example.com"), vaultId, { "token" }, baseUrl = drive.baseUrl(), chunkSize = 256 * 1024)
+
+  private fun putVaultFile(drive: FakeDrive, vaultId: String, path: String, text: String) {
+    vaultSpace(drive, vaultId).put(path, tmp.newFile().apply { writeText(text) })
+  }
+
+  @Test
+  fun openShowsEveryItemAsCloudOnlyAndPublishesTheNextRev() {
+    library.addItem(itemId("one"), "one.jpg", bytes(1000), declaredSize = 12 * MIB)
+    library.addItem(itemId("two"), "two.jpg", bytes(1000), declaredSize = 12 * MIB)
+    run(engineAB())
+    val phone = newPhone()
+
+    phoneEngine(phone, space(driveA, "a")).open()
+
+    assertEquals(listOf(itemId("one"), itemId("two")), phone.items.map { it.id })
+    assertEquals(listOf("gdrive:a", "gdrive:b"), phone.items.map { it.spaceKey })
+    assertTrue(phone.items.none { phone.mediaFile(it.id).exists() })
+    assertEquals(listOf(itemId("one"), itemId("two")), phone.order)
+    assertEquals(setOf("gdrive:a", "gdrive:b"), phone.spaces.map { it.key }.toSet())
+    assertEquals(2, phone.rev)
+    assertEquals(2, phone.publishedRev)
+    assertEquals(2, catalog(driveA).getLong("rev"))
+    assertArrayEquals(vaultJson, driveA.file(VAULT, "vault.json")!!.bytes.toByteArray())
+  }
+
+  @Test
+  fun openAdoptsTheHighestRevAmongTheConnectedSpaces() {
+    library.addItem(itemId("one"), "one.jpg", bytes(100))
+    run(engineAB())
+    library.addItem(itemId("two"), "two.jpg", bytes(100))
+    run(engine(space(driveB, "b")))
+    assertEquals(1, catalog(driveA).getLong("rev"))
+    assertEquals(2, catalog(driveB).getLong("rev"))
+    val phone = newPhone()
+
+    phoneEngine(phone, space(driveA, "a"), space(driveB, "b")).open()
+
+    assertEquals(listOf(itemId("one"), itemId("two")), phone.items.map { it.id })
+    assertEquals(3, phone.rev)
+    for (drive in listOf(driveA, driveB)) assertEquals(3, catalog(drive).getLong("rev"))
+  }
+
+  @Test
+  fun openFailsWhenNoConnectedSpaceHasACatalog() {
+    val phone = newPhone()
+
+    assertThrows(IOException::class.java) { phoneEngine(phone, space(driveA, "a")).open() }
+
+    assertTrue(phone.items.isEmpty())
+  }
+
+  @Test
+  fun aCatalogOlderThanThePhonesRevIsNotMerged() {
+    library.addItem(itemId("one"), "one.jpg", bytes(100))
+    run(engine(space(driveB, "b")))
+    val phone = newPhone().apply { rev = 5 }
+
+    phoneEngine(phone, space(driveB, "b")).attach("gdrive:b")
+
+    assertTrue(phone.items.isEmpty())
+    assertEquals(6, phone.rev)
+    assertEquals(6, catalog(driveB).getLong("rev"))
+  }
+
+  @Test
+  fun attachingASpaceMergesOnlyItsOwnItemsThatTheCatalogLacks() {
+    library.addItem(itemId("one"), "one.jpg", bytes(100), declaredSize = 12 * MIB)
+    library.addItem(itemId("two"), "two.jpg", bytes(100), declaredSize = 12 * MIB)
+    run(engineAB())
+    library.addItem(itemId("three"), "three.jpg", bytes(100))
+    run(engine(space(driveB, "b")))
+    val phone = newPhone()
+    phoneEngine(phone, space(driveA, "a")).open()
+    // The phone removed item one, which lives on space a; b's newer catalog still lists it.
+    phone.deleteItem(itemId("one"))
+
+    phoneEngine(phone, space(driveA, "a"), space(driveB, "b")).attach("gdrive:b")
+
+    assertEquals(listOf(itemId("two"), itemId("three")), phone.items.map { it.id })
+    assertEquals("gdrive:b", phone.items.last().spaceKey)
+    assertFalse(phone.mediaFile(itemId("three")).exists())
+    assertEquals(3, phone.rev)
+    for (drive in listOf(driveA, driveB)) {
+      assertEquals(3, catalog(drive).getLong("rev"))
+      assertEquals(2, catalog(drive).getJSONArray("items").length())
+    }
+  }
+
+  @Test
+  fun attachingASpaceWithoutACatalogStillPublishesToIt() {
+    val phone = newPhone().apply { addItem(itemId("one"), "one.jpg", bytes(100)) }
+    phoneEngine(phone, space(driveA, "a")).upload({ false }, { _, _, _ -> })
+
+    phoneEngine(phone, space(driveA, "a"), space(driveB, "b")).attach("gdrive:b")
+
+    assertEquals(2, catalog(driveB).getLong("rev"))
+    assertArrayEquals(vaultJson, driveB.file(VAULT, "vault.json")!!.bytes.toByteArray())
+  }
+
+  @Test
+  fun hostileIdsInARemoteCatalogAreRejected() {
+    val good = cloudItem(itemId("good"), "gdrive:a")
+    val catalogs = listOf(
+      CloudCatalog(1, emptyList(), listOf(cloudItem("../../etc/passwd", "gdrive:a")), emptyList()),
+      CloudCatalog(1, emptyList(), listOf(cloudItem("x'y\\z".padEnd(22, '_'), "gdrive:a")), emptyList()),
+      CloudCatalog(1, emptyList(), listOf(good), listOf(good.id, "../x")),
+      CloudCatalog(1, emptyList(), listOf(good), listOf(good.id, itemId("missing"))),
+      CloudCatalog(1, emptyList(), listOf(good, good), listOf(good.id)),
+    )
+    for (hostile in catalogs) {
+      publishRaw(driveA, hostile.toJson())
+      val phone = newPhone()
+
+      assertThrows(IllegalArgumentException::class.java) { phoneEngine(phone, space(driveA, "a")).open() }
+
+      assertTrue(phone.items.isEmpty())
+    }
+  }
+
+  @Test
+  fun aCatalogItemWithANullSpaceKeyIsRejected() {
+    val id = itemId("x")
+    val item = """{"id":"$id","name":"n","kind":"photo","mimeType":"image/jpeg","size":1,"takenAt":"t","durationMs":null,"spaceKey":null}"""
+    publishRaw(driveA, """{"rev":1,"spaces":[],"items":[$item],"order":["$id"]}""".toByteArray())
+
+    assertThrows(IllegalArgumentException::class.java) { phoneEngine(newPhone(), space(driveA, "a")).open() }
+  }
+
+  @Test
+  fun aThumbnailDownloadsAndDecryptsOnDemandForACloudOnlyItem() {
+    val thumb = bytes(300, 5)
+    library.addItem(itemId("one"), "one.jpg", bytes(1000), thumb = thumb)
+    run(engineAB())
+    val dir = tmp.newFolder()
+    val phone = FakeLibrary(dir)
+    val engine = phoneEngine(phone, space(driveA, "a"))
+    engine.open()
+
+    engine.downloadThumbnail(itemId("one"))
+
+    assertArrayEquals(thumb, phone.thumbFile(itemId("one")).readBytes())
+    assertEquals(listOf("${itemId("one")}.thumb"), dir.list()!!.toList())
+    assertTrue(phone.downloaded.isEmpty())
+  }
+
+  @Test
+  fun findVaultConfigsReadsEachVaultJsonAndSkipsAnUnfinishedUpload() {
+    val first = itemId("vault1")
+    val second = itemId("vault2")
+    putVaultFile(driveA, first, "vault.json", """{"vaultId":"$first"}""")
+    putVaultFile(driveA, second, "vault.json", """{"vaultId":"$second"}""")
+    putVaultFile(driveA, itemId("vault3"), "items/x.enc", "partial")
+
+    val found = findVaultConfigs({ vaultSpace(driveA, it) }, tempDir)
+
+    assertEquals(setOf("""{"vaultId":"$first"}""", """{"vaultId":"$second"}"""), found.toSet())
+    assertEquals(0, tempDir.listFiles()!!.size)
+  }
+
+  @Test
+  fun findVaultConfigsFindsNothingInAnAccountWithoutAVault() {
+    assertEquals(emptyList<String>(), findVaultConfigs({ vaultSpace(driveA, it) }, tempDir))
+  }
+
+  @Test
+  fun findVaultConfigsRejectsAHostileFolderNameAndAVaultJsonOfAnotherVault() {
+    putVaultFile(driveA, "../../x", "vault.json", "{}")
+    assertThrows(IllegalArgumentException::class.java) { findVaultConfigs({ vaultSpace(driveA, it) }, tempDir) }
+
+    val mismatched = FakeDrive(limit = MIB).also { it.server.start() }
+    try {
+      putVaultFile(mismatched, itemId("vault1"), "vault.json", """{"vaultId":"${itemId("other")}"}""")
+      assertThrows(IllegalStateException::class.java) { findVaultConfigs({ vaultSpace(mismatched, it) }, tempDir) }
+    } finally {
+      mismatched.server.shutdown()
+    }
+  }
 }

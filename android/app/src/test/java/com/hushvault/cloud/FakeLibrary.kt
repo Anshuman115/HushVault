@@ -44,6 +44,14 @@ class FakeLibrary(private val dir: File) : CloudLibrary {
     inCatalog.keys.forEach { pending.remove(it) }
   }
 
+  override fun mergeCatalog(catalog: CloudCatalog) {
+    val added = catalog.items.filter { item -> items.none { it.id == item.id } }
+    items += added
+    order += catalog.order.filter { id -> added.any { it.id == id } }
+    rev = maxOf(rev, catalog.rev)
+    spaces = spaces + catalog.spaces.filter { space -> spaces.none { it.key == space.key } }
+  }
+
   override fun savePublishedRev(rev: Long) {
     publishedRev = rev
   }

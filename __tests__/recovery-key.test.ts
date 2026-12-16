@@ -1,9 +1,9 @@
+import { formatRecoveryKey, parseRecoveryKey } from '../src/crypto/recovery';
 import {
   createRecovery,
-  formatRecoveryKey,
-  parseRecoveryKey,
+  createVault,
   unlockRecovery,
-} from '../src/crypto/recovery';
+} from '../src/crypto/vault';
 import { bytesToBase64 } from '../src/crypto/encoding';
 
 jest.mock('../src/platform/vaultKdf', () => require('./support/fakeVaultKdf'));
@@ -34,4 +34,13 @@ test('recovery key parsing preserves URL-safe payload dashes', () => {
     bytesToBase64(secret).replaceAll('+', '-').replaceAll('/', '_'),
   ).toContain('-');
   expect(parseRecoveryKey(formatted)).toEqual(secret);
+});
+
+test('a new vault config carries the recovery wrapping that the formatted key opens', async () => {
+  const setup = await createVault('a long enough password');
+  const stored = JSON.parse(JSON.stringify(setup.config));
+
+  const secret = parseRecoveryKey(formatRecoveryKey(setup.recoverySecret));
+
+  expect(await unlockRecovery(secret, stored.recovery)).toEqual(setup.vaultKey);
 });

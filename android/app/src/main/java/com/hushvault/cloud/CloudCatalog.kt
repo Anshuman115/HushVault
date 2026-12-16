@@ -45,4 +45,37 @@ data class CloudCatalog(
     .put("order", JSONArray(order))
     .toString()
     .toByteArray()
+
+  companion object {
+    /** A catalog read from a storage space is untrusted: every id is checked before it can reach a path or a query. */
+    fun parse(json: ByteArray): CloudCatalog {
+      val root = JSONObject(String(json))
+      val spaces = root.getJSONArray("spaces").objects().map {
+        SpaceInfo(it.string("key"), it.string("type"), it.string("label"))
+      }
+      val items = root.getJSONArray("items").objects().map {
+        val kind = it.string("kind")
+        require(kind == "photo" || kind == "video") { "Unknown item kind" }
+        CatalogItem(
+          requireItemId(it.string("id")),
+          it.string("name"),
+          kind,
+          it.string("mimeType"),
+          it.getLong("size"),
+          it.string("takenAt"),
+          if (it.isNull("durationMs")) null else it.getLong("durationMs"),
+          it.string("spaceKey"),
+        )
+      }
+      val order = root.getJSONArray("order").let { array -> List(array.length()) { requireItemId(array.get(it) as String) } }
+      val ids = items.map { it.id }.toSet()
+      require(ids.size == items.size && ids.containsAll(order)) { "Catalog items and order do not match" }
+      return CloudCatalog(root.getLong("rev"), spaces, items, order)
+    }
+
+    private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
+
+    // org.json turns a JSON null into the text "null".
+    private fun JSONObject.string(name: String) = get(name) as? String ?: throw IllegalArgumentException("$name is not text")
+  }
 }

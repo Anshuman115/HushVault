@@ -73,12 +73,40 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
   @ReactMethod
   fun setSession(vaultKeyBase64: String, vaultConfigJson: String, promise: Promise) {
     run(promise) {
-      CloudSession.current = CloudSession.Session(
-        JSONObject(vaultConfigJson).getString("vaultId"),
-        Base64.getDecoder().decode(vaultKeyBase64),
-        vaultConfigJson.toByteArray(),
-      )
+      CloudSession.current = session(vaultKeyBase64, vaultConfigJson)
       null
+    }
+  }
+
+  /** The `vault.json` text of every vault in the connected account [spaceKey]. */
+  @ReactMethod
+  fun findVaults(spaceKey: String, promise: Promise) {
+    run(promise) {
+      val record = SpaceStore.of(reactApplicationContext).list().first { it.info.key == spaceKey }
+      Arguments.fromList(
+        findVaultConfigs({ openSpace(reactApplicationContext, record, it) }, cloudTempDir(reactApplicationContext)),
+      )
+    }
+  }
+
+  /**
+   * New phone: [vaultKeyBase64] unlocked the config [vaultConfigJson] found in a connected account.
+   * Reads the newest catalog, fills the library with Cloud only items and writes the vault to every connected account.
+   */
+  @ReactMethod
+  fun openVault(vaultKeyBase64: String, vaultConfigJson: String, promise: Promise) {
+    run(promise) {
+      session(vaultKeyBase64, vaultConfigJson).engine(reactApplicationContext).open()
+      null
+    }
+  }
+
+  /** Resolves the thumbnail file URI once the encrypted thumbnail is downloaded and decrypted. */
+  @ReactMethod
+  fun loadThumbnail(id: String, promise: Promise) {
+    run(promise) {
+      unlockedSession().engine(reactApplicationContext).downloadThumbnail(id)
+      "file://${LibraryStore.of(reactApplicationContext).thumbFile(id).absolutePath}"
     }
   }
 
@@ -121,6 +149,11 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
     val activity = reactApplicationContext.currentActivity
     if (activity == null || connecting != null) {
       promise.reject("E_CLOUD", "Google sign-in is not available right now.")
+      return
+    }
+    // A new account is merged into the catalog, which an upload in progress would overwrite.
+    if (CloudSession.current != null && UploadState.status.running) {
+      promise.reject("E_CLOUD", "Wait for the upload to finish.")
       return
     }
     connecting = promise
@@ -235,6 +268,12 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
 
   private fun unlockedSession() = checkNotNull(CloudSession.current) { "Unlock HushVault first." }
 
+  private fun session(vaultKeyBase64: String, vaultConfigJson: String) = CloudSession.Session(
+    JSONObject(vaultConfigJson).getString("vaultId"),
+    Base64.getDecoder().decode(vaultKeyBase64),
+    vaultConfigJson.toByteArray(),
+  )
+
   // The upload job runs its own engine in parallel, and two engines must not write the catalog together.
   private fun engine(): CloudEngine {
     val session = unlockedSession()
@@ -264,7 +303,19 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
     executor.execute {
       try {
         val info = fetchGoogleAccount(accessToken)
-        SpaceStore.of(reactApplicationContext).add(SpaceRecord(info, account))
+        val store = SpaceStore.of(reactApplicationContext)
+        val first = store.list().none { it.info.key == info.key }
+        store.add(SpaceRecord(info, account))
+        // Without a session this is Open existing vault, which has no vault key yet and reads the catalog itself.
+        val session = CloudSession.current
+        if (first && session != null) {
+          try {
+            session.engine(reactApplicationContext).attach(info.key)
+          } catch (e: Exception) {
+            store.remove(info.key)
+            throw e
+          }
+        }
         finishConnect(
           Arguments.createMap().apply {
             putString("key", info.key)

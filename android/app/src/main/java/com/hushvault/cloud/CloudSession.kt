@@ -12,6 +12,8 @@ object CloudSession {
   var current: Session? = null
 }
 
+fun cloudTempDir(context: Context) = File(context.filesDir, "cloud/tmp").apply { mkdirs() }
+
 /** The engine over the library and every connected space. */
 fun CloudSession.Session.engine(context: Context) = CloudEngine(
   vaultId,
@@ -19,7 +21,7 @@ fun CloudSession.Session.engine(context: Context) = CloudEngine(
   vaultJson,
   LibraryStore.of(context),
   SpaceStore.of(context).list().map { openSpace(context, it, vaultId) },
-  File(context.filesDir, "cloud/tmp").apply { mkdirs() },
+  cloudTempDir(context),
 )
 
 /** [noRoom] holds item names. [error] is set when the run failed or could not start. */

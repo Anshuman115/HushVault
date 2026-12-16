@@ -1,6 +1,8 @@
 package com.hushvault.cloud
 
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import kotlin.coroutines.cancellation.CancellationException
@@ -8,7 +10,7 @@ import kotlin.coroutines.cancellation.CancellationException
 private const val HEADROOM_BYTES = 10L * 1024 * 1024
 private val ITEM_ID = Regex("[A-Za-z0-9_-]{22}")
 
-/** Item ids become file names and Drive queries, so every id from a catalog or a remote listing passes through here. */
+/** Item and vault ids become file names and Drive queries, so every id from a catalog or a remote listing passes through here. */
 fun requireItemId(id: String): String {
   require(ITEM_ID.matches(id)) { "Not an item id" }
   return id
@@ -75,20 +77,37 @@ class CloudEngine(
 
   /** Downloads and decrypts a Cloud only item into its local media file. [onProgress] may throw to cancel; nothing is left behind. */
   fun download(id: String, onProgress: (received: Long, total: Long) -> Unit = { _, _ -> }) {
-    val space = spaceOf(item(library.state(), id))
-    val temp = File(tempDir, "$id.dl")
-    val dest = library.mediaFile(id)
-    // Plaintext never lands at the final path until every chunk has authenticated.
-    val partial = File(dest.parentFile, ".$id.part")
-    try {
-      space.get("items/$id.enc", temp, onProgress)
-      CloudCrypto.decryptFile(vaultKey, vaultId, id, temp, partial)
-      Files.move(partial.toPath(), dest.toPath(), StandardCopyOption.ATOMIC_MOVE)
-      library.markDownloaded(id)
-    } finally {
-      temp.delete()
-      partial.delete()
+    fetch(spaceOf(item(library.state(), id)), "items/$id.enc", id, library.mediaFile(id), thumbnail = false, onProgress)
+    library.markDownloaded(id)
+  }
+
+  /** Downloads and decrypts the thumbnail of a Cloud only item into its thumbnail file. */
+  fun downloadThumbnail(id: String) {
+    fetch(spaceOf(item(library.state(), id)), "thumbs/$id.enc", id, library.thumbFile(id), thumbnail = true)
+  }
+
+  /**
+   * New phone: adopts the newest catalog of the connected spaces, so every item shows as Cloud only,
+   * then writes the catalog and `vault.json` to every connected space.
+   */
+  fun open() {
+    val catalog = newestCatalog(spaces) ?: throw IOException("No HushVault catalog was found in the connected accounts")
+    library.mergeCatalog(catalog)
+    val state = library.state()
+    writeCatalog(state, state.items)
+  }
+
+  /**
+   * The space [spaceKey] was just connected: adds its items that are missing from the phone's catalog,
+   * then writes the catalog to every connected space so the new one holds it too.
+   */
+  fun attach(spaceKey: String) {
+    val remote = newestCatalog(listOf(spaces.first { it.info.key == spaceKey }))
+    if (remote != null) {
+      library.mergeCatalog(remote.copy(spaces = emptyList(), items = remote.items.filter { it.spaceKey == spaceKey }))
     }
+    val state = library.state()
+    writeCatalog(state, state.items)
   }
 
   fun removeFromCloud(id: String) {
@@ -184,6 +203,49 @@ class CloudEngine(
       vaultFile.delete()
     }
     library.savePublishedRev(catalog.rev)
+  }
+
+  /**
+   * The highest-rev catalog on [from]. One below the phone's own rev is older than what the phone
+   * already knows and is ignored, so a space can never roll the catalog back.
+   */
+  private fun newestCatalog(from: List<StorageSpace>): CloudCatalog? {
+    val floor = library.state().rev
+    return from.mapNotNull(::readCatalog).filter { it.rev >= floor }.maxByOrNull { it.rev }
+  }
+
+  /** Null when the space has no catalog yet. */
+  private fun readCatalog(space: StorageSpace): CloudCatalog? {
+    val file = File(tempDir, "catalog.dl")
+    try {
+      space.get("catalog.enc", file)
+      return CloudCatalog.parse(CloudCrypto.decryptCatalog(vaultKey, vaultId, file.readBytes()))
+    } catch (_: FileNotFoundException) {
+      return null
+    } finally {
+      file.delete()
+    }
+  }
+
+  private fun fetch(
+    space: StorageSpace,
+    path: String,
+    id: String,
+    dest: File,
+    thumbnail: Boolean,
+    onProgress: (received: Long, total: Long) -> Unit = { _, _ -> },
+  ) {
+    val temp = File(tempDir, "$id.dl")
+    // Plaintext never lands at the final path until every chunk has authenticated.
+    val partial = File(dest.parentFile, ".$id.part")
+    try {
+      space.get(path, temp, onProgress)
+      CloudCrypto.decryptFile(vaultKey, vaultId, id, temp, partial, thumbnail)
+      Files.move(partial.toPath(), dest.toPath(), StandardCopyOption.ATOMIC_MOVE)
+    } finally {
+      temp.delete()
+      partial.delete()
+    }
   }
 
   private fun deleteRemote(space: StorageSpace, id: String) {

@@ -4,14 +4,14 @@ HushVault is a local-only private photo and video vault for Android 14 and later
 
 ## What works now
 
-- Create a vault with a password, and lock or unlock it with that password.
+- Create a vault with a password; the recovery key is shown once at the end. On a new phone, open an existing vault from a connected Google Drive account with the password or the recovery key.
 - Unlock with a recovery key, or with Android biometrics when the device and Keystore support it.
 - Auto-lock after a configurable timeout, and whenever the app leaves the foreground.
 - Import photos and videos from the Android document picker.
 - Store each import as a plain file in app-private storage with a thumbnail. Import keeps a copy; the original stays in the phone's gallery.
 - Skip duplicate content (matched by SHA-256).
 - Browse the vault, sort the gallery by date taken, name, size, duration or a custom order, open photos, play and seek video straight from the stored file, and delete items.
-- Settings for the lock timeout, the biometrics toggle, and the recovery key.
+- Settings for the lock timeout and the biometrics toggle.
 - Sign release builds with a dedicated, gitignored release keystore.
 
 ## Run
