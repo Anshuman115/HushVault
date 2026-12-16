@@ -2,7 +2,12 @@ import { GALLERY_SORTS, GallerySort } from './galleryOrder';
 
 export const DEFAULT_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
 
-const ALLOWED_LOCK_TIMEOUTS_MS = [0, 60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000];
+export const LOCK_TIMEOUT_OPTIONS_MS = [
+  0,
+  60 * 1000,
+  5 * 60 * 1000,
+  15 * 60 * 1000,
+];
 
 export function lockTimeoutLabel(lockTimeoutMs: number): string {
   if (lockTimeoutMs === 0) return 'Immediately';
@@ -11,21 +16,25 @@ export function lockTimeoutLabel(lockTimeoutMs: number): string {
   return '5 minutes';
 }
 
-export function nextLockTimeoutMs(current: number): number {
-  const index = ALLOWED_LOCK_TIMEOUTS_MS.indexOf(current);
-  const nextIndex =
-    (index === -1 ? 0 : index + 1) % ALLOWED_LOCK_TIMEOUTS_MS.length;
-  return ALLOWED_LOCK_TIMEOUTS_MS[nextIndex];
-}
+export const THEME_MODES = ['system', 'light', 'dark'] as const;
+export type ThemeMode = (typeof THEME_MODES)[number];
+
+export const THEME_MODE_LABELS: Record<ThemeMode, string> = {
+  system: 'System',
+  light: 'Light',
+  dark: 'Dark',
+};
 
 export type Preferences = {
   lockTimeoutMs: number;
   gallerySort: GallerySort;
+  themeMode: ThemeMode;
 };
 
 export const DEFAULT_PREFERENCES: Preferences = {
   lockTimeoutMs: DEFAULT_LOCK_TIMEOUT_MS,
   gallerySort: 'date-desc',
+  themeMode: 'system',
 };
 
 export function parsePreferences(raw: string | null): Preferences {
@@ -35,7 +44,7 @@ export function parsePreferences(raw: string | null): Preferences {
       Record<keyof Preferences, unknown>
     >;
     return {
-      lockTimeoutMs: ALLOWED_LOCK_TIMEOUTS_MS.includes(
+      lockTimeoutMs: LOCK_TIMEOUT_OPTIONS_MS.includes(
         value.lockTimeoutMs as number,
       )
         ? (value.lockTimeoutMs as number)
@@ -43,6 +52,9 @@ export function parsePreferences(raw: string | null): Preferences {
       gallerySort: GALLERY_SORTS.includes(value.gallerySort as GallerySort)
         ? (value.gallerySort as GallerySort)
         : DEFAULT_PREFERENCES.gallerySort,
+      themeMode: THEME_MODES.includes(value.themeMode as ThemeMode)
+        ? (value.themeMode as ThemeMode)
+        : DEFAULT_PREFERENCES.themeMode,
     };
   } catch {
     return DEFAULT_PREFERENCES;

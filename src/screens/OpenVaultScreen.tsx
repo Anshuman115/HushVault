@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, BackHandler, Pressable, StyleSheet, Text } from 'react-native';
 import { BackButton } from '../components/BackButton';
-import { Button } from '../components/Button';
+import { LegacyButton as Button } from '../components/LegacyButton';
 import { Field } from '../components/Field';
 import { Icon } from '../components/Icon';
 import { RecoveryForm } from '../components/RecoveryForm';

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { BackButton } from '../components/BackButton';
-import { Button } from '../components/Button';
+import { LegacyButton as Button } from '../components/LegacyButton';
 import { Icon } from '../components/Icon';
 import { ArchiveLabel, Screen } from '../components/Screen';
 import { SurfaceCard } from '../components/SurfaceCard';

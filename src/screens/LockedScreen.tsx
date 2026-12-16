@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BrandMark } from '../components/BrandMark';
-import { Button } from '../components/Button';
+import { LegacyButton as Button } from '../components/LegacyButton';
 import { Field } from '../components/Field';
 import { Icon } from '../components/Icon';
 import { RecoveryForm } from '../components/RecoveryForm';

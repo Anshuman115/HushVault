@@ -22,9 +22,11 @@ jest.mock('../src/platform/secureConfig', () => ({
   saveVaultConfig: jest.fn(),
 }));
 jest.mock('../src/platform/preferences', () => ({
-  loadPreferences: jest
-    .fn()
-    .mockResolvedValue({ lockTimeoutMs: 60000, gallerySort: 'date-desc' }),
+  loadPreferences: jest.fn().mockResolvedValue({
+    lockTimeoutMs: 60000,
+    gallerySort: 'date-desc',
+    themeMode: 'system',
+  }),
   savePreferences: jest.fn(),
 }));
 jest.mock('../src/platform/recoveryKeyExport', () => ({

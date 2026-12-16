@@ -11,10 +11,10 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { EmptyState } from '../components/EmptyState';
+import { LegacyEmptyState as EmptyState } from '../components/LegacyEmptyState';
 import { BrandMark } from '../components/BrandMark';
 import { Icon } from '../components/Icon';
-import { Button } from '../components/Button';
+import { LegacyButton as Button } from '../components/LegacyButton';
 import { PillTabs } from '../components/PillTabs';
 import { VaultCard } from '../components/VaultCard';
 import { colors, type } from '../theme';

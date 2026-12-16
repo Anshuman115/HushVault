@@ -1,20 +1,36 @@
-import React, { useEffect, useState } from 'react';
-import { Alert, StyleSheet, Switch, Text, View } from 'react-native';
-import { BackButton } from '../components/BackButton';
-import { Button } from '../components/Button';
-import { Icon } from '../components/Icon';
-import { SettingRow } from '../components/SettingRow';
-import { SurfaceCard } from '../components/SurfaceCard';
-import { ArchiveLabel, Screen } from '../components/Screen';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { version } from '../../package.json';
+import { AppBar } from '../components/AppBar';
+import { ListRow } from '../components/ListRow';
+import { ListSection } from '../components/ListSection';
+import { OptionSheet } from '../components/OptionSheet';
+import { useStyles, useTheme } from '../components/useTheme';
 import {
   biometricsAreSupported,
   biometricUnlockIsEnabled,
   disableBiometricUnlock,
   enableBiometricUnlock,
 } from '../domain/vaultSession';
+import {
+  LOCK_TIMEOUT_OPTIONS_MS,
+  THEME_MODE_LABELS,
+  THEME_MODES,
+  lockTimeoutLabel,
+} from '../domain/preferences';
 import { ScreenProps } from '../navigation/types';
-import { colors, spacing, type } from '../theme';
-import { lockTimeoutLabel, nextLockTimeoutMs } from '../domain/preferences';
+import { listSpaces } from '../platform/cloudVault';
+import { Colors, space } from '../theme';
+
+const lockTimeoutOptions = LOCK_TIMEOUT_OPTIONS_MS.map(value => ({
+  value,
+  label: lockTimeoutLabel(value),
+}));
+const themeOptions = THEME_MODES.map(value => ({
+  value,
+  label: THEME_MODE_LABELS[value],
+}));
 
 export function SettingsScreen({
   navigation,
@@ -26,8 +42,19 @@ export function SettingsScreen({
   timeoutMs: number;
   onTimeoutChange: (timeoutMs: number) => void;
 }) {
+  const styles = useStyles(makeStyles);
+  const insets = useSafeAreaInsets();
+  const { mode, setMode } = useTheme();
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [biometric, setBiometric] = useState(false);
+  const [connected, setConnected] = useState<number | null>(null);
+  const [picker, setPicker] = useState<'timeout' | 'theme' | null>(null);
+
+  const loadConnected = useCallback(() => {
+    listSpaces()
+      .then(spaces => setConnected(spaces.length))
+      .catch(() => setConnected(null));
+  }, []);
 
   useEffect(() => {
     biometricsAreSupported()
@@ -37,6 +64,12 @@ export function SettingsScreen({
       .then(setBiometric)
       .catch(() => setBiometric(false));
   }, []);
+
+  // Storage spaces can change on the screen this one opens.
+  useEffect(() => {
+    loadConnected();
+    return navigation.addListener('focus', loadConnected);
+  }, [navigation, loadConnected]);
 
   async function toggleBiometric(value: boolean) {
     try {
@@ -55,97 +88,82 @@ export function SettingsScreen({
   }
 
   return (
-    <Screen
-      scroll
-      headerRight={<BackButton onPress={() => navigation.goBack()} />}
-      title="Settings"
-      subtitle="Customize your privacy experience."
-    >
-      <ArchiveLabel>Security</ArchiveLabel>
-      <SurfaceCard padded={false}>
-        <View style={styles.row}>
-          <View style={styles.copy}>
-            <Text style={styles.rowTitle}>Enable Biometric Unlock</Text>
-            <Text style={styles.rowDetail}>
-              {biometricAvailable
-                ? 'Use your device authentication for quicker access.'
-                : 'Set up a device lock to enable biometrics.'}
-            </Text>
-          </View>
-          <Switch
-            value={biometric}
-            onValueChange={toggleBiometric}
-            disabled={!biometricAvailable}
-            trackColor={{ false: colors.borderStrong, true: colors.sage }}
-            thumbColor={biometric ? colors.brand : colors.muted}
+    <View style={styles.root}>
+      <AppBar title="Settings" onBack={() => navigation.goBack()} />
+      <ScrollView
+        contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }}
+      >
+        <ListSection title="Security">
+          <ListRow
+            title="Fingerprint unlock"
+            secondary={
+              biometricAvailable
+                ? undefined
+                : 'Set up a fingerprint in phone settings'
+            }
+            toggle={{
+              value: biometric,
+              onChange: toggleBiometric,
+              disabled: !biometricAvailable,
+            }}
           />
-        </View>
-        <SettingRow
-          title="Auto-lock timeout"
-          detail="Lock after a quiet period."
-          value={lockTimeoutLabel(timeoutMs)}
-          onPress={() => onTimeoutChange(nextLockTimeoutMs(timeoutMs))}
-          hideDivider
-        />
-      </SurfaceCard>
-
-      <ArchiveLabel>Storage</ArchiveLabel>
-      <SurfaceCard padded={false}>
-        <SettingRow
-          title="Storage spaces"
-          detail="Connect cloud accounts to upload your items"
-          onPress={() => navigation.navigate('StorageSpaces')}
-          hideDivider
-        />
-      </SurfaceCard>
-
-      <ArchiveLabel>Appearance</ArchiveLabel>
-      <SurfaceCard padded={false}>
-        <SettingRow
-          title="Theme"
-          detail="HushVault light and forest dark states"
-          value="System"
-          hideDivider
-        />
-      </SurfaceCard>
-
-      <ArchiveLabel>About</ArchiveLabel>
-      <SurfaceCard padded={false}>
-        <SettingRow
-          title="Privacy by default"
-          detail="Media stays in app-private storage behind your app lock."
-        />
-        <SettingRow
-          title="HushVault"
-          detail="Private today. Yours tomorrow."
-          hideDivider
-        />
-      </SurfaceCard>
-
-      <View style={styles.lockAction}>
-        <Button
-          label="Lock Vault"
-          variant="ghost"
-          onPress={onLock}
-          icon={<Icon name="lock" size={18} color={colors.muted} />}
-        />
-      </View>
-    </Screen>
+          <ListRow
+            title="Auto-lock"
+            value={lockTimeoutLabel(timeoutMs)}
+            onPress={() => setPicker('timeout')}
+          />
+          <ListRow title="Lock now" onPress={onLock} />
+        </ListSection>
+        <ListSection title="Storage">
+          <ListRow
+            title="Storage spaces"
+            value={
+              connected === null
+                ? undefined
+                : connected === 0
+                ? 'None connected'
+                : `${connected} connected`
+            }
+            chevron
+            onPress={() => navigation.navigate('StorageSpaces')}
+          />
+        </ListSection>
+        <ListSection title="Appearance">
+          <ListRow
+            title="Theme"
+            value={THEME_MODE_LABELS[mode]}
+            onPress={() => setPicker('theme')}
+          />
+        </ListSection>
+        <ListSection title="About">
+          <ListRow
+            title="Privacy"
+            secondary="Media stays on this phone; cloud copies are encrypted here first"
+          />
+          <ListRow title="Version" value={version} />
+        </ListSection>
+      </ScrollView>
+      <OptionSheet
+        visible={picker === 'timeout'}
+        title="Auto-lock"
+        options={lockTimeoutOptions}
+        value={timeoutMs}
+        onSelect={onTimeoutChange}
+        onClose={() => setPicker(null)}
+      />
+      <OptionSheet
+        visible={picker === 'theme'}
+        title="Theme"
+        options={themeOptions}
+        value={mode}
+        onSelect={setMode}
+        onClose={() => setPicker(null)}
+      />
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    minHeight: 74,
-    padding: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  copy: { flex: 1 },
-  rowTitle: { ...type.bodyBold, color: colors.textDark },
-  rowDetail: { ...type.data, color: colors.muted, marginTop: 3 },
-  lockAction: { marginTop: spacing.lg },
-});
+const makeStyles = (c: Colors) =>
+  StyleSheet.create({
+    root: { flex: 1, backgroundColor: c.background },
+  });

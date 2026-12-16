@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
   BackHandler,
@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import {
   DarkTheme,
+  DefaultTheme,
   NavigationContainer,
   useNavigationContainerRef,
 } from '@react-navigation/native';
@@ -24,6 +25,9 @@ import { OpenVaultScreen } from './src/screens/OpenVaultScreen';
 import { RecoveryKeyScreen } from './src/screens/RecoveryKeyScreen';
 import { StorageSpacesScreen } from './src/screens/StorageSpacesScreen';
 import { BrandMark } from './src/components/BrandMark';
+import { ThemeProvider } from './src/components/ThemeProvider';
+import { useTheme } from './src/components/useTheme';
+import { ToastProvider } from './src/components/Toast';
 import { colors } from './src/theme';
 import {
   biometricUnlockIsAvailable,
@@ -44,19 +48,24 @@ import { systemDialogIsOpen } from './src/platform/systemDialog';
 import { clearCloudSession, setCloudSession } from './src/platform/cloudVault';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
-const navigationTheme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    background: colors.ivory,
-    card: colors.ivory,
-    text: colors.textDark,
-    primary: colors.brand,
-    border: colors.border,
-  },
-};
 
 function App() {
+  const { colors: theme, scheme } = useTheme();
+  const navigationTheme = useMemo(() => {
+    const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        background: theme.background,
+        card: theme.background,
+        text: theme.text,
+        primary: theme.accent,
+        border: theme.separator,
+        notification: theme.danger,
+      },
+    };
+  }, [scheme, theme]);
   const [ready, setReady] = useState(false);
   const [hasVault, setHasVault] = useState(false);
   const [session, setSession] = useState<VaultSession | null>(null);
@@ -214,83 +223,85 @@ function App() {
 
   return (
     <SafeAreaProvider>
-      <View
-        style={styles.root}
-        onStartShouldSetResponderCapture={() => {
-          markActivity();
-          return false;
-        }}
-      >
-        <StatusBar
-          barStyle={locked ? 'light-content' : 'dark-content'}
-          backgroundColor={locked ? colors.forest : colors.ivory}
-        />
-        {!ready ? (
-          <Loading />
-        ) : newVault ? (
-          <RecoveryKeyScreen
-            recoveryKey={newVault.recoveryKey}
-            onDone={() => finishCreate(newVault.session)}
+      <ToastProvider>
+        <View
+          style={styles.root}
+          onStartShouldSetResponderCapture={() => {
+            markActivity();
+            return false;
+          }}
+        >
+          <StatusBar
+            barStyle={
+              locked || scheme === 'dark' ? 'light-content' : 'dark-content'
+            }
+            backgroundColor={locked ? colors.forest : theme.background}
           />
-        ) : opening ? (
-          <OpenVaultScreen onBack={() => setOpening(false)} onOpened={opened} />
-        ) : !session && locked ? (
-          <LockedScreen
-            onUnlock={unlock}
-            onBiometric={biometric}
-            onRecovery={recovery}
-            biometricAvailable={biometricAvailable}
-          />
-        ) : !session ? (
-          <WelcomeScreen
-            hasVault={hasVault}
-            onOpenExisting={() => setOpening(true)}
-            onCreate={create}
-            onUnlock={unlock}
-            onBiometric={biometric}
-            biometricAvailable={biometricAvailable}
-          />
-        ) : (
-          <NavigationContainer ref={navigationRef} theme={navigationTheme}>
-            <Stack.Navigator
-              screenOptions={{
-                headerShown: false,
-                contentStyle: { backgroundColor: colors.ivory },
-              }}
-            >
-              <Stack.Screen name="Vault">
-                {props => (
-                  <VaultScreen
-                    {...props}
-                    onLock={lock}
-                    onSettings={() => props.navigation.navigate('Settings')}
-                    onOpen={id =>
-                      props.navigation.navigate('MediaDetail', { id })
-                    }
-                  />
-                )}
-              </Stack.Screen>
-              <Stack.Screen name="MediaDetail">
-                {props => <MediaDetailScreen {...props} />}
-              </Stack.Screen>
-              <Stack.Screen name="Settings">
-                {props => (
-                  <SettingsScreen
-                    {...props}
-                    session={session}
-                    onLock={lock}
-                    timeoutMs={lockTimeoutMs}
-                    onTimeoutChange={setLockTimeoutMs}
-                  />
-                )}
-              </Stack.Screen>
-              <Stack.Screen name="StorageSpaces">
-                {props => <StorageSpacesScreen {...props} />}
-              </Stack.Screen>
-            </Stack.Navigator>
-          </NavigationContainer>
-        )}
-      </View>
+          {!ready ? (
+            <Loading />
+          ) : newVault ? (
+            <RecoveryKeyScreen
+              recoveryKey={newVault.recoveryKey}
+              onDone={() => finishCreate(newVault.session)}
+            />
+          ) : opening ? (
+            <OpenVaultScreen
+              onBack={() => setOpening(false)}
+              onOpened={opened}
+            />
+          ) : !session && locked ? (
+            <LockedScreen
+              onUnlock={unlock}
+              onBiometric={biometric}
+              onRecovery={recovery}
+              biometricAvailable={biometricAvailable}
+            />
+          ) : !session ? (
+            <WelcomeScreen
+              hasVault={hasVault}
+              onOpenExisting={() => setOpening(true)}
+              onCreate={create}
+              onUnlock={unlock}
+              onBiometric={biometric}
+              biometricAvailable={biometricAvailable}
+            />
+          ) : (
+            <NavigationContainer ref={navigationRef} theme={navigationTheme}>
+              <Stack.Navigator screenOptions={{ headerShown: false }}>
+                <Stack.Screen name="Vault">
+                  {props => (
+                    <VaultScreen
+                      {...props}
+                      onLock={lock}
+                      onSettings={() => props.navigation.navigate('Settings')}
+                      onOpen={id =>
+                        props.navigation.navigate('MediaDetail', { id })
+                      }
+                    />
+                  )}
+                </Stack.Screen>
+                <Stack.Screen name="MediaDetail">
+                  {props => <MediaDetailScreen {...props} />}
+                </Stack.Screen>
+                <Stack.Screen name="Settings">
+                  {props => (
+                    <SettingsScreen
+                      {...props}
+                      session={session}
+                      onLock={lock}
+                      timeoutMs={lockTimeoutMs}
+                      onTimeoutChange={setLockTimeoutMs}
+                    />
+                  )}
+                </Stack.Screen>
+                <Stack.Screen name="StorageSpaces">
+                  {props => <StorageSpacesScreen {...props} />}
+                </Stack.Screen>
+              </Stack.Navigator>
+            </NavigationContainer>
+          )}
+        </View>
+      </ToastProvider>
     </SafeAreaProvider>
   );
 }
@@ -320,4 +331,11 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
 });
-export default App;
+
+export default function Root() {
+  return (
+    <ThemeProvider>
+      <App />
+    </ThemeProvider>
+  );
+}

@@ -1,6 +1,6 @@
 import React, { PropsWithChildren, useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
-import { Button } from './Button';
+import { LegacyButton as Button } from './LegacyButton';
 import { Field } from './Field';
 import { colors, spacing, type } from '../theme';
 

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Alert, StyleSheet, Text } from 'react-native';
-import { Button } from '../components/Button';
+import { LegacyButton as Button } from '../components/LegacyButton';
 import { Field } from '../components/Field';
 import { ArchiveLabel, Screen } from '../components/Screen';
 import { SurfaceCard } from '../components/SurfaceCard';

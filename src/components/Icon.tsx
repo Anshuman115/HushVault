@@ -20,7 +20,15 @@ export type IconName =
   | 'check'
   | 'plus'
   | 'chevron'
-  | 'sort';
+  | 'sort'
+  | 'close'
+  | 'more'
+  | 'phone'
+  | 'cloud'
+  | 'cloudCheck'
+  | 'upload'
+  | 'clock'
+  | 'alert';
 
 type Props = {
   name: IconName;
@@ -183,6 +191,48 @@ export function Icon({
             d="M7 5v14M4.5 7.5 7 5l2.5 2.5M17 19V5m-2.5 11.5L17 19l2.5-2.5"
             {...common}
           />
+        </>
+      ) : null}
+      {name === 'close' ? <Path d="M6 6l12 12M18 6 6 18" {...common} /> : null}
+      {name === 'more' ? (
+        <>
+          <Circle cx="12" cy="5.5" r="1.4" {...common} fill={color} />
+          <Circle cx="12" cy="12" r="1.4" {...common} fill={color} />
+          <Circle cx="12" cy="18.5" r="1.4" {...common} fill={color} />
+        </>
+      ) : null}
+      {name === 'phone' ? (
+        <>
+          <Rect x="7" y="3" width="10" height="18" rx="2" {...common} />
+          <Line x1="10.5" y1="18" x2="13.5" y2="18" {...common} />
+        </>
+      ) : null}
+      {name === 'cloud' || name === 'cloudCheck' ? (
+        <Path
+          d="M7.5 18.5a4.2 4.2 0 0 1-.6-8.4 5.6 5.6 0 0 1 10.7 1.3 3.6 3.6 0 0 1-.6 7.1z"
+          {...common}
+        />
+      ) : null}
+      {name === 'cloudCheck' ? (
+        <Path d="m9.5 14 2 2 3.5-3.8" {...common} />
+      ) : null}
+      {name === 'upload' ? (
+        <>
+          <Path d="M12 15.5v-11" {...common} />
+          <Path d="m7.5 9 4.5-4.5L16.5 9" {...common} />
+          <Path d="M4.5 18.5h15" {...common} />
+        </>
+      ) : null}
+      {name === 'clock' ? (
+        <>
+          <Circle cx="12" cy="12" r="8.5" {...common} />
+          <Path d="M12 7.5V12l3 2" {...common} />
+        </>
+      ) : null}
+      {name === 'alert' ? (
+        <>
+          <Circle cx="12" cy="12" r="8.5" {...common} />
+          <Path d="M12 7.5v5.5M12 16.2v.1" {...common} />
         </>
       ) : null}
     </Svg>

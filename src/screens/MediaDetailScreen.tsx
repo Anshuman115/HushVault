@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import Video from 'react-native-video';
-import { Button } from '../components/Button';
+import { LegacyButton as Button } from '../components/LegacyButton';
 import { Icon } from '../components/Icon';
 import { Rule, Screen } from '../components/Screen';
 import { deleteFromBoth, removeFromCloud } from '../platform/cloudVault';

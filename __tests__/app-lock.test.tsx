@@ -16,9 +16,11 @@ jest.mock('../src/platform/cloudVault', () =>
   require('./support/fakeCloudVault'),
 );
 jest.mock('../src/platform/preferences', () => ({
-  loadPreferences: jest
-    .fn()
-    .mockResolvedValue({ lockTimeoutMs: 60000, gallerySort: 'date-desc' }),
+  loadPreferences: jest.fn().mockResolvedValue({
+    lockTimeoutMs: 60000,
+    gallerySort: 'date-desc',
+    themeMode: 'system',
+  }),
   savePreferences: jest.fn(),
 }));
 jest.mock('../src/domain/vaultSession', () => ({
@@ -146,9 +148,11 @@ test('the Immediately timeout never locks on a timer while the app is in use', a
   jest.useFakeTimers({
     doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
   });
-  jest
-    .mocked(loadPreferences)
-    .mockResolvedValueOnce({ lockTimeoutMs: 0, gallerySort: 'date-desc' });
+  jest.mocked(loadPreferences).mockResolvedValueOnce({
+    lockTimeoutMs: 0,
+    gallerySort: 'date-desc',
+    themeMode: 'system',
+  });
   const renderer = await renderUnlocked();
 
   await advance(600000);

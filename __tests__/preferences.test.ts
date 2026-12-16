@@ -1,6 +1,5 @@
 import {
   DEFAULT_PREFERENCES,
-  nextLockTimeoutMs,
   parsePreferences,
   serializePreferences,
   lockTimeoutLabel,
@@ -11,11 +10,16 @@ describe('preferences', () => {
     expect(parsePreferences(null)).toEqual({
       lockTimeoutMs: 5 * 60 * 1000,
       gallerySort: 'date-desc',
+      themeMode: 'system',
     });
   });
 
   it('round trips allowed values', () => {
-    const preferences = { lockTimeoutMs: 0, gallerySort: 'name-asc' } as const;
+    const preferences = {
+      lockTimeoutMs: 0,
+      gallerySort: 'name-asc',
+      themeMode: 'dark',
+    } as const;
     expect(parsePreferences(serializePreferences(preferences))).toEqual(
       preferences,
     );
@@ -33,17 +37,16 @@ describe('preferences', () => {
     );
   });
 
-  it('keeps a valid value when the other one is invalid', () => {
+  it('keeps a valid value when the others are invalid', () => {
     expect(
-      parsePreferences(JSON.stringify({ lockTimeoutMs: 0, gallerySort: 1 })),
+      parsePreferences(
+        JSON.stringify({ lockTimeoutMs: 0, gallerySort: 1, themeMode: 'neon' }),
+      ),
     ).toEqual({ ...DEFAULT_PREFERENCES, lockTimeoutMs: 0 });
-  });
-
-  it('cycles through allowed timeouts in order', () => {
-    expect(nextLockTimeoutMs(0)).toBe(60 * 1000);
-    expect(nextLockTimeoutMs(60 * 1000)).toBe(5 * 60 * 1000);
-    expect(nextLockTimeoutMs(5 * 60 * 1000)).toBe(15 * 60 * 1000);
-    expect(nextLockTimeoutMs(15 * 60 * 1000)).toBe(0);
+    expect(parsePreferences(JSON.stringify({ themeMode: 'light' }))).toEqual({
+      ...DEFAULT_PREFERENCES,
+      themeMode: 'light',
+    });
   });
 
   it('labels every allowed timeout', () => {
