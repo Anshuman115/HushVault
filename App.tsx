@@ -86,11 +86,23 @@ function App() {
       loadPreferences()
         .then(preferences => setLockTimeoutMsState(preferences.lockTimeoutMs))
         .catch(() => undefined),
-      biometricUnlockIsAvailable()
-        .then(setBiometricAvailable)
-        .catch(() => setBiometricAvailable(false)),
+      refreshBiometricAvailable(),
     ]).finally(() => setReady(true));
   }, []);
+
+  function refreshBiometricAvailable() {
+    return biometricUnlockIsAvailable()
+      .then(setBiometricAvailable)
+      .catch(() => setBiometricAvailable(false));
+  }
+
+  // Settings can turn biometrics on or off while unlocked, so re-read when the vault locks.
+  useEffect(() => {
+    if (!session) return undefined;
+    return () => {
+      refreshBiometricAvailable();
+    };
+  }, [session]);
 
   function setLockTimeoutMs(next: number) {
     setLockTimeoutMsState(next);
@@ -179,9 +191,8 @@ function App() {
   }
   async function biometric() {
     const attempt = lockGate.beginUnlock();
-    if (!(await biometricUnlockIsAvailable()))
-      throw new Error('No enrolled biometrics are available');
     const next = await unlockWithBiometrics();
+    if (!next) return;
     if (!lockGate.canAccept(attempt, foreground.current))
       throw new Error('Unlock was interrupted. Try again.');
     setLocked(false);
@@ -232,6 +243,7 @@ function App() {
           onCreate={create}
           onUnlock={unlock}
           onBiometric={biometric}
+          biometricAvailable={biometricAvailable}
         />
       ) : (
         <NavigationContainer ref={navigationRef} theme={navigationTheme}>

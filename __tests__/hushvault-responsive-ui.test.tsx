@@ -29,6 +29,7 @@ test('welcome and create screens scroll and preserve system bar insets', async (
       onCreate={jest.fn()}
       onUnlock={jest.fn()}
       onBiometric={jest.fn()}
+      biometricAvailable={false}
     />,
   );
   const scroll = tree.root.findByType(ScrollView);

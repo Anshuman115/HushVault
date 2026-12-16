@@ -13,15 +13,42 @@ function renderWithInsets(element: React.ReactElement) {
 }
 
 jest.mock('../src/domain/vaultSession', () => ({
-  biometricUnlockIsAvailable: jest.fn(async () => false),
+  biometricsAreSupported: jest.fn(async () => false),
+  biometricUnlockIsEnabled: jest.fn(async () => false),
   enableBiometricUnlock: jest.fn(),
   disableBiometricUnlock: jest.fn(),
 }));
 
+import { Switch } from 'react-native';
+import {
+  biometricsAreSupported,
+  biometricUnlockIsEnabled,
+} from '../src/domain/vaultSession';
 import { SettingsScreen } from '../src/screens/SettingsScreen';
 
 const session = { vaultKey: new Uint8Array(32) } as never;
 const navigation = { goBack: jest.fn(), navigate: jest.fn() } as never;
+
+test('biometric toggle starts on when a key is stored and the hardware supports it', async () => {
+  jest.mocked(biometricsAreSupported).mockResolvedValueOnce(true);
+  jest.mocked(biometricUnlockIsEnabled).mockResolvedValueOnce(true);
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await ReactTestRenderer.act(async () => {
+    renderer = renderWithInsets(
+      <SettingsScreen
+        navigation={navigation}
+        route={{ key: 'Settings', name: 'Settings' }}
+        session={session}
+        onLock={jest.fn()}
+        timeoutMs={300000}
+        onTimeoutChange={jest.fn()}
+      />,
+    );
+  });
+  const toggle = renderer!.root.findByType(Switch);
+  expect(toggle.props.value).toBe(true);
+  expect(toggle.props.disabled).toBe(false);
+});
 
 test('settings uses HushVault security, storage, and appearance groups', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;

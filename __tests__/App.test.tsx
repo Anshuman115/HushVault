@@ -24,6 +24,7 @@ test('first run offers to create a vault or open an existing one', async () => {
         onCreate={async () => undefined}
         onUnlock={async () => undefined}
         onBiometric={async () => undefined}
+        biometricAvailable={false}
       />,
     );
   });
@@ -46,6 +47,7 @@ test('does not offer to overwrite an existing vault', async () => {
         onCreate={async () => undefined}
         onUnlock={async () => undefined}
         onBiometric={async () => undefined}
+        biometricAvailable={false}
       />,
     );
   });

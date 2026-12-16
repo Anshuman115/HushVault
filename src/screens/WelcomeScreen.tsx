@@ -15,6 +15,7 @@ type Props = {
   onCreate: (password: string) => Promise<void>;
   onUnlock: (password: string) => Promise<void>;
   onBiometric: () => Promise<void>;
+  biometricAvailable: boolean;
 };
 
 export function WelcomeScreen({
@@ -23,6 +24,7 @@ export function WelcomeScreen({
   onCreate,
   onUnlock,
   onBiometric,
+  biometricAvailable,
 }: Props) {
   const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<'welcome' | 'create' | 'unlock'>(
@@ -55,6 +57,19 @@ export function WelcomeScreen({
       );
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function biometric() {
+    setError('');
+    try {
+      await onBiometric();
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : 'Please try again.',
+      );
     }
   }
 
@@ -206,10 +221,10 @@ export function WelcomeScreen({
             onPress={submit}
           />
         </SurfaceCard>
-        {!creating ? (
+        {!creating && biometricAvailable ? (
           <Pressable
             accessibilityRole="button"
-            onPress={onBiometric}
+            onPress={biometric}
             style={styles.biometric}
           >
             <Icon name="fingerprint" size={20} color={colors.sage} />

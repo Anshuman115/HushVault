@@ -24,6 +24,7 @@ test('welcome flow uses HushVault branding and the reference actions', async () 
         onCreate={async () => undefined}
         onUnlock={async () => undefined}
         onBiometric={async () => undefined}
+        biometricAvailable={false}
       />,
     );
   });

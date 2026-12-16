@@ -9,7 +9,9 @@ import { loadVaultConfig, saveVaultConfig } from '../platform/secureConfig';
 import { formatRecoveryKey, parseRecoveryKey } from '../crypto/recovery';
 import { openCloudVault, publishCloudVault } from '../platform/cloudVault';
 import {
+  biometricsAreSupported as platformBiometricsAreSupported,
   biometricUnlockIsAvailable as platformBiometricUnlockIsAvailable,
+  biometricUnlockIsEnabled as platformBiometricUnlockIsEnabled,
   disableBiometricUnlock as platformDisableBiometricUnlock,
   enableBiometricUnlock as platformEnableBiometricUnlock,
   unlockWithBiometrics as platformUnlockWithBiometrics,
@@ -66,8 +68,6 @@ export async function unlockVaultSessionWithRecovery(
   // Published first, so a failure leaves the old password working on this phone and in the cloud.
   await publishCloudVault(vaultKey, nextConfig);
   await saveVaultConfig(nextConfig);
-  if (await platformBiometricUnlockIsAvailable())
-    await platformEnableBiometricUnlock(vaultKey);
   return { vaultKey, config: nextConfig };
 }
 
@@ -137,13 +137,23 @@ export async function disableBiometricUnlock(): Promise<void> {
   await platformDisableBiometricUnlock();
 }
 
-export async function unlockWithBiometrics(): Promise<VaultSession> {
+/** Null when the user dismissed the system prompt. */
+export async function unlockWithBiometrics(): Promise<VaultSession | null> {
   const vaultKey = await platformUnlockWithBiometrics();
+  if (!vaultKey) return null;
   const config = await loadVaultConfig();
   if (!config) throw new Error('No vault has been created yet');
   return { vaultKey, config };
 }
 
-export async function biometricUnlockIsAvailable(): Promise<boolean> {
+export function biometricsAreSupported(): Promise<boolean> {
+  return platformBiometricsAreSupported();
+}
+
+export function biometricUnlockIsEnabled(): Promise<boolean> {
+  return platformBiometricUnlockIsEnabled();
+}
+
+export function biometricUnlockIsAvailable(): Promise<boolean> {
   return platformBiometricUnlockIsAvailable();
 }

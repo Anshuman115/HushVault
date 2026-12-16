@@ -7,7 +7,8 @@ import { SettingRow } from '../components/SettingRow';
 import { SurfaceCard } from '../components/SurfaceCard';
 import { ArchiveLabel, Screen } from '../components/Screen';
 import {
-  biometricUnlockIsAvailable,
+  biometricsAreSupported,
+  biometricUnlockIsEnabled,
   disableBiometricUnlock,
   enableBiometricUnlock,
 } from '../domain/vaultSession';
@@ -29,9 +30,12 @@ export function SettingsScreen({
   const [biometric, setBiometric] = useState(false);
 
   useEffect(() => {
-    biometricUnlockIsAvailable()
+    biometricsAreSupported()
       .then(setBiometricAvailable)
       .catch(() => setBiometricAvailable(false));
+    biometricUnlockIsEnabled()
+      .then(setBiometric)
+      .catch(() => setBiometric(false));
   }, []);
 
   async function toggleBiometric(value: boolean) {

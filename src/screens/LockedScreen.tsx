@@ -22,15 +22,15 @@ export function LockedScreen({
   const insets = useSafeAreaInsets();
   const [password, setPassword] = useState('');
   const [mode, setMode] = useState<'unlock' | 'recovery'>('unlock');
-  const [passwordMode, setPasswordMode] = useState(!biometricAvailable);
+  const [passwordMode, setPasswordMode] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  async function unlock() {
+  async function run(attempt: () => Promise<void>) {
     setBusy(true);
     setError('');
     try {
-      await onUnlock(password);
+      await attempt();
     } catch (caughtError) {
       setError(
         caughtError instanceof Error
@@ -41,6 +41,12 @@ export function LockedScreen({
       setBusy(false);
     }
   }
+
+  const errorText = error ? (
+    <Text accessibilityRole="alert" style={styles.error}>
+      {error}
+    </Text>
+  ) : null;
 
   return (
     <ScrollView
@@ -75,12 +81,13 @@ export function LockedScreen({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Unlock with biometrics"
-              onPress={onBiometric}
+              onPress={() => run(onBiometric)}
               style={styles.fingerprint}
             >
               <Icon name="fingerprint" size={42} color={colors.sage} />
             </Pressable>
             <Text style={styles.hint}>Touch the sensor</Text>
+            {errorText}
             <Pressable
               accessibilityRole="button"
               onPress={() => setPasswordMode(true)}
@@ -98,16 +105,12 @@ export function LockedScreen({
               secureTextEntry
               tone="dark"
             />
-            {error ? (
-              <Text accessibilityRole="alert" style={styles.error}>
-                {error}
-              </Text>
-            ) : null}
+            {errorText}
             <Button
               label="Unlock"
               variant="secondary"
               loading={busy}
-              onPress={unlock}
+              onPress={() => run(() => onUnlock(password))}
             />
             {biometricAvailable ? (
               <Pressable

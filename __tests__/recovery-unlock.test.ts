@@ -2,6 +2,7 @@ import { createVault, unlockVault } from '../src/crypto/vault';
 import { formatRecoveryKey } from '../src/crypto/recovery';
 import { unlockVaultSessionWithRecovery } from '../src/domain/vaultSession';
 import { loadVaultConfig, saveVaultConfig } from '../src/platform/secureConfig';
+import { enableBiometricUnlock } from '../src/platform/biometrics';
 import * as cloud from '../src/platform/cloudVault';
 import { publishedVault, resetCloud } from './support/fakeCloudVault';
 
@@ -10,7 +11,7 @@ jest.mock('../src/platform/cloudVault', () =>
   require('./support/fakeCloudVault'),
 );
 jest.mock('../src/platform/biometrics', () => ({
-  biometricUnlockIsAvailable: jest.fn().mockResolvedValue(false),
+  enableBiometricUnlock: jest.fn(),
 }));
 jest.mock('../src/platform/secureConfig', () => ({
   loadVaultConfig: jest.fn(),
@@ -34,6 +35,7 @@ test('recovering on a phone that has the vault publishes the new password config
   const published = publishedVault()!.config;
   expect(published).toEqual(session.config);
   expect(saveVaultConfig).toHaveBeenCalledWith(published);
+  expect(enableBiometricUnlock).not.toHaveBeenCalled();
   expect(await unlockVault('new password long', published)).toEqual(
     setup.vaultKey,
   );
