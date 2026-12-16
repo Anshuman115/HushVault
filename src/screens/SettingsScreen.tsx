@@ -40,8 +40,9 @@ export function SettingsScreen({
 
   async function toggleBiometric(value: boolean) {
     try {
-      if (value) await enableBiometricUnlock(session.vaultKey);
-      else await disableBiometricUnlock();
+      if (value) {
+        if (!(await enableBiometricUnlock(session.vaultKey))) return;
+      } else await disableBiometricUnlock();
       setBiometric(value);
     } catch (error) {
       Alert.alert(

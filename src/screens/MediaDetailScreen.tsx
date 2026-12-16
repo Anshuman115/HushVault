@@ -20,6 +20,7 @@ import {
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { formatBytes } from '../domain/formatBytes';
+import { markActivity } from '../domain/activity';
 import { colors, radius, spacing, type } from '../theme';
 
 export function MediaDetailScreen({
@@ -184,6 +185,7 @@ export function MediaDetailScreen({
             style={styles.preview}
             controls
             resizeMode="contain"
+            onProgress={markActivity}
             onError={() => setVideoError(true)}
           />
         ) : (

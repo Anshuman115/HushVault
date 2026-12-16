@@ -3,6 +3,7 @@ import { AppState, AppStateStatus, Text } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import App from '../App';
 import { withSystemDialog } from '../src/platform/systemDialog';
+import { loadPreferences } from '../src/platform/preferences';
 
 jest.mock(
   'react-native-safe-area-context',
@@ -110,6 +111,52 @@ test('backgrounding while a system dialog is open keeps the vault unlocked', asy
   });
   await ReactTestRenderer.act(async () => emit('background'));
   expect(texts(renderer)).toContain('locked');
+});
+
+function touch(renderer: ReactTestRenderer.ReactTestRenderer) {
+  const [root] = renderer.root.findAll(
+    node => node.props.onStartShouldSetResponderCapture,
+  );
+  expect(root.props.onStartShouldSetResponderCapture()).toBe(false);
+}
+
+async function advance(ms: number) {
+  await ReactTestRenderer.act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+}
+
+test('auto-lock counts from the last touch, not from unlock', async () => {
+  jest.useFakeTimers({
+    doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
+  });
+  const renderer = await renderUnlocked();
+
+  await advance(50000);
+  touch(renderer);
+  await advance(50000);
+  expect(texts(renderer)).toContain('vault open');
+
+  await advance(15000);
+  expect(texts(renderer)).toContain('locked');
+  jest.useRealTimers();
+});
+
+test('the Immediately timeout never locks on a timer while the app is in use', async () => {
+  jest.useFakeTimers({
+    doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
+  });
+  jest
+    .mocked(loadPreferences)
+    .mockResolvedValueOnce({ lockTimeoutMs: 0, gallerySort: 'date-desc' });
+  const renderer = await renderUnlocked();
+
+  await advance(600000);
+  expect(texts(renderer)).toContain('vault open');
+
+  await ReactTestRenderer.act(async () => emit('background'));
+  expect(texts(renderer)).toContain('locked');
+  jest.useRealTimers();
 });
 
 test('password unlock succeeds after the vault locked from the background', async () => {

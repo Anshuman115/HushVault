@@ -19,10 +19,11 @@ jest.mock('../src/domain/vaultSession', () => ({
   disableBiometricUnlock: jest.fn(),
 }));
 
-import { Switch } from 'react-native';
+import { Alert, Switch } from 'react-native';
 import {
   biometricsAreSupported,
   biometricUnlockIsEnabled,
+  enableBiometricUnlock,
 } from '../src/domain/vaultSession';
 import { SettingsScreen } from '../src/screens/SettingsScreen';
 
@@ -70,4 +71,29 @@ test('settings uses HushVault security, storage, and appearance groups', async (
     renderer.root.findAllByProps({ children: 'Recovery key' }),
   ).toHaveLength(0);
   expect(renderer.root.findByProps({ children: 'Appearance' })).toBeTruthy();
+});
+
+test('dismissing the turn-on fingerprint prompt keeps the switch off with no alert', async () => {
+  jest.mocked(biometricsAreSupported).mockResolvedValueOnce(true);
+  jest.mocked(enableBiometricUnlock).mockResolvedValueOnce(false);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  await ReactTestRenderer.act(async () => {
+    renderer = renderWithInsets(
+      <SettingsScreen
+        navigation={navigation}
+        route={{ key: 'Settings', name: 'Settings' }}
+        session={session}
+        onLock={jest.fn()}
+        timeoutMs={300000}
+        onTimeoutChange={jest.fn()}
+      />,
+    );
+  });
+  await ReactTestRenderer.act(async () => {
+    await renderer!.root.findByType(Switch).props.onValueChange(true);
+  });
+  expect(alert).not.toHaveBeenCalled();
+  expect(renderer!.root.findByType(Switch).props.value).toBe(false);
+  alert.mockRestore();
 });

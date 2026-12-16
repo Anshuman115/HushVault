@@ -300,9 +300,7 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
             <Text style={styles.title}>Your Vault</Text>
             <Text style={styles.subtitle}>
               {items.length
-                ? `${items.length} private item${
-                    items.length === 1 ? '' : 's'
-                  } kept private on this device.`
+                ? `${items.length} private item${items.length === 1 ? '' : 's'}`
                 : 'Your private media, kept safe.'}
             </Text>
             {notice ? (

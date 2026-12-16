@@ -92,6 +92,20 @@ test('dismissing the system prompt unlocks nothing and raises no error', async (
   await expect(unlockWithBiometrics()).rejects.toThrow('Too many attempts');
 });
 
+test('dismissing the turn-on prompt leaves biometrics off and raises no error', async () => {
+  keychain.setGenericPassword.mockRejectedValueOnce(
+    new Error('code: 13, msg: Cancel'),
+  );
+  expect(await enableBiometricUnlock(new Uint8Array(32))).toBe(false);
+
+  keychain.setGenericPassword.mockRejectedValueOnce(
+    new Error('code: 7, msg: Too many attempts'),
+  );
+  await expect(enableBiometricUnlock(new Uint8Array(32))).rejects.toThrow(
+    'Too many attempts',
+  );
+});
+
 test('turning biometrics on asks for the fingerprint with its own title', async () => {
   await enableBiometricUnlock(new Uint8Array(32));
   expect(keychain.setGenericPassword).toHaveBeenCalledWith(

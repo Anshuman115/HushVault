@@ -127,10 +127,9 @@ export async function openExistingVaultWithRecovery(
   return startOpenedVault(found.vaultKey, config);
 }
 
-export async function enableBiometricUnlock(
-  vaultKey: Uint8Array,
-): Promise<void> {
-  await platformEnableBiometricUnlock(vaultKey);
+/** False when the user dismissed the system prompt. */
+export function enableBiometricUnlock(vaultKey: Uint8Array): Promise<boolean> {
+  return platformEnableBiometricUnlock(vaultKey);
 }
 
 export async function disableBiometricUnlock(): Promise<void> {
