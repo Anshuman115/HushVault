@@ -37,8 +37,8 @@ describe('availability by state', () => {
     },
   );
 
-  test('an Uploaded item is offered the same actions whether or not its space is connected', () => {
-    expect(offered('uploaded', idle, false)).toEqual(offered('uploaded'));
+  test('an Uploaded item on a disconnected space can only have its phone copy removed', () => {
+    expect(offered('uploaded', idle, false)).toEqual(['removeFromPhone']);
   });
 });
 
@@ -64,15 +64,20 @@ describe('a selection', () => {
   const items = [
     { id: 'phone', state: 'onPhone', spaceConnected: false },
     { id: 'up', state: 'uploaded', spaceConnected: true },
+    { id: 'upAway', state: 'uploaded', spaceConnected: false },
     { id: 'cloud', state: 'cloudOnly', spaceConnected: true },
     { id: 'away', state: 'cloudOnly', spaceConnected: false },
   ] as const;
 
   test.each([
-    ['upload', ['phone'], { alreadyInCloud: 1, notOnPhone: 2 }],
-    ['removeFromPhone', ['up'], { notInCloud: 1, notOnPhone: 2 }],
-    ['removeFromCloud', ['up'], { notInCloud: 1, notOnPhone: 2 }],
-    ['deleteFromBoth', ['phone', 'up', 'cloud'], { notConnected: 1 }],
+    ['upload', ['phone'], { alreadyInCloud: 2, notOnPhone: 2 }],
+    ['removeFromPhone', ['up', 'upAway'], { notInCloud: 1, notOnPhone: 2 }],
+    [
+      'removeFromCloud',
+      ['up'],
+      { notInCloud: 1, notConnected: 1, notOnPhone: 2 },
+    ],
+    ['deleteFromBoth', ['phone', 'up', 'cloud'], { notConnected: 2 }],
   ] as const)(
     '%s keeps %j and names why it skips the rest',
     (action, ids, reasons) => {
@@ -90,7 +95,7 @@ describe('a selection', () => {
     expect(all('upload').ids).toEqual([]);
     expect(all('removeFromCloud').ids).toEqual([]);
     expect(all('deleteFromBoth').ids).toEqual([]);
-    expect(all('removeFromPhone').ids).toEqual(['up']);
+    expect(all('removeFromPhone').ids).toEqual(['up', 'upAway']);
     expect(all('removeFromPhone').reasons).toEqual({
       uploading: 1,
       notOnPhone: 2,

@@ -402,6 +402,17 @@ describe('selection', () => {
     expect(isDisabled('Remove from cloud')).toBe(false);
   });
 
+  test('an Uploaded item on a disconnected space can only be removed from the phone', async () => {
+    seedItem({ id: 'up', name: 'up.jpg', ...connected, spaceConnected: false });
+    await renderGallery();
+
+    await longPress('Photo: up.jpg');
+
+    expect(isDisabled('Remove from phone')).toBe(false);
+    expect(isDisabled('Remove from cloud')).toBe(true);
+    expect(isDisabled('Delete')).toBe(true);
+  });
+
   test('Delete on a mixed selection says how many items are skipped and deletes only the eligible ones', async () => {
     seedItem({ id: 'up', name: 'up.jpg', ...connected });
     seedItem({

@@ -40,7 +40,10 @@ export function skipReason(
         ? null
         : 'notInCloud';
     case 'uploaded':
-      return action === 'upload' ? 'alreadyInCloud' : null;
+      if (action === 'upload') return 'alreadyInCloud';
+      // The cloud copy can only be deleted through a connected space.
+      if (action === 'removeFromPhone') return null;
+      return item.spaceConnected ? null : 'notConnected';
     case 'cloudOnly':
       if (action === 'deleteFromBoth') {
         return item.spaceConnected ? null : 'notConnected';
