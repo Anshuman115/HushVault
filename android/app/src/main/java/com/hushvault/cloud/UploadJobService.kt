@@ -32,6 +32,7 @@ class UploadJobService : JobService() {
       UploadState.status = UploadState.status.copy(running = false, error = "Unlock HushVault and tap Upload again.")
       return false
     }
+    if (!UploadState.start()) return false
     Thread { run(params, session) }.start()
     return true
   }
@@ -66,6 +67,8 @@ class UploadJobService : JobService() {
     } catch (e: Exception) {
       UploadState.status = UploadState.status.copy(running = false, error = e.message ?: "Upload failed")
     } finally {
+      // A lock during the run could not wipe the key because this job held it.
+      if (CloudSession.current !== session) session.vaultKey.fill(0)
       jobFinished(params, false)
     }
   }

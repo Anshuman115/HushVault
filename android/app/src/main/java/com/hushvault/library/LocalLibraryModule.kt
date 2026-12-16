@@ -54,10 +54,11 @@ class LocalLibraryModule(
   fun list(promise: Promise) {
     run(promise) {
       val connected = SpaceStore.of(reactApplicationContext).list().map { it.info.key }.toSet()
+      val catalog = store.catalog
       val items = Arguments.createArray()
-      store.catalog.items.forEach { items.pushMap(it.toMap(connected)) }
+      catalog.items.forEach { items.pushMap(it.toMap(catalog, connected)) }
       val order = Arguments.createArray()
-      store.catalog.order.forEach { order.pushString(it) }
+      catalog.order.forEach { order.pushString(it) }
       Arguments.createMap().apply {
         putArray("items", items)
         putArray("order", order)
@@ -93,7 +94,10 @@ class LocalLibraryModule(
     }
   }
 
-  private fun StoredItem.toMap(connected: Set<String> = emptySet()): WritableMap = Arguments.createMap().apply {
+  private fun StoredItem.toMap(
+    catalog: StoredCatalog = store.catalog,
+    connected: Set<String> = emptySet(),
+  ): WritableMap = Arguments.createMap().apply {
     val media = store.mediaFile(this@toMap)
     val thumb = store.thumbFile(this@toMap)
     putString("id", id)
@@ -107,7 +111,7 @@ class LocalLibraryModule(
     putString("thumbUri", if (thumb.exists()) "file://${thumb.absolutePath}" else null)
     putString("state", if (spaceKey == null) "onPhone" else if (hasLocalCopy) "uploaded" else "cloudOnly")
     putBoolean("spaceConnected", spaceKey in connected)
-    putString("spaceLabel", store.catalog.spaces.firstOrNull { it.key == spaceKey }?.label)
+    putString("spaceLabel", catalog.spaces.firstOrNull { it.key == spaceKey }?.label)
   }
 }
 

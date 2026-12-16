@@ -104,16 +104,6 @@ class GoogleDriveSpaceTest {
   }
 
   @Test
-  fun listReturnsPathsUnderThePrefix() {
-    val space = space()
-    space.put("items/a.enc", fileOf(10))
-    space.put("items/b.enc", fileOf(10))
-    space.put("thumbs/a.enc", fileOf(10))
-    assertEquals(listOf("items/a.enc", "items/b.enc"), space().list("items/").sorted())
-    assertEquals(emptyList<String>(), space().list("nothing/"))
-  }
-
-  @Test
   fun stoppedPutResumesFromTheSavedOffsetOnAFreshAdapter() {
     val source = fileOf(SLICE * 3 + 5)
     var saved: UploadSession? = null

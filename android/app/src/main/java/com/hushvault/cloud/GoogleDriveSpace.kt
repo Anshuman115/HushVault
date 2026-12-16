@@ -18,6 +18,9 @@ private const val FOLDER_MIME = "application/vnd.google-apps.folder"
 private const val SLICE_UNIT = 256 * 1024
 private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
+/** One client, so every Drive and account call shares its connection pool and threads. */
+val sharedHttpClient = OkHttpClient()
+
 /**
  * Google Drive v3 with the drive.file scope. Files live in ordinary Drive folders
  * `HushVault/<vaultId>/...`. Folder and file ids are cached, and an existing file is updated by id.
@@ -27,7 +30,7 @@ class GoogleDriveSpace(
   override val info: SpaceInfo,
   private val vaultId: String,
   private val accessToken: () -> String,
-  private val client: OkHttpClient = OkHttpClient(),
+  private val client: OkHttpClient = sharedHttpClient,
   private val baseUrl: String = "https://www.googleapis.com",
   private val chunkSize: Int = 8 * 1024 * 1024,
 ) : StorageSpace {
@@ -103,11 +106,6 @@ class GoogleDriveSpace(
     val id = fileId(path) ?: return
     call(Request.Builder().url(api("/drive/v3/files/$id")).delete()).use { check(it) }
     files.remove(path)
-  }
-
-  override fun list(prefix: String): List<String> {
-    val parent = folder(prefix.trimEnd('/'), create = false) ?: return emptyList()
-    return names(parent).map { prefix + it }
   }
 
   override fun vaultIds(): List<String> = child("root", "HushVault")?.let(::names).orEmpty()

@@ -620,20 +620,19 @@ class CloudEngineTest {
   }
 
   @Test
-  fun anEngineKeepsItsFolderLookupsBetweenThumbnails() {
-    library.addItem(itemId("one"), "one.jpg", bytes(100), thumb = bytes(50, 2))
-    library.addItem(itemId("two"), "two.jpg", bytes(100), thumb = bytes(50, 3))
-    run(engineAB())
-    val phone = newPhone()
-    val engine = phoneEngine(phone, space(driveA, "a"))
-    engine.open()
+  fun aFailedItemStillCataloguesTheItemsUploadedBeforeIt() {
+    val first = itemId("a")
+    val second = itemId("b")
+    library.addItem(first, "a.jpg", bytes(1000))
+    library.addItem(second, "b.jpg", bytes(2000))
+    // The encrypted second item is 5 + 2000 + 28 = 2033 bytes.
+    driveA.fail = { request, _ -> request.method == "PUT" && request.getHeader("Content-Range")!!.endsWith("/2033") }
 
-    val before = driveA.requests.size
-    engine.downloadThumbnail(itemId("one"))
-    val first = driveA.requests.size - before
-    engine.downloadThumbnail(itemId("two"))
-    val second = driveA.requests.size - before - first
+    assertThrows(IOException::class.java) { run(engine(space(driveA, "a"))) }
 
-    assertTrue("first $first second $second", second < first)
+    assertEquals(1, library.rev)
+    assertEquals("gdrive:a", spaceKeyOf(first))
+    assertNull(spaceKeyOf(second))
+    assertEquals(1, catalog(driveA).getJSONArray("items").length())
   }
 }

@@ -34,7 +34,7 @@ class CloudEngine(
 ) {
   /**
    * Uploads every item that is not in the cloud. [isStopped] is checked between items and after
-   * each acknowledged slice. Finished items are catalogued even when the run stops early.
+   * each acknowledged slice. Finished items are catalogued even when the run stops early or fails.
    */
   fun upload(isStopped: () -> Boolean, onProgress: (itemId: String, sent: Long, total: Long) -> Unit): UploadResult {
     val state = library.state()
@@ -68,9 +68,10 @@ class CloudEngine(
       }
     } catch (_: CancellationException) {
       stopped = true
-    }
-    if (uploaded.isNotEmpty()) {
-      writeCatalog(state, state.items.map { if (it.id in uploaded) it.copy(spaceKey = uploaded[it.id]) else it })
+    } finally {
+      if (uploaded.isNotEmpty()) {
+        writeCatalog(state, state.items.map { if (it.id in uploaded) it.copy(spaceKey = uploaded[it.id]) else it })
+      }
     }
     return UploadResult(uploaded.keys.toList(), noRoom, stopped)
   }
@@ -242,7 +243,8 @@ class CloudEngine(
     thumbnail: Boolean,
     onProgress: (received: Long, total: Long) -> Unit = { _, _ -> },
   ) {
-    val temp = File(tempDir, "$id.dl")
+    // A thumbnail and the media of one item can download at the same time.
+    val temp = File(tempDir, if (thumbnail) "$id.thumb.dl" else "$id.dl")
     // Plaintext never lands at the final path until every chunk has authenticated.
     val partial = File(dest.parentFile, ".$id.part")
     try {

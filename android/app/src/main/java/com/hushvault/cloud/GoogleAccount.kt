@@ -13,7 +13,7 @@ import java.io.IOException
  */
 fun fetchGoogleAccount(
   accessToken: String,
-  client: OkHttpClient = OkHttpClient(),
+  client: OkHttpClient = sharedHttpClient,
   baseUrl: String = "https://www.googleapis.com",
 ): SpaceInfo {
   val url = "$baseUrl/drive/v3/about".toHttpUrl().newBuilder().addQueryParameter("fields", "user").build()

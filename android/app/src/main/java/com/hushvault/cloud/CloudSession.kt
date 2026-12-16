@@ -8,23 +8,37 @@ import java.io.File
 object CloudSession {
   class Session(val vaultId: String, val vaultKey: ByteArray, val vaultJson: ByteArray) {
     private var shared: CloudEngine? = null
+    private var thumbnails: CloudEngine? = null
 
     /**
-     * The engine of the React module's calls, which all run on one thread, so its Drive folder and file id
-     * caches survive between thumbnails and downloads. The upload job builds its own engine.
+     * The engine of the React module's blocking calls, which all run on one thread, so its Drive folder and
+     * file id caches survive between calls. The upload job builds its own engine.
      */
     @Synchronized
     fun sharedEngine(context: Context): CloudEngine = shared ?: engine(context).also { shared = it }
+
+    /** The engine of the thumbnail thread. It is separate because an engine is not thread safe. */
+    @Synchronized
+    fun thumbnailEngine(context: Context): CloudEngine = thumbnails ?: engine(context).also { thumbnails = it }
 
     /** Called when the connected spaces change. */
     @Synchronized
     fun dropSharedEngine() {
       shared = null
+      thumbnails = null
     }
   }
 
   @Volatile
   var current: Session? = null
+    private set
+
+  /** Locks or unlocks. The old key is wiped unless a running upload job still holds it; the job wipes it when it ends. */
+  fun replace(next: Session?) {
+    val old = current
+    current = next
+    if (old != null && old !== next && !UploadState.status.running) old.vaultKey.fill(0)
+  }
 }
 
 fun cloudTempDir(context: Context) = File(context.filesDir, "cloud/tmp").apply { mkdirs() }
@@ -59,15 +73,41 @@ object UploadState {
   @Volatile
   var cancelRequested = false
 
+  /** True once the job's worker thread runs; until then a cancel must unschedule the job itself. */
+  private var started = false
+
+  @Synchronized
   fun begin(items: Int, bytes: Long) {
     cancelRequested = false
+    started = false
     status = UploadStatus(running = true, totalItems = items, totalBytes = bytes)
+  }
+
+  /** False when the run was cancelled before the job began, so there is nothing to start. */
+  @Synchronized
+  fun start(): Boolean {
+    started = status.running
+    return started
+  }
+
+  /** True when the run had not started and is now idle again, so the caller unschedules the job. */
+  @Synchronized
+  fun cancelBeforeStart(): Boolean {
+    if (started || !status.running) return false
+    status = UploadStatus()
+    return true
+  }
+
+  /** The user has seen the finished run's summary. */
+  @Synchronized
+  fun acknowledge() {
+    if (!status.running) status = UploadStatus()
   }
 }
 
 data class DownloadProgress(val receivedBytes: Long = 0, val totalBytes: Long = 0)
 
-/** Progress and cancel flag of the one download the React module runs at a time. */
+/** Progress and cancel flag of the one download the React module runs at a time. A cancel after [begin] also stops a download that has not started yet. */
 object DownloadState {
   @Volatile
   var progress = DownloadProgress()

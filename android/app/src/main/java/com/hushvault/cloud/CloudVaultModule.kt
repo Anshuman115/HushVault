@@ -34,6 +34,9 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
   // One thread runs every call that blocks, in the order JS made them.
   private val executor = Executors.newSingleThreadExecutor()
 
+  // Thumbnails load on their own thread so a download or a cancel never waits behind a screenful of them.
+  private val thumbnailExecutor = Executors.newSingleThreadExecutor()
+
   @Volatile
   private var connecting: Promise? = null
 
@@ -69,13 +72,15 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
   override fun invalidate() {
     reactApplicationContext.removeActivityEventListener(activityListener)
     executor.shutdown()
+    thumbnailExecutor.shutdown()
   }
 
   /** [vaultConfigJson] is the stored vault config, which carries the vaultId; it becomes `vault.json`. */
   @ReactMethod
   fun setSession(vaultKeyBase64: String, vaultConfigJson: String, promise: Promise) {
-    run(promise) {
-      CloudSession.current = session(vaultKeyBase64, vaultConfigJson)
+    // Not queued: the session must change in the order JS asked, even while a download holds the executor.
+    settle(promise) {
+      CloudSession.replace(session(vaultKeyBase64, vaultConfigJson))
       null
     }
   }
@@ -116,16 +121,18 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
   /** Resolves the thumbnail file URI once the encrypted thumbnail is downloaded and decrypted. */
   @ReactMethod
   fun loadThumbnail(id: String, promise: Promise) {
-    run(promise) {
-      unlockedSession().sharedEngine(reactApplicationContext).downloadThumbnail(id)
-      "file://${LibraryStore.of(reactApplicationContext).thumbFile(id).absolutePath}"
+    thumbnailExecutor.execute {
+      settle(promise) {
+        unlockedSession().thumbnailEngine(reactApplicationContext).downloadThumbnail(id)
+        "file://${LibraryStore.of(reactApplicationContext).thumbFile(id).absolutePath}"
+      }
     }
   }
 
   @ReactMethod
   fun clearSession(promise: Promise) {
-    run(promise) {
-      CloudSession.current = null
+    settle(promise) {
+      CloudSession.replace(null)
       null
     }
   }
@@ -182,6 +189,7 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
   @ReactMethod
   fun disconnectSpace(spaceKey: String, promise: Promise) {
     run(promise) {
+      check(!UploadState.status.running) { "Wait for the upload to finish." }
       SpaceStore.of(reactApplicationContext).remove(spaceKey)
       CloudSession.current?.dropSharedEngine()
       null
@@ -213,14 +221,27 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
   @ReactMethod
   fun cancelUpload(promise: Promise) {
     UploadState.cancelRequested = true
+    // A job that is still waiting, for example for a network, never runs to see the flag.
+    if (UploadState.cancelBeforeStart()) {
+      reactApplicationContext.getSystemService(JobScheduler::class.java).cancel(UPLOAD_JOB_ID)
+    }
+    promise.resolve(null)
+  }
+
+  /** The user has seen the finished upload's summary; [uploadStatus] is idle from now on. */
+  @ReactMethod
+  fun acknowledgeUpload(promise: Promise) {
+    UploadState.acknowledge()
     promise.resolve(null)
   }
 
   @ReactMethod
   fun downloadItem(id: String, promise: Promise) {
+    // Reset here, not when the download starts, so a cancel that arrives while it is still queued is kept.
+    DownloadState.begin()
     run(promise) {
       val engine = engine()
-      DownloadState.begin()
+      if (DownloadState.cancelRequested) throw CancellationException()
       engine.download(id) { received, total ->
         DownloadState.progress = DownloadProgress(received, total)
         if (DownloadState.cancelRequested) throw CancellationException()
@@ -372,14 +393,14 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
     promise.reject("E_CLOUD", error)
   }
 
+  private fun run(promise: Promise, block: () -> Any?) = executor.execute { settle(promise, block) }
+
   // Blocks must return null, not Unit: the bridge cannot convert kotlin.Unit and the promise would never settle.
-  private fun run(promise: Promise, block: () -> Any?) {
-    executor.execute {
-      try {
-        promise.resolve(block())
-      } catch (e: Exception) {
-        promise.reject("E_CLOUD", e)
-      }
+  private fun settle(promise: Promise, block: () -> Any?) {
+    try {
+      promise.resolve(block())
+    } catch (e: Exception) {
+      promise.reject("E_CLOUD", e)
     }
   }
 }

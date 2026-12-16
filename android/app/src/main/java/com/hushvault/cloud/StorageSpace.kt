@@ -30,9 +30,6 @@ interface StorageSpace {
   /** Deleting a missing path does nothing. */
   fun delete(path: String)
 
-  /** Paths of the files directly under [prefix], for example `items/`. */
-  fun list(prefix: String): List<String>
-
   /** Names of the folders under `HushVault/` in this account, whichever vault the space was opened for. */
   fun vaultIds(): List<String>
 }
