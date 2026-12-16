@@ -25,7 +25,8 @@ interface CloudLibrary {
   fun savePending(id: String, pending: Pending)
 
   /**
-   * Called after [catalog] reached every connected space. Stores its rev and spaces, gives every
+   * Called with [catalog] before any space receives it, so a failed or partial publish never leaves
+   * two different catalogs with the same rev. Stores its rev and spaces, gives every
    * local item the spaceKey it has in the catalog (none when absent) and clears the pending
    * state of items that are in the catalog.
    */

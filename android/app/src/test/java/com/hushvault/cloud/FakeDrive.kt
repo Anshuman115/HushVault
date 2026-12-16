@@ -27,6 +27,9 @@ class FakeDrive(var limit: Long?, var usage: Long = 0) : Dispatcher() {
   private val sessions = HashMap<String, Session>()
   private var counter = 0
 
+  /** Requests it matches get a 500 and change nothing. */
+  var fail: (RecordedRequest, ByteArray) -> Boolean = { _, _ -> false }
+
   fun baseUrl() = server.url("/").toString().trimEnd('/')
 
   /** Files by path below `HushVault/<vaultId>/`, for example `items/abc.enc`. */
@@ -47,6 +50,7 @@ class FakeDrive(var limit: Long?, var usage: Long = 0) : Dispatcher() {
     requests += request
     val body = request.body.clone().readByteArray()
     bodies += body
+    if (fail(request, body)) return MockResponse().setResponseCode(500)
     val path = request.requestUrl!!.encodedPath
     val query = request.requestUrl!!
     return when {
@@ -93,8 +97,8 @@ class FakeDrive(var limit: Long?, var usage: Long = 0) : Dispatcher() {
   private fun json(json: JSONObject) = MockResponse().setBody(json.toString())
 
   private fun list(q: String): MockResponse {
-    val name = Regex("name='([^']*)'").find(q)?.groupValues?.get(1)
-    val parent = Regex("'([^']*)' in parents").find(q)!!.groupValues[1]
+    val name = Regex("name='((?:\\\\.|[^'\\\\])*)' and").find(q)?.groupValues?.get(1)?.replace(Regex("\\\\(.)"), "$1")
+    val parent = Regex("'([^']*)' in parents and trashed=false$").find(q)!!.groupValues[1]
     val found = nodes.values.filter { it.parent == parent && (name == null || it.name == name) }
     return json(JSONObject().put("files", JSONArray(found.map { JSONObject().put("id", it.id).put("name", it.name) })))
   }

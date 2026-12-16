@@ -113,4 +113,17 @@ class GoogleDriveSpaceTest {
     assertNotNull(drive.file("vault", "items/a.enc"))
     assertArrayEquals(source.readBytes(), drive.file("vault", "items/a.enc")!!.bytes.toByteArray())
   }
+
+  @Test
+  fun quotesAndBackslashesInNamesAreEscapedInQueries() {
+    val path = "items/o'brien\\x.enc"
+    val source = fileOf(100)
+    space().put(path, source)
+
+    val back = tmp.newFile()
+    space().get(path, back)
+
+    assertArrayEquals(source.readBytes(), back.readBytes())
+    assertTrue(drive.requests.any { it.requestUrl!!.queryParameter("q")?.contains("name='o\\'brien\\\\x.enc'") == true })
+  }
 }

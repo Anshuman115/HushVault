@@ -96,6 +96,43 @@ class CloudCryptoTest {
     }
   }
 
+  private fun assertRejected(sealed: File, thumbnail: Boolean = false) {
+    assertThrows(Exception::class.java) {
+      CloudCrypto.decryptFile(key, "vault", "item", sealed, tmp.newFile(), thumbnail)
+    }
+  }
+
+  private fun withBytes(file: File, change: (ByteArray) -> ByteArray) = file.also { it.writeBytes(change(it.readBytes())) }
+
+  @Test
+  fun appendedFullChunkIsRejected() {
+    val sealed = encrypted(ByteArray(2 * CHUNK_SIZE + 10) { 3 })
+    assertRejected(withBytes(sealed) { it + ByteArray(sealedChunk).also(Random(2)::nextBytes) })
+    val duplicated = encrypted(ByteArray(CHUNK_SIZE) { 3 })
+    assertRejected(withBytes(duplicated) { it + it.copyOfRange(5, it.size) })
+  }
+
+  @Test
+  fun trailingGarbageIsRejected() {
+    for (extra in listOf(5, 40)) {
+      assertRejected(withBytes(encrypted(ByteArray(100) { 3 })) { it + ByteArray(extra) { 9 } })
+      assertRejected(withBytes(encrypted(ByteArray(CHUNK_SIZE + 100) { 3 })) { it + ByteArray(extra) { 9 } })
+    }
+  }
+
+  @Test
+  fun deletedMiddleChunkIsRejected() {
+    val sealed = encrypted(ByteArray(2 * CHUNK_SIZE + 10) { 3 })
+    assertRejected(withBytes(sealed) { it.copyOfRange(0, 5 + sealedChunk) + it.copyOfRange(5 + 2 * sealedChunk, it.size) })
+  }
+
+  @Test
+  fun tamperedThumbnailIsRejected() {
+    val source = tmp.newFile().apply { writeBytes(ByteArray(500) { 4 }) }
+    val thumb = tmp.newFile().also { CloudCrypto.encryptFile(key, "vault", "item", source, it, thumbnail = true) }
+    assertRejected(withBytes(thumb) { it.also { b -> b[40] = (b[40] + 1).toByte() } }, thumbnail = true)
+  }
+
   @Test
   fun unknownFormatVersionIsRejected() {
     val sealed = encrypted(ByteArray(50) { 1 })

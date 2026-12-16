@@ -157,11 +157,14 @@ class GoogleDriveSpace(
   }
 
   private fun child(parent: String, name: String): String? {
-    val query = "name='$name' and '$parent' in parents and trashed=false"
+    val query = "name='${escape(name)}' and '$parent' in parents and trashed=false"
     val found = json(Request.Builder().url(api("/drive/v3/files", "q" to query, "fields" to "files(id)")))
       .getJSONArray("files")
     return if (found.length() == 0) null else found.getJSONObject(0).getString("id")
   }
+
+  // Drive query strings treat ' and \ specially.
+  private fun escape(value: String) = value.replace("\\", "\\\\").replace("'", "\\'")
 
   private fun api(path: String, vararg query: Pair<String, String>): HttpUrl =
     "$baseUrl$path".toHttpUrl().newBuilder().apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }.build()

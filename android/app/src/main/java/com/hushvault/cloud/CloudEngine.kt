@@ -1,9 +1,18 @@
 package com.hushvault.cloud
 
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlin.coroutines.cancellation.CancellationException
 
 private const val HEADROOM_BYTES = 10L * 1024 * 1024
+private val ITEM_ID = Regex("[A-Za-z0-9_-]{22}")
+
+/** Item ids become file names and Drive queries, so every id from a catalog or a remote listing passes through here. */
+fun requireItemId(id: String): String {
+  require(ITEM_ID.matches(id)) { "Not an item id" }
+  return id
+}
 
 /** [uploaded] and [noRoom] are item ids; [stopped] is true when the stop request ended the run early. */
 data class UploadResult(val uploaded: List<String>, val noRoom: List<String>, val stopped: Boolean)
@@ -27,6 +36,7 @@ class CloudEngine(
    */
   fun upload(isStopped: () -> Boolean, onProgress: (itemId: String, sent: Long, total: Long) -> Unit): UploadResult {
     val state = library.state()
+    state.items.forEach { requireItemId(it.id) }
     val remaining = spaces.associate { it.info.key to it.freeBytes() }.toMutableMap()
     val uploaded = mutableMapOf<String, String>()
     val noRoom = ArrayList<String>()
@@ -67,15 +77,16 @@ class CloudEngine(
     val space = spaceOf(item(library.state(), id))
     val temp = File(tempDir, "$id.dl")
     val dest = library.mediaFile(id)
+    // Plaintext never lands at the final path until every chunk has authenticated.
+    val partial = File(dest.parentFile, ".$id.part")
     try {
       space.get("items/$id.enc", temp)
-      CloudCrypto.decryptFile(vaultKey, vaultId, id, temp, dest)
+      CloudCrypto.decryptFile(vaultKey, vaultId, id, temp, partial)
+      Files.move(partial.toPath(), dest.toPath(), StandardCopyOption.ATOMIC_MOVE)
       library.markDownloaded(id)
-    } catch (e: Exception) {
-      dest.delete()
-      throw e
     } finally {
       temp.delete()
+      partial.delete()
     }
   }
 
@@ -113,6 +124,8 @@ class CloudEngine(
       onProgress(id, it.offset, total)
       if (isStopped()) throw CancellationException()
     }
+    // The session is finished; a rerun after a later failure must re-encrypt and replace the file.
+    library.savePending(id, Pending(space.info.key, null))
     media.delete()
     val thumb = library.thumbFile(id)
     if (thumb.exists()) {
@@ -138,6 +151,8 @@ class CloudEngine(
       inCloud,
       state.order.filter { it in ids },
     )
+    // The rev advances locally first: a partial publish followed by a retry then never reuses a rev.
+    library.saveCatalog(catalog)
     val catalogFile = File(tempDir, "catalog.enc")
     val vaultFile = File(tempDir, "vault.json")
     try {
@@ -151,7 +166,6 @@ class CloudEngine(
       catalogFile.delete()
       vaultFile.delete()
     }
-    library.saveCatalog(catalog)
   }
 
   private fun deleteRemote(space: StorageSpace, id: String) {
@@ -159,7 +173,7 @@ class CloudEngine(
     space.delete("thumbs/$id.enc")
   }
 
-  private fun item(state: CloudState, id: String) = state.items.first { it.id == id }
+  private fun item(state: CloudState, id: String) = requireItemId(id).let { state.items.first { item -> item.id == id } }
 
   private fun spaceOf(item: CatalogItem) =
     spaces.firstOrNull { it.info.key == item.spaceKey } ?: error("Storage space ${item.spaceKey} is not connected")
