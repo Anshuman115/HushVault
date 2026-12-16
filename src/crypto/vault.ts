@@ -1,6 +1,6 @@
 import { gcm } from '@noble/ciphers/aes';
 import { sha256 } from '@noble/hashes/sha2';
-import { base64ToBytes, bytesToBase64 } from './encoding';
+import { base64ToBytes, bytesToBase64, bytesToBase64Url } from './encoding';
 import { textToBytes } from './encoding';
 import { scrypt, ScryptParams } from '../platform/vaultKdf';
 import { secureRandomBytes } from './random';
@@ -15,6 +15,7 @@ export type EncryptedEnvelope = {
 
 export type VaultConfig = {
   version: 1;
+  vaultId: string;
   kdf: {
     name: 'scrypt';
     salt: string;
@@ -82,13 +83,20 @@ export async function createVault(password: string): Promise<VaultSetup> {
   }
   const salt = secureRandomBytes(16);
   const vaultKey = secureRandomBytes(32);
-  const config = await createVaultConfigForKey(password, vaultKey, salt);
+  const vaultId = bytesToBase64Url(secureRandomBytes(16));
+  const config = await createVaultConfigForKey(
+    password,
+    vaultKey,
+    vaultId,
+    salt,
+  );
   return { config, vaultKey };
 }
 
 export async function createVaultConfigForKey(
   password: string,
   vaultKey: Uint8Array,
+  vaultId: string,
   salt = secureRandomBytes(16),
 ): Promise<VaultConfig> {
   if (password.length < 10) {
@@ -104,6 +112,7 @@ export async function createVaultConfigForKey(
   );
   return {
     version: 1,
+    vaultId,
     kdf: { name: 'scrypt', salt: bytesToBase64(salt), ...KDF_OPTIONS },
     wrappedVaultKey,
   };

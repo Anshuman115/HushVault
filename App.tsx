@@ -21,6 +21,7 @@ import { VaultScreen } from './src/screens/VaultScreen';
 import { MediaDetailScreen } from './src/screens/MediaDetailScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { RecoveryKeyScreen } from './src/screens/RecoveryKeyScreen';
+import { StorageSpacesScreen } from './src/screens/StorageSpacesScreen';
 import { BrandMark } from './src/components/BrandMark';
 import { colors } from './src/theme';
 import {
@@ -37,6 +38,7 @@ import { DEFAULT_LOCK_TIMEOUT_MS } from './src/domain/preferences';
 import type { RootStackParamList } from './src/navigation/types';
 import { createLockGeneration } from './src/domain/lockGeneration';
 import { systemDialogIsOpen } from './src/platform/systemDialog';
+import { clearCloudSession, setCloudSession } from './src/platform/cloudVault';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const navigationTheme = {
@@ -119,6 +121,14 @@ function App() {
       state.remove();
     };
   }, [session, lockTimeoutMs, lockGate]);
+
+  useEffect(() => {
+    if (!session) return undefined;
+    setCloudSession(session.vaultKey, session.config).catch(() => undefined);
+    return () => {
+      clearCloudSession().catch(() => undefined);
+    };
+  }, [session]);
 
   useEffect(() => {
     if (Platform.OS !== 'android' || !session) return undefined;
@@ -230,6 +240,9 @@ function App() {
                   onTimeoutChange={setLockTimeoutMs}
                 />
               )}
+            </Stack.Screen>
+            <Stack.Screen name="StorageSpaces">
+              {props => <StorageSpacesScreen {...props} />}
             </Stack.Screen>
             <Stack.Screen name="RecoveryKey">
               {props => (

@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { Alert, Image } from 'react-native';
+import { Alert, Image, Text } from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { VaultScreen } from '../src/screens/VaultScreen';
@@ -12,9 +12,13 @@ import {
   resetLibrary,
   seedItem,
 } from './support/fakeLocalLibrary';
+import { finishUploads, resetCloud, seedSpace } from './support/fakeCloudVault';
 
 jest.mock('../src/platform/localLibrary', () =>
   require('./support/fakeLocalLibrary'),
+);
+jest.mock('../src/platform/cloudVault', () =>
+  require('./support/fakeCloudVault'),
 );
 jest.mock('../src/platform/mediaPicker', () => ({ pickMedia: jest.fn() }));
 jest.mock('react-native-video', () => 'Video');
@@ -53,11 +57,13 @@ async function refocusScreen() {
 beforeEach(() => {
   mockPreferencesFile = null;
   resetLibrary();
+  resetCloud();
   jest.mocked(pickMedia).mockReset();
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
 });
 
 afterEach(async () => {
+  jest.useRealTimers();
   await act(async () => renderers.splice(0).forEach(r => r.unmount()));
   alert.mockRestore();
 });
@@ -326,4 +332,101 @@ test('deleting an item after confirmation removes it from the library', async ()
   expect(library.order).toEqual(['keep']);
   await refocusScreen();
   expect(visibleLabels(vault)).toEqual(['Photo: keep.jpg']);
+});
+
+function press(renderer: ReactTestRenderer.ReactTestRenderer, label: string) {
+  return act(async () => {
+    renderer.root.findByProps({ accessibilityLabel: label }).props.onPress();
+    await Promise.resolve();
+  });
+}
+
+// The screen reads upload progress from the native job once a second.
+async function poll() {
+  await act(async () => {
+    jest.advanceTimersByTime(1000);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  });
+}
+
+function badges(renderer: ReactTestRenderer.ReactTestRenderer, text: string) {
+  return renderer.root
+    .findAllByType(Text)
+    .filter(node => node.props.children === text).length;
+}
+
+describe('upload', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    ['a', 'b', 'c'].forEach(id => seedItem({ id, name: `${id}.jpg` }));
+  });
+
+  test('Upload with no storage space connected says to connect one', async () => {
+    const renderer = await renderVault();
+
+    await press(renderer, 'Upload');
+
+    expect(alert).toHaveBeenCalledWith(
+      'Upload not started',
+      'Connect a storage space before uploading.',
+    );
+    expect(badges(renderer, 'On phone')).toBe(3);
+  });
+
+  test('progress is shown and every item ends up Uploaded on its account', async () => {
+    seedSpace({ label: 'me@example.com' });
+    const renderer = await renderVault();
+    expect(badges(renderer, 'On phone')).toBe(3);
+
+    await press(renderer, 'Upload');
+    expect(hasText(renderer, 'Uploading 1 of 3')).toBe(true);
+    finishUploads(1);
+    await poll();
+    expect(hasText(renderer, 'Uploading 2 of 3')).toBe(true);
+    finishUploads();
+    await poll();
+
+    expect(badges(renderer, 'Uploaded')).toBe(3);
+    expect(badges(renderer, 'On phone')).toBe(0);
+    expect(hasText(renderer, '3 uploaded')).toBe(true);
+    expect(
+      renderer.root.findAllByProps({ accessibilityLabel: 'Upload' }),
+    ).toEqual([]);
+  });
+
+  test('cancelling keeps finished items Uploaded and Upload resumes the rest', async () => {
+    seedSpace({ label: 'me@example.com' });
+    const renderer = await renderVault();
+    await press(renderer, 'Upload');
+    finishUploads(1);
+
+    await press(renderer, 'Cancel upload');
+    await poll();
+
+    expect(badges(renderer, 'Uploaded')).toBe(1);
+    expect(badges(renderer, 'On phone')).toBe(2);
+    expect(hasText(renderer, '1 uploaded. Upload cancelled')).toBe(true);
+
+    await press(renderer, 'Upload');
+    finishUploads();
+    await poll();
+    expect(badges(renderer, 'Uploaded')).toBe(3);
+  });
+
+  test('an item no space has room for is named and stays On phone', async () => {
+    seedSpace({ label: 'me@example.com' });
+    const renderer = await renderVault();
+    await press(renderer, 'Upload');
+
+    finishUploads(2, { running: false, noRoom: ['c.jpg'] });
+    await poll();
+
+    expect(hasText(renderer, 'No storage space has room for c.jpg')).toBe(
+      false,
+    );
+    expect(
+      hasText(renderer, '2 uploaded. No storage space has room for c.jpg'),
+    ).toBe(true);
+    expect(badges(renderer, 'On phone')).toBe(1);
+  });
 });

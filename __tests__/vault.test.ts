@@ -51,3 +51,16 @@ describe('vault encryption', () => {
     ).rejects.toThrow('Vault password was not accepted');
   });
 });
+
+describe('vault identity', () => {
+  it('gives each vault a random URL-safe id that stays in the stored config', async () => {
+    const first = await createVault('right password');
+    const second = await createVault('right password');
+
+    expect(first.config.vaultId).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(second.config.vaultId).not.toBe(first.config.vaultId);
+    expect(JSON.parse(JSON.stringify(first.config)).vaultId).toBe(
+      first.config.vaultId,
+    );
+  });
+});

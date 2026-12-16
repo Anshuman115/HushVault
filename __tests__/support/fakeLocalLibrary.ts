@@ -39,10 +39,22 @@ export function seedItem(
     takenAt: '2024-01-01T00:00:00.000Z',
     fileUri: `file:///library/media/${partial.id}.jpg`,
     thumbUri: `file:///library/thumbs/${partial.id}.jpg`,
+    state: 'onPhone',
+    spaceLabel: null,
     ...partial,
   });
   order.push(partial.id);
   digests.set(partial.id, `digest-${partial.id}`);
+}
+
+export function onPhoneIds() {
+  return items.filter(item => item.state === 'onPhone').map(item => item.id);
+}
+
+export function markUploaded(ids: string[], spaceLabel: string) {
+  items = items.map(item =>
+    ids.includes(item.id) ? { ...item, state: 'uploaded', spaceLabel } : item,
+  );
 }
 
 export async function importMedia(uris: string[]) {

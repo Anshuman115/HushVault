@@ -5,6 +5,7 @@ export type RootStackParamList = {
   Vault: undefined;
   MediaDetail: { id: string };
   Settings: undefined;
+  StorageSpaces: undefined;
   RecoveryKey: undefined;
 };
 

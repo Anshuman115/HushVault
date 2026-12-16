@@ -53,7 +53,11 @@ export async function unlockVaultSessionWithRecovery(
     parseRecoveryKey(recoveryKey),
     envelope,
   );
-  const nextConfig = await createVaultConfigForKey(newPassword, vaultKey);
+  const nextConfig = await createVaultConfigForKey(
+    newPassword,
+    vaultKey,
+    config.vaultId,
+  );
   await saveVaultConfig(nextConfig);
   if (await platformBiometricUnlockIsAvailable())
     await platformEnableBiometricUnlock(vaultKey);

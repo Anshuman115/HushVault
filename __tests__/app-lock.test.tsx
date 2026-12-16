@@ -11,6 +11,9 @@ jest.mock(
 jest.mock('../src/platform/secureConfig', () => ({
   loadVaultConfig: jest.fn().mockResolvedValue({}),
 }));
+jest.mock('../src/platform/cloudVault', () =>
+  require('./support/fakeCloudVault'),
+);
 jest.mock('../src/platform/preferences', () => ({
   loadPreferences: jest
     .fn()

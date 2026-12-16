@@ -89,6 +89,8 @@ test.each([2, 3, 4, 5])(
           takenAt: '2024-01-01T00:00:00.000Z',
           fileUri: 'file:///library/media/test.png',
           thumbUri: null,
+          state: 'onPhone',
+          spaceLabel: null,
         }}
         index={0}
         columns={columns}

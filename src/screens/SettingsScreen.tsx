@@ -92,6 +92,16 @@ export function SettingsScreen({
         />
       </SurfaceCard>
 
+      <ArchiveLabel>Storage</ArchiveLabel>
+      <SurfaceCard padded={false}>
+        <SettingRow
+          title="Storage spaces"
+          detail="Connect cloud accounts to upload your items"
+          onPress={() => navigation.navigate('StorageSpaces')}
+          hideDivider
+        />
+      </SurfaceCard>
+
       <ArchiveLabel>Recovery</ArchiveLabel>
       <SurfaceCard padded={false}>
         <SettingRow

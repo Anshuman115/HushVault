@@ -10,6 +10,9 @@ export type LibraryItem = {
   durationMs?: number;
   fileUri: string;
   thumbUri: string | null;
+  state: 'onPhone' | 'uploaded';
+  /** Account label of the storage space an uploaded item is on. */
+  spaceLabel: string | null;
 };
 
 type NativeLocalLibrary = {

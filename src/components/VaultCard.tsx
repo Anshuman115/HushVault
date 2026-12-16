@@ -14,11 +14,15 @@ type Props = {
 
 export function VaultCard({ item, onPress, index, columns = 3 }: Props) {
   const isVideo = item.kind === 'video';
+  const uploaded = item.state === 'uploaded';
+  const stateText = uploaded ? 'Uploaded' : 'On phone';
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${isVideo ? 'Video' : 'Photo'}: ${item.name}`}
-      accessibilityHint={`${formatBytes(item.size)}. Opens the preview.`}
+      accessibilityHint={`${formatBytes(
+        item.size,
+      )}. ${stateText}. Opens the preview.`}
       onPress={onPress}
       style={({ pressed }) => [
         styles.wrap,
@@ -47,6 +51,13 @@ export function VaultCard({ item, onPress, index, columns = 3 }: Props) {
             <Icon name="video" size={13} color={colors.white} />
           </View>
         ) : null}
+        <View style={[styles.state, uploaded && styles.stateUploaded]}>
+          <Text
+            style={[styles.stateText, uploaded && styles.stateTextUploaded]}
+          >
+            {stateText}
+          </Text>
+        </View>
         <View style={styles.index}>
           <Text style={styles.indexText}>
             {String(index + 1).padStart(2, '0')}
@@ -56,8 +67,9 @@ export function VaultCard({ item, onPress, index, columns = 3 }: Props) {
       <Text numberOfLines={1} style={styles.name}>
         {item.name}
       </Text>
-      <Text style={styles.meta}>
+      <Text numberOfLines={1} style={styles.meta}>
         {isVideo ? 'Video' : 'Photo'} · {formatBytes(item.size)}
+        {item.spaceLabel ? ` · ${item.spaceLabel}` : ''}
       </Text>
     </Pressable>
   );
@@ -99,6 +111,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   indexText: { ...type.dataBold, fontSize: 10, color: colors.brandDark },
+  state: {
+    position: 'absolute',
+    left: 8,
+    bottom: 8,
+    paddingHorizontal: 8,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(255,255,255,0.86)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stateUploaded: { backgroundColor: colors.brand },
+  stateText: { ...type.dataBold, fontSize: 10, color: colors.brandDark },
+  stateTextUploaded: { color: colors.white },
   name: { ...type.dataBold, color: colors.textDark, marginTop: 6 },
   meta: { ...type.data, color: colors.muted, marginTop: 2, fontSize: 11 },
 });

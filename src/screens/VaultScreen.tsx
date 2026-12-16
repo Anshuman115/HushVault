@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EmptyState } from '../components/EmptyState';
 import { BrandMark } from '../components/BrandMark';
 import { Icon } from '../components/Icon';
+import { Button } from '../components/Button';
 import { PillTabs } from '../components/PillTabs';
 import { VaultCard } from '../components/VaultCard';
 import { colors, type } from '../theme';
@@ -24,6 +25,13 @@ import {
   setLibraryOrder,
 } from '../platform/localLibrary';
 import { pickMedia } from '../platform/mediaPicker';
+import {
+  cancelUpload,
+  startUpload,
+  UploadStatus,
+  uploadStatus,
+} from '../platform/cloudVault';
+import { uploadSummary } from '../domain/uploadSummary';
 import { GallerySort, reorderVisible, sortItems } from '../domain/galleryOrder';
 import { loadPreferences, savePreferences } from '../platform/preferences';
 
@@ -59,6 +67,8 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
   const [sortMode, setSortMode] = useState<GallerySort>('date-desc');
   const [sortOpen, setSortOpen] = useState(false);
   const [customOrder, setCustomOrder] = useState<string[]>([]);
+  const [upload, setUpload] = useState<UploadStatus | null>(null);
+  const uploading = upload?.running ?? false;
 
   useEffect(() => {
     loadPreferences().then(preferences => setSortMode(preferences.gallerySort));
@@ -79,8 +89,41 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
     useCallback(() => {
       setNotice('');
       refresh();
+      uploadStatus().then(setUpload);
     }, [refresh]),
   );
+
+  // The upload runs in a native job that outlives this screen, so progress is read from it.
+  useEffect(() => {
+    if (!uploading) return undefined;
+    let active = true;
+    const timer = setInterval(async () => {
+      const next = await uploadStatus();
+      if (!active) return;
+      setUpload(next);
+      if (!next.running) {
+        await refresh();
+        setNotice(uploadSummary(next));
+      }
+    }, 1000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [uploading, refresh]);
+
+  async function startUploadRun() {
+    setNotice('');
+    try {
+      await startUpload();
+      setUpload(await uploadStatus());
+    } catch (error) {
+      Alert.alert(
+        'Upload not started',
+        error instanceof Error ? error.message : 'Try again.',
+      );
+    }
+  }
 
   async function importMedia() {
     setBusy(true);
@@ -190,6 +233,28 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
               <Text accessibilityLiveRegion="polite" style={styles.notice}>
                 {notice}
               </Text>
+            ) : null}
+            {uploading ? (
+              <View style={styles.uploadRow}>
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={styles.uploadText}
+                >
+                  {`Uploading ${Math.min(
+                    upload!.doneItems + 1,
+                    upload!.totalItems,
+                  )} of ${upload!.totalItems}`}
+                </Text>
+                <Button
+                  label="Cancel upload"
+                  variant="secondary"
+                  onPress={() => cancelUpload()}
+                />
+              </View>
+            ) : items.some(item => item.state === 'onPhone') ? (
+              <View style={styles.uploadRow}>
+                <Button label="Upload" onPress={startUploadRun} />
+              </View>
             ) : null}
             <View style={styles.tabs}>
               <View style={styles.tabsFill}>
@@ -432,6 +497,8 @@ const styles = StyleSheet.create({
   title: { ...type.display, color: colors.textDark, fontSize: 30 },
   subtitle: { ...type.body, color: colors.muted, marginTop: 5 },
   notice: { ...type.dataBold, color: colors.brand, marginTop: 10 },
+  uploadRow: { marginTop: 14, gap: 8 },
+  uploadText: { ...type.dataBold, color: colors.textDark },
   tabs: {
     marginTop: 22,
     marginBottom: 16,

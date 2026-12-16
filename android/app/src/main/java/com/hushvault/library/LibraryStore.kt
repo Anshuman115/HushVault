@@ -144,13 +144,13 @@ class LibraryStore(private val root: File) : CloudLibrary {
   @Synchronized
   override fun state() = CloudState(
     catalog.rev,
+    catalog.publishedRev,
     catalog.spaces,
     catalog.items.map {
       CatalogItem(it.id, it.name, it.kind, it.mimeType, it.size, it.takenAt, it.durationMs, it.spaceKey)
     },
     catalog.order,
     catalog.items.mapNotNull { item -> item.pending?.let { item.id to it } }.toMap(),
-    publishedRev = catalog.publishedRev,
   )
 
   @Synchronized

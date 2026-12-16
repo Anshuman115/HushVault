@@ -22,6 +22,10 @@ import java.util.Random
 
 private const val MIB = 1024L * 1024
 private const val VAULT = "vault-id"
+private val IDS = listOf("one", "two", "three").map { it.padEnd(22, 'x') }
+private val ONE = IDS[0]
+private val TWO = IDS[1]
+private val THREE = IDS[2]
 
 class LibraryStoreCloudTest {
   @get:Rule val tmp = TemporaryFolder()
@@ -34,7 +38,7 @@ class LibraryStoreCloudTest {
   fun start() {
     drive.server.start()
     root = tmp.newFolder("library")
-    val ids = listOf("one", "two", "three")
+    val ids = IDS
     File(root, "media").mkdirs()
     val items = ids.map { id ->
       val bytes = ByteArray(5000).also { Random(id.hashCode().toLong()).nextBytes(it) }
@@ -64,7 +68,7 @@ class LibraryStoreCloudTest {
     val store = LibraryStore(root)
     val result = engine(store).upload({ false }, { _, _, _ -> })
 
-    assertEquals(listOf("one", "two", "three"), result.uploaded)
+    assertEquals(IDS, result.uploaded)
     val reopened = LibraryStore(root)
     assertEquals(listOf("gdrive:a", "gdrive:a", "gdrive:a"), reopened.catalog.items.map { it.spaceKey })
     assertEquals("a@example.com", reopened.catalog.spaces.single { it.key == "gdrive:a" }.label)
@@ -75,12 +79,14 @@ class LibraryStoreCloudTest {
   @Test
   fun pendingSpaceAndResumeOffsetSurviveRestartAndClearOnceCatalogued() {
     val session = UploadSession("https://upload.example/session", 262144)
-    LibraryStore(root).savePending("two", Pending("gdrive:a", session))
+    LibraryStore(root).savePending(TWO, Pending("gdrive:a", session))
 
     val reopened = LibraryStore(root)
-    assertEquals(Pending("gdrive:a", session), reopened.state().pending["two"])
-    assertNull(reopened.state().items.first { it.id == "two" }.spaceKey)
+    assertEquals(Pending("gdrive:a", session), reopened.state().pending[TWO])
+    assertNull(reopened.state().items.first { it.id == TWO }.spaceKey)
 
+    // A saved session needs its encrypted temp file; without one the item restarts on the saved space.
+    reopened.savePending(TWO, Pending("gdrive:a", null))
     engine(reopened).upload({ false }, { _, _, _ -> })
     assertTrue(LibraryStore(root).state().pending.isEmpty())
   }
@@ -91,10 +97,10 @@ class LibraryStoreCloudTest {
     val engine = engine(store)
     engine.upload({ false }, { _, _, _ -> })
 
-    engine.delete("two")
+    engine.delete(TWO)
 
-    assertEquals(listOf("one", "three"), LibraryStore(root).catalog.items.map { it.id })
-    assertNull(drive.file(VAULT, "items/two.enc"))
-    assertNotNull(drive.file(VAULT, "items/one.enc"))
+    assertEquals(listOf(ONE, THREE), LibraryStore(root).catalog.items.map { it.id })
+    assertNull(drive.file(VAULT, "items/$TWO.enc"))
+    assertNotNull(drive.file(VAULT, "items/$ONE.enc"))
   }
 }
