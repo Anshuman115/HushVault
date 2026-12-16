@@ -1,8 +1,8 @@
 import { gcm } from '@noble/ciphers/aes';
-import { scryptAsync } from '@noble/hashes/scrypt';
 import { sha256 } from '@noble/hashes/sha2';
 import { base64ToBytes, bytesToBase64 } from './encoding';
 import { textToBytes } from './encoding';
+import { scrypt, ScryptParams } from '../platform/vaultKdf';
 import { secureRandomBytes } from './random';
 
 export type EncryptedEnvelope = {
@@ -66,8 +66,15 @@ function validateKdfConfig(config: VaultConfig): void {
 async function deriveWrappingKey(
   password: string,
   salt: Uint8Array,
+  params: ScryptParams,
 ): Promise<Uint8Array> {
-  return scryptAsync(password, salt, KDF_OPTIONS);
+  return base64ToBytes(
+    await scrypt(
+      bytesToBase64(textToBytes(password)),
+      bytesToBase64(salt),
+      params,
+    ),
+  );
 }
 
 export async function createVault(password: string): Promise<VaultSetup> {
@@ -90,7 +97,7 @@ export async function createVaultConfigForKey(
   }
   if (vaultKey.length !== 32 || salt.length !== 16)
     throw new Error('Invalid vault key material');
-  const wrappingKey = await deriveWrappingKey(password, salt);
+  const wrappingKey = await deriveWrappingKey(password, salt, KDF_OPTIONS);
   const wrappedVaultKey = await encryptBytes(
     vaultKey,
     wrappingKey,
@@ -110,13 +117,7 @@ export async function unlockVault(
   try {
     validateKdfConfig(config);
     const salt = base64ToBytes(config.kdf.salt);
-    const wrappingKey = await scryptAsync(password, salt, {
-      N: config.kdf.N,
-      r: config.kdf.r,
-      p: config.kdf.p,
-      dkLen: config.kdf.dkLen,
-      maxmem: 128 * config.kdf.N * config.kdf.r + 1024,
-    });
+    const wrappingKey = await deriveWrappingKey(password, salt, config.kdf);
     return await decryptBytes(
       config.wrappedVaultKey,
       wrappingKey,

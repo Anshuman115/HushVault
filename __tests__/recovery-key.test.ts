@@ -6,6 +6,8 @@ import {
 } from '../src/crypto/recovery';
 import { bytesToBase64 } from '../src/crypto/encoding';
 
+jest.mock('../src/platform/vaultKdf', () => require('./support/fakeVaultKdf'));
+
 test('recovery uses a distinct key and rejects a wrong secret', async () => {
   const key = new Uint8Array(32).fill(7);
   const recovery = await createRecovery(key);

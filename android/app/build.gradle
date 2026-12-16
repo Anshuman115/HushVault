@@ -92,6 +92,10 @@ android {
         versionCode 1
         versionName "1.0"
     }
+    packagingOptions {
+        // Bouncy Castle and jspecify both ship this OSGi manifest; it is unused on Android.
+        resources.excludes += 'META-INF/versions/9/OSGI-INF/MANIFEST.MF'
+    }
     signingConfigs {
         debug {
             storeFile file('debug.keystore')
@@ -129,6 +133,9 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    testImplementation("junit:junit:4.13.2")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

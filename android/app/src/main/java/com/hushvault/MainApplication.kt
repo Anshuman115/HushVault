@@ -9,6 +9,7 @@ import com.facebook.react.ReactNativeHost
 import com.facebook.react.ReactPackage
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.facebook.react.defaults.DefaultReactNativeHost
+import com.hushvault.crypto.VaultKdfPackage
 import com.hushvault.library.LocalLibraryPackage
 
 class MainApplication : Application(), ReactApplication {
@@ -18,6 +19,7 @@ class MainApplication : Application(), ReactApplication {
         override fun getPackages(): List<ReactPackage> =
             PackageList(this).packages.apply {
               add(LocalLibraryPackage())
+              add(VaultKdfPackage())
             }
 
         override fun getJSMainModuleName(): String = "index"

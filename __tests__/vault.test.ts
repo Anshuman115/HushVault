@@ -6,6 +6,8 @@ import {
 } from '../src/crypto/vault';
 import { textToBytes } from '../src/crypto/encoding';
 
+jest.mock('../src/platform/vaultKdf', () => require('./support/fakeVaultKdf'));
+
 const bytes = textToBytes('a private photograph');
 
 describe('vault encryption', () => {
