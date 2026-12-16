@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, StyleSheet, Switch, Text, View } from 'react-native';
+import { BackButton } from '../components/BackButton';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { SettingRow } from '../components/SettingRow';
@@ -51,16 +52,7 @@ export function SettingsScreen({
   return (
     <Screen
       scroll
-      headerRight={
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          onPress={() => navigation.goBack()}
-          style={styles.back}
-        >
-          <Icon name="back" size={18} color={colors.textDark} />
-        </Pressable>
-      }
+      headerRight={<BackButton onPress={() => navigation.goBack()} />}
       title="Settings"
       subtitle="Customize your privacy experience."
     >
@@ -138,15 +130,6 @@ export function SettingsScreen({
 }
 
 const styles = StyleSheet.create({
-  back: {
-    width: 48,
-    height: 48,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
   row: {
     minHeight: 74,
     padding: spacing.md,

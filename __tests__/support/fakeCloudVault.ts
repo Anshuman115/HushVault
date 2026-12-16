@@ -187,6 +187,10 @@ export async function uploadStatus() {
   return { ...status };
 }
 
+export async function acknowledgeUpload() {
+  if (!status.running) status = idle;
+}
+
 export function downloadItem(id: string) {
   downloadProgress = { receivedBytes: 0, totalBytes: 0 };
   return new Promise<void>((resolve, reject) => {

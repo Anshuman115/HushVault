@@ -5,6 +5,7 @@ import { BrandMark } from '../components/BrandMark';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
 import { Icon } from '../components/Icon';
+import { RecoveryForm } from '../components/RecoveryForm';
 import { colors, spacing, type } from '../theme';
 
 export function LockedScreen({
@@ -15,15 +16,11 @@ export function LockedScreen({
 }: {
   onUnlock: (password: string) => Promise<void>;
   onBiometric: () => Promise<void>;
-  onRecovery?: (recoveryKey: string, newPassword: string) => Promise<void>;
+  onRecovery: (recoveryKey: string, newPassword: string) => Promise<void>;
   biometricAvailable: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const [password, setPassword] = useState('');
-  const [recoveryKey, setRecoveryKey] = useState('');
-  const [recoveryPassword, setRecoveryPassword] = useState('');
-  const [recoveryPasswordConfirmation, setRecoveryPasswordConfirmation] =
-    useState('');
   const [mode, setMode] = useState<'unlock' | 'recovery'>('unlock');
   const [passwordMode, setPasswordMode] = useState(!biometricAvailable);
   const [error, setError] = useState('');
@@ -39,27 +36,6 @@ export function LockedScreen({
         caughtError instanceof Error
           ? caughtError.message
           : 'Vault could not be unlocked.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function unlockWithRecovery() {
-    setBusy(true);
-    setError('');
-    try {
-      if (!onRecovery) throw new Error('Recovery unlock is not available');
-      if (recoveryPassword.length < 10)
-        throw new Error('Choose a new password with at least 10 characters');
-      if (recoveryPassword !== recoveryPasswordConfirmation)
-        throw new Error('New passwords do not match');
-      await onRecovery(recoveryKey, recoveryPassword);
-    } catch (caughtError) {
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : 'Recovery key was not accepted.',
       );
     } finally {
       setBusy(false);
@@ -82,50 +58,17 @@ export function LockedScreen({
         <Text style={styles.subtitle}>Your memories are safe.</Text>
         {mode === 'recovery' ? (
           <View style={styles.form}>
-            <Field
-              label="Recovery key"
-              value={recoveryKey}
-              onChangeText={setRecoveryKey}
-              placeholder="Paste your offline recovery key"
-              multiline
-              tone="dark"
-            />
-            <Field
-              label="New vault password"
-              value={recoveryPassword}
-              onChangeText={setRecoveryPassword}
-              placeholder="Create a new password"
-              secureTextEntry
-              tone="dark"
-            />
-            <Field
-              label="Confirm new password"
-              value={recoveryPasswordConfirmation}
-              onChangeText={setRecoveryPasswordConfirmation}
-              placeholder="Repeat the new password"
-              secureTextEntry
-              tone="dark"
-            />
-            {error ? (
-              <Text accessibilityRole="alert" style={styles.error}>
-                {error}
-              </Text>
-            ) : null}
-            <Button
-              label="Recover vault"
-              variant="secondary"
-              loading={busy}
-              onPress={unlockWithRecovery}
-            />
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                setMode('unlock');
-                setPasswordMode(true);
-              }}
-            >
-              <Text style={styles.fallback}>Use password instead</Text>
-            </Pressable>
+            <RecoveryForm tone="dark" onSubmit={onRecovery}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setMode('unlock');
+                  setPasswordMode(true);
+                }}
+              >
+                <Text style={styles.fallback}>Use password instead</Text>
+              </Pressable>
+            </RecoveryForm>
           </View>
         ) : biometricAvailable && !passwordMode ? (
           <>

@@ -119,7 +119,14 @@ export function MediaDetailScreen({
       },
     );
 
-  const deleteEverywhere = () =>
+  function deleteEverywhere() {
+    if (selected.state !== 'onPhone' && !selected.spaceConnected) {
+      Alert.alert(
+        'Not finished',
+        `Connect ${selected.spaceLabel} to delete its cloud copy`,
+      );
+      return;
+    }
     confirm(
       'Delete from both?',
       `The item is deleted from this phone${
@@ -131,6 +138,7 @@ export function MediaDetailScreen({
         navigation.goBack();
       },
     );
+  }
 
   return (
     <Screen

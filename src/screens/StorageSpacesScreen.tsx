@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { BackButton } from '../components/BackButton';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { ArchiveLabel, Screen } from '../components/Screen';
@@ -81,16 +82,7 @@ export function StorageSpacesScreen({
   return (
     <Screen
       scroll
-      headerRight={
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          onPress={() => navigation.goBack()}
-          style={styles.back}
-        >
-          <Icon name="back" size={18} color={colors.textDark} />
-        </Pressable>
-      }
+      headerRight={<BackButton onPress={() => navigation.goBack()} />}
       title="Storage spaces"
       subtitle="Each item is uploaded to one account, so free space adds up."
     >
@@ -131,15 +123,6 @@ export function StorageSpacesScreen({
 }
 
 const styles = StyleSheet.create({
-  back: {
-    width: 48,
-    height: 48,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
   empty: { ...type.data, color: colors.muted, padding: spacing.md },
   row: {
     minHeight: 74,

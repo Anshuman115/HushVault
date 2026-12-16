@@ -38,6 +38,7 @@ test('locked state exposes an unlock action and password fallback', async () => 
       <LockedScreen
         onUnlock={jest.fn()}
         onBiometric={jest.fn()}
+        onRecovery={jest.fn()}
         biometricAvailable
       />,
     );

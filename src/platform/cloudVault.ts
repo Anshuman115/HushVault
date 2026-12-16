@@ -25,7 +25,7 @@ export type UploadStatus = {
 
 export type DownloadStatus = {
   receivedBytes: number;
-  /** Zero until the first bytes arrive; the provider reports the size. */
+  /** Zero or negative until the provider reports the size. */
   totalBytes: number;
 };
 
@@ -42,6 +42,7 @@ type NativeCloudVault = {
   startUpload(): Promise<void>;
   cancelUpload(): Promise<void>;
   uploadStatus(): Promise<UploadStatus>;
+  acknowledgeUpload(): Promise<void>;
   downloadItem(id: string): Promise<void>;
   cancelDownload(): Promise<void>;
   downloadStatus(): Promise<DownloadStatus>;
@@ -116,8 +117,13 @@ export function cancelUpload() {
   return native.cancelUpload();
 }
 
+/** After a run ends this keeps returning its summary until acknowledgeUpload. */
 export function uploadStatus() {
   return native.uploadStatus();
+}
+
+export function acknowledgeUpload() {
+  return native.acknowledgeUpload();
 }
 
 /** Resolves when the item is on the phone again; rejects on failure or after cancelDownload. */

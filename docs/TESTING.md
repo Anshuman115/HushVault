@@ -11,15 +11,18 @@ npm run scan:secrets
 npm run scan:em-dash
 ```
 
-Kotlin compile check, from `android/`: `./gradlew :app:compileDebugKotlin`.
+Kotlin compile check, from `android/`: `./gradlew :app:compileDebugKotlin`. Kotlin unit tests, from `android/`: `./gradlew :app:testDebugUnitTest`.
 
 ## What the tests cover
 
 - Screens are rendered with `@testing-library/react-native`; native modules are replaced with `jest.mock` fakes.
-- `hushvault-vault-ui.test.tsx` drives import (including duplicates and a cancelled picker), sorting, custom order, opening photos and videos, and delete through the in-memory library fake.
+- `hushvault-vault-ui.test.tsx` drives import (including duplicates and a cancelled picker), sorting, custom order, opening photos and videos, upload progress and summaries, download, and the remove and delete actions through the in-memory library and cloud fakes.
+- `storage-spaces.test.tsx`, `open-vault.test.tsx` and `cloud-thumbnails.test.tsx` cover connecting and disconnecting accounts, opening an existing vault on a new phone, and Cloud only thumbnails.
+- `recovery-unlock.test.ts` covers unlocking with the recovery key and republishing `vault.json`.
 - `vault.test.ts`, `recovery-key.test.ts` and `recovery-key-export.test.ts` cover key wrapping, wrong passwords, tampered envelopes and the recovery key.
 - Lock behavior, lock preferences and gallery ordering have their own unit tests.
+- Kotlin unit tests (`android/app/src/test`): `CloudCryptoTest` (chunked encryption), `CloudEngineTest` with `FakeDrive` and `FakeLibrary` (upload, resume, download, remove, delete, catalog merge), `GoogleDriveSpaceTest` (Drive requests against a mock web server), `GoogleAccountTest`, `SpaceStoreTest`, `LibraryStoreCloudTest` (catalog changes for cloud state) and `VaultKdfTest`.
 
 ## Device-only checks
 
-Picker behavior, thumbnails and dates from real files, playback and seeking, Gallery app visibility, biometric enrollment, background lock and screenshot protection need a physical device or emulator.
+Google sign-in, the upload notification and job, uploads of large files, picker behavior, thumbnails and dates from real files, playback and seeking, Gallery app visibility, biometric enrollment, background lock and screenshot protection need a physical device or emulator.

@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Alert, BackHandler, Pressable, StyleSheet, Text } from 'react-native';
+import { BackButton } from '../components/BackButton';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
 import { Icon } from '../components/Icon';
+import { RecoveryForm } from '../components/RecoveryForm';
 import { ArchiveLabel, Screen } from '../components/Screen';
 import { SurfaceCard } from '../components/SurfaceCard';
 import type { VaultConfig } from '../crypto/vault';
@@ -31,9 +33,6 @@ export function OpenVaultScreen({
   const [configs, setConfigs] = useState<VaultConfig[]>([]);
   const [recovering, setRecovering] = useState(false);
   const [password, setPassword] = useState('');
-  const [recoveryKey, setRecoveryKey] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -78,17 +77,6 @@ export function OpenVaultScreen({
       setConfigs(found);
     });
 
-  const recover = () =>
-    attempt(async () => {
-      if (newPassword.length < 10)
-        throw new Error('Choose a new password with at least 10 characters');
-      if (newPassword !== confirmation)
-        throw new Error('New passwords do not match');
-      onOpened(
-        await openExistingVaultWithRecovery(configs, recoveryKey, newPassword),
-      );
-    });
-
   // The account stays connected only while its vault is being opened.
   const back = () =>
     attempt(async () => {
@@ -96,21 +84,24 @@ export function OpenVaultScreen({
       onBack();
     });
 
+  // Hardware Back must disconnect the account too, not leave the app.
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        back();
+        return true;
+      },
+    );
+    return () => subscription.remove();
+  });
+
   return (
     <Screen
       scroll
       title="Open existing vault"
       subtitle="Get your vault back on this phone."
-      headerRight={
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          onPress={back}
-          style={styles.back}
-        >
-          <Icon name="back" size={18} color={colors.textDark} />
-        </Pressable>
-      }
+      headerRight={<BackButton onPress={back} />}
     >
       <SurfaceCard>
         {!space ? (
@@ -130,39 +121,29 @@ export function OpenVaultScreen({
         ) : recovering ? (
           <>
             <ArchiveLabel>{space.label}</ArchiveLabel>
-            <Field
-              label="Recovery key"
-              value={recoveryKey}
-              onChangeText={setRecoveryKey}
-              placeholder="Paste your offline recovery key"
-              multiline
-            />
-            <Field
-              label="New vault password"
-              value={newPassword}
-              onChangeText={setNewPassword}
-              placeholder="Create a new password"
-              secureTextEntry
-            />
-            <Field
-              label="Confirm new password"
-              value={confirmation}
-              onChangeText={setConfirmation}
-              placeholder="Repeat the new password"
-              secureTextEntry
-            />
-            {error ? <ErrorText text={error} /> : null}
-            <Button label="Recover vault" loading={busy} onPress={recover} />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Use password instead"
-              onPress={() => {
-                setRecovering(false);
-                setError('');
-              }}
+            <RecoveryForm
+              tone="paper"
+              onSubmit={async (recoveryKey, newPassword) =>
+                onOpened(
+                  await openExistingVaultWithRecovery(
+                    configs,
+                    recoveryKey,
+                    newPassword,
+                  ),
+                )
+              }
             >
-              <Text style={styles.link}>Use password instead</Text>
-            </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Use password instead"
+                onPress={() => {
+                  setRecovering(false);
+                  setError('');
+                }}
+              >
+                <Text style={styles.link}>Use password instead</Text>
+              </Pressable>
+            </RecoveryForm>
           </>
         ) : (
           <>
@@ -210,15 +191,6 @@ function ErrorText({ text }: { text: string }) {
 }
 
 const styles = StyleSheet.create({
-  back: {
-    width: 48,
-    height: 48,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
   copy: { ...type.body, color: colors.textDark, marginBottom: spacing.md },
   error: { ...type.data, color: colors.danger, marginBottom: spacing.sm },
   link: {

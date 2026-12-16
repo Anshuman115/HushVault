@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   Alert,
@@ -26,6 +26,7 @@ import {
 } from '../platform/localLibrary';
 import { pickMedia } from '../platform/mediaPicker';
 import {
+  acknowledgeUpload,
   cancelDownload,
   cancelUpload,
   downloadItem,
@@ -75,10 +76,21 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
   const uploading = upload?.running ?? false;
   const [downloading, setDownloading] = useState<LibraryItem | null>(null);
   const [download, setDownload] = useState<DownloadStatus | null>(null);
+  const activeDownload = useRef<{ cancelled: boolean } | null>(null);
 
   useEffect(() => {
     loadPreferences().then(preferences => setSortMode(preferences.gallerySort));
   }, []);
+
+  const stopDownload = useCallback(() => {
+    const run = activeDownload.current;
+    if (!run) return;
+    run.cancelled = true;
+    cancelDownload();
+  }, []);
+
+  // Locking unmounts this screen; the native download must not finish into a vault that is closed.
+  useEffect(() => stopDownload, [stopDownload]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -91,12 +103,25 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
     }
   }, []);
 
+  // The summary of a run that ended is kept natively until it is shown once here.
+  const showFinishedUpload = useCallback(
+    async (finished: UploadStatus) => {
+      await refresh();
+      setNotice(uploadSummary(finished));
+      await acknowledgeUpload();
+    },
+    [refresh],
+  );
+
   useFocusEffect(
     useCallback(() => {
       setNotice('');
       refresh();
-      uploadStatus().then(setUpload);
-    }, [refresh]),
+      uploadStatus().then(next => {
+        setUpload(next);
+        if (!next.running && uploadSummary(next)) showFinishedUpload(next);
+      });
+    }, [refresh, showFinishedUpload]),
   );
 
   // The upload runs in a native job that outlives this screen, so progress is read from it.
@@ -107,16 +132,13 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
       const next = await uploadStatus();
       if (!active) return;
       setUpload(next);
-      if (!next.running) {
-        await refresh();
-        setNotice(uploadSummary(next));
-      }
+      if (!next.running) await showFinishedUpload(next);
     }, 1000);
     return () => {
       active = false;
       clearInterval(timer);
     };
-  }, [uploading, refresh]);
+  }, [uploading, showFinishedUpload]);
 
   // Like the upload, the download runs in the native module, so progress is read from it.
   useEffect(() => {
@@ -145,12 +167,22 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
     setNotice('');
     setDownload(null);
     setDownloading(item);
+    const run = { cancelled: false };
+    activeDownload.current = run;
     try {
       await downloadItem(item.id);
-      onOpen(item.id);
-    } catch {
-      setNotice('The download did not finish. Tap the item to try again.');
+      if (!run.cancelled) onOpen(item.id);
+    } catch (error) {
+      if (!run.cancelled)
+        setNotice(
+          `${
+            error instanceof Error
+              ? error.message
+              : 'The download did not finish'
+          }. Tap the item to try again.`,
+        );
     } finally {
+      activeDownload.current = null;
       setDownloading(null);
       refresh();
     }
@@ -301,7 +333,7 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
                   accessibilityLiveRegion="polite"
                   style={styles.uploadText}
                 >
-                  {download?.totalBytes
+                  {download && download.totalBytes > 0
                     ? `Downloading ${downloading.name}, ${Math.floor(
                         (download.receivedBytes * 100) / download.totalBytes,
                       )}%`
@@ -310,7 +342,7 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
                 <Button
                   label="Cancel download"
                   variant="secondary"
-                  onPress={() => cancelDownload()}
+                  onPress={stopDownload}
                 />
               </View>
             ) : items.some(item => item.state === 'onPhone') ? (

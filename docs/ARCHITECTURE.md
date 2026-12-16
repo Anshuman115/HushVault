@@ -1,17 +1,18 @@
 # Architecture
 
-HushVault is a React Native 0.81 TypeScript app for Android 14 and later, with Kotlin native modules. There is no backend.
+HushVault is a React Native 0.81 TypeScript app for Android 14 and later, with Kotlin native modules. There is no HushVault backend; encrypted copies of items go to Google Drive accounts the user connects.
 
 ## Layers
 
 ```text
 App.tsx              app lock state, navigation stack, background lock
-src/screens          Welcome, Locked, Vault (gallery), MediaDetail, Settings, RecoveryKey
+src/screens          Welcome, Locked, Vault (gallery), MediaDetail, Settings, StorageSpaces, OpenVault, RecoveryKey
 src/components       shared UI built on the tokens in src/theme.ts
-src/domain           pure logic: vault session, gallery order, lock preferences, lock generation
+src/domain           pure logic: vault session, gallery order, lock preferences, lock generation, upload summary
 src/crypto           scrypt key derivation, AES-256-GCM envelopes, recovery key
 src/platform         thin wrappers over native modules and React Native libraries
-android/.../library  LocalLibrary native module: import, thumbnails, catalog, delete
+android/.../library  LibraryStore and the LocalLibrary native module: import, thumbnails, catalog, remove from phone
+android/.../cloud    CloudVault native module, CloudEngine, storage spaces, upload job
 ```
 
 ## App lock
@@ -29,10 +30,27 @@ thumbs/<id>.jpg  thumbnail, at most 512 px on the long side
 tmp/             import staging, emptied on start
 ```
 
-Import streams each picked content URI into `tmp/` while computing SHA-256, skips content already in the catalog, makes the thumbnail, reads the photo or video date and video duration, moves the files into place and then writes the catalog. The catalog write is the commit point; files without a catalog entry are removed on start. One thread runs every library call, so `catalog.json` has a single writer.
+Import streams each picked content URI into `tmp/` while computing SHA-256, skips content already in the catalog, makes the thumbnail, reads the photo or video date and video duration, moves the files into place and then writes the catalog. The catalog write is the commit point; files without a catalog entry are removed on start.
+
+`LibraryStore` is one instance per process. The LocalLibrary module, the CloudVault module and the upload job share it, and its public methods are `@Synchronized`, so every write to `catalog.json` is serialized. The cloud engine reads and updates the library only through the `CloudLibrary` interface that `LibraryStore` implements.
+
+`catalog.json` holds the items and the custom order. Each item records its name, kind, MIME type, size, dates, SHA-256 digest, whether a local copy exists, the key of the storage space that holds its cloud copy, and any pending upload (target space and resumable session). The file also holds `rev` and `spaces` of the last cloud catalog made on this phone and `publishedRev`, the last rev every connected space received.
 
 `src/platform/localLibrary.ts` is the only TypeScript code that calls the module. Screens show thumbnails and media straight from their `file://` URIs, so photos open and videos play and seek without a copy.
 
+## Cloud storage
+
+The cloud package (Kotlin) keeps encrypted copies of items in connected storage spaces. Today a storage space is one Google Drive account, authorized with the `drive.file` scope.
+
+- `CloudVaultModule` is the React-facing module. `src/platform/cloudVault.ts` is the only TypeScript code that calls it.
+- `CloudSession` holds the vault key and the `vault.json` text in memory while the vault is unlocked. The app sets it after unlock and clears it on lock.
+- `CloudEngine` uploads, downloads, removes and deletes items across the connected spaces and writes the encrypted catalog.
+- `GoogleDriveSpace`, `GoogleAuth` and `GoogleAccount` implement the `StorageSpace` interface for Drive. `SpaceStore` keeps the connected accounts in an encrypted file.
+- `UploadJobService` runs the upload as a user-initiated data transfer job with a notification. Progress is read through `uploadStatus`; a finished run's summary stays until the screen calls `acknowledgeUpload`.
+- `CloudCrypto` encrypts each file in 1 MiB AES-256-GCM chunks under a key derived from the vault key.
+
+Each space holds `HushVault/<vaultId>/` with `items/<id>.enc`, `thumbs/<id>.enc`, `catalog.enc` and `vault.json`. On a new phone, Open existing vault connects an account, finds the vault ids, unlocks one with the password or recovery key and reads the newest catalog; every item then shows as Cloud only.
+
 ## Tests
 
-Jest replaces native modules with fakes. `__tests__/support/fakeLocalLibrary.ts` is an in-memory stand-in for the library facade used by the screen tests.
+Jest replaces native modules with fakes. `__tests__/support/fakeLocalLibrary.ts` and `__tests__/support/fakeCloudVault.ts` are in-memory stand-ins for the library and cloud facades used by the screen tests. Kotlin unit tests cover the cloud engine and the stores; see `docs/TESTING.md`.

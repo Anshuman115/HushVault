@@ -13,6 +13,7 @@ import {
   seedItem,
 } from './support/fakeLocalLibrary';
 import {
+  downloadingId,
   failDownload,
   finishDownload,
   finishUploads,
@@ -412,13 +413,34 @@ describe('removals', () => {
   });
 
   test('Delete from both removes an Uploaded item everywhere', async () => {
-    seedItem({ id: 'u', name: 'u.jpg', state: 'uploaded', spaceLabel: 'me' });
+    seedItem({
+      id: 'u',
+      name: 'u.jpg',
+      state: 'uploaded',
+      spaceLabel: 'me',
+      spaceConnected: true,
+    });
     const { renderer, goBack } = await renderDetail('u');
 
     await confirmed(renderer, 'Delete from both', 'Delete');
 
     expect((await listLibrary()).items).toEqual([]);
     expect(goBack).toHaveBeenCalled();
+  });
+
+  test('Delete from both on an item whose account is not connected says to connect it', async () => {
+    seedItem({ id: 'u', name: 'u.jpg', state: 'uploaded', spaceLabel: 'me' });
+    const { renderer, goBack } = await renderDetail('u');
+
+    await press(renderer, 'Delete from both');
+
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledWith(
+      'Not finished',
+      'Connect me to delete its cloud copy',
+    );
+    expect((await listLibrary()).items).toHaveLength(1);
+    expect(goBack).not.toHaveBeenCalled();
   });
 });
 
@@ -464,7 +486,7 @@ describe('download', () => {
     expect(
       hasText(
         renderer,
-        'The download did not finish. Tap the item to try again.',
+        'Drive request failed with 500. Tap the item to try again.',
       ),
     ).toBe(true);
 
@@ -472,11 +494,40 @@ describe('download', () => {
     await press(renderer, 'Cancel download');
     expect(badges(renderer, 'Cloud only')).toBe(1);
     expect(onOpen).not.toHaveBeenCalled();
+    expect(hasText(renderer, 'cancelled. Tap the item to try again.')).toBe(
+      false,
+    );
 
     await press(renderer, 'Video: c.mp4');
     await act(async () => finishDownload());
     expect(onOpen).toHaveBeenCalledWith('c');
     expect(badges(renderer, 'Uploaded')).toBe(1);
+  });
+
+  test('an unknown total size shows no percent', async () => {
+    const renderer = await renderVault();
+
+    await press(renderer, 'Video: c.mp4');
+    setDownloadProgress(50, -1);
+    await poll();
+
+    expect(hasText(renderer, 'Downloading c.mp4')).toBe(true);
+  });
+
+  test('locking while a download runs cancels it and never opens the item', async () => {
+    const onOpen = jest.fn();
+    const renderer = await renderVault(onOpen);
+    await press(renderer, 'Video: c.mp4');
+    expect(downloadingId()).toBe('c');
+
+    await act(async () => renderer.unmount());
+    renderers.pop();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(downloadingId()).toBeNull();
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   test('a Cloud only item whose account is not connected says to connect it', async () => {
@@ -570,6 +621,22 @@ describe('upload', () => {
     finishUploads();
     await poll();
     expect(badges(renderer, 'Uploaded')).toBe(3);
+  });
+
+  test('a run that ended while the screen was gone is summarised once on the next focus', async () => {
+    seedSpace({ label: 'me@example.com' });
+    const first = await renderVault();
+    await press(first, 'Upload');
+    await act(async () => first.unmount());
+    renderers.pop();
+    finishUploads(2, { running: false, noRoom: ['c.jpg'] });
+
+    const renderer = await renderVault();
+    const summary = '2 uploaded. No storage space has room for c.jpg';
+    expect(hasText(renderer, summary)).toBe(true);
+
+    await refocusScreen();
+    expect(hasText(renderer, summary)).toBe(false);
   });
 
   test('an item no space has room for is named and stays On phone', async () => {

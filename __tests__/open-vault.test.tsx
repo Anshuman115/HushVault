@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { Alert } from 'react-native';
+import { Alert, BackHandler } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { OpenVaultScreen } from '../src/screens/OpenVaultScreen';
 import { createVault, unlockVault } from '../src/crypto/vault';
@@ -196,7 +196,7 @@ test('the recovery path needs a new password that is long enough and confirmed',
   await enter('New vault password', 'short');
   await enter('Confirm new password', 'short');
   await press('Recover vault');
-  expect(has('Choose a new password with at least 10 characters')).toBe(true);
+  expect(has('Choose a password with at least 10 characters')).toBe(true);
 
   await enter('New vault password', 'new password long');
   await press('Recover vault');
@@ -209,6 +209,23 @@ test('going back disconnects the account that was connected', async () => {
   await connect();
 
   await press('Back');
+
+  expect(await listSpaces()).toEqual([]);
+  expect(onBack).toHaveBeenCalledTimes(1);
+});
+
+test('hardware Back goes back and disconnects the account', async () => {
+  const subscribe = jest
+    .spyOn(BackHandler, 'addEventListener')
+    .mockReturnValue({ remove: jest.fn() });
+  await vaultInAccount();
+  await connect();
+
+  const hardwareBack = subscribe.mock.calls.at(-1)![1];
+  await act(async () => {
+    expect(hardwareBack()).toBe(true);
+  });
+  subscribe.mockRestore();
 
   expect(await listSpaces()).toEqual([]);
   expect(onBack).toHaveBeenCalledTimes(1);
