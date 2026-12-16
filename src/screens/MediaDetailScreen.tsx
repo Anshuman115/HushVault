@@ -18,13 +18,14 @@ import { IconButton } from '../components/IconButton';
 import { ListRow } from '../components/ListRow';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
+import { useRunItemAction } from '../components/useRunItemAction';
 import { ZoomableImage } from '../components/ZoomableImage';
 import { markActivity } from '../domain/activity';
 import { availableActions, confirmation } from '../domain/itemActions';
 import type { RootStackParamList } from '../navigation/types';
 import { UploadStatus, uploadStatus } from '../platform/cloudVault';
 import { LibraryItem, listLibrary } from '../platform/localLibrary';
-import { RunnableAction, runItemAction } from '../platform/runItemAction';
+import type { RunnableAction } from '../platform/runItemAction';
 import { media, size, space, typography } from '../theme';
 
 // Insertion order is the order of the menu.
@@ -43,6 +44,7 @@ export function MediaDetailScreen({
 }: NativeStackScreenProps<RootStackParamList, 'MediaDetail'>) {
   const insets = useSafeAreaInsets();
   const toast = useToast();
+  const runItemAction = useRunItemAction();
   const list = useRef<FlatList<string>>(null);
   const first = useRef(route.params.ids.indexOf(route.params.id));
   const [ids, setIds] = useState(route.params.ids);
@@ -59,6 +61,7 @@ export function MediaDetailScreen({
   const [barVisible, setBarVisible] = useState(true);
   const [sheet, setSheet] = useState<'actions' | 'details' | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
     const [library, status] = await Promise.all([
@@ -104,6 +107,7 @@ export function MediaDetailScreen({
   }
 
   async function run(action: RunnableAction) {
+    setBusy(true);
     try {
       const { message, done } = await runItemAction(action, [currentId]);
       toast(message);
@@ -112,6 +116,7 @@ export function MediaDetailScreen({
       toast(error instanceof Error ? error.message : 'Try again.');
     }
     await refresh();
+    setBusy(false);
   }
 
   function choose(action: RunnableAction) {
@@ -220,7 +225,7 @@ export function MediaDetailScreen({
             icon="more"
             label="More"
             color={media.foreground}
-            disabled={!current}
+            disabled={!current || busy}
             onPress={() => openSheet('actions')}
           />
         </View>

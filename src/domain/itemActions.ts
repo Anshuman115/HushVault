@@ -122,6 +122,19 @@ export function skippedText({ skipped, reasons }: Eligibility) {
   } skipped because ${because.join(' and ')}.`;
 }
 
+/** The toast shown while a removal runs. */
+export function workingMessage(
+  action: Exclude<ItemAction, 'upload'>,
+  count: number,
+) {
+  const items = countText(count);
+  return {
+    removeFromPhone: `Removing ${items} from phone`,
+    removeFromCloud: `Removing ${items} from cloud`,
+    deleteFromBoth: `Deleting ${items}`,
+  }[action];
+}
+
 /** The toast after a removal. */
 export function removalMessage(
   action: Exclude<ItemAction, 'upload'>,

@@ -47,9 +47,11 @@ let opened: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
 let published: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
 let thumbnailRequests: string[] = [];
 let removalFailures = new Map<string, string>();
+let removalGate: Promise<void> | null = null;
 
 export function resetCloud() {
   removalFailures = new Map();
+  removalGate = null;
   vaults = new Map();
   opened = null;
   published = null;
@@ -123,6 +125,15 @@ export function setNextConnect(space: StorageSpace | null) {
 /** Makes Remove from cloud and Delete from both fail for this item with `reason`, as a remote delete error does. */
 export function failRemoval(id: string, reason: string) {
   removalFailures.set(id, reason);
+}
+
+/** Keeps Remove from cloud and Delete from both pending until the returned function is called. */
+export function holdRemovals() {
+  let release!: () => void;
+  removalGate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  return release;
 }
 
 /** Sets the item the running upload is sending and how far it got. */
@@ -259,10 +270,12 @@ function requireNoUpload() {
 
 export async function removeFromCloud(ids: string[]) {
   requireNoUpload();
+  await removalGate;
   return removeItems(ids, 'cloud', removalFailures);
 }
 
 export async function deleteFromBoth(ids: string[]) {
   requireNoUpload();
+  await removalGate;
   return removeItems(ids, 'both', removalFailures);
 }

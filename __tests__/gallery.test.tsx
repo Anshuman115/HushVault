@@ -454,6 +454,26 @@ describe('selection', () => {
     expect(tiles()).toHaveLength(3);
   });
 
+  test('a working message shows while a removal runs and the result replaces it', async () => {
+    seedItem({ id: 'u1', name: 'u1.jpg', ...connected });
+    seedItem({ id: 'u2', name: 'u2.jpg', ...connected });
+    const release = cloud.holdRemovals();
+    await renderGallery();
+    await longPress('Photo: u1.jpg');
+    await press('Photo: u2.jpg');
+
+    await press('Remove from cloud');
+
+    expect(screen.getByText('Removing 2 items from cloud')).toBeTruthy();
+    expect(isDisabled('Remove from cloud')).toBe(true);
+    await act(async () => {
+      release();
+    });
+
+    expect(screen.queryByText('Removing 2 items from cloud')).toBeNull();
+    expect(screen.getByText('2 removed from cloud')).toBeTruthy();
+  });
+
   test('Cancel on the delete confirmation deletes nothing and keeps the selection', async () => {
     await renderGallery();
     await longPress('Photo: p1.jpg');

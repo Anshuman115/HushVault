@@ -258,6 +258,29 @@ describe('actions', () => {
     expect(goBack).not.toHaveBeenCalled();
   });
 
+  test('a working message with a spinner shows while a removal runs and the result replaces it', async () => {
+    seedItem({ id: 'a', name: 'a.jpg', ...uploaded });
+    seedItem({ id: 'b', name: 'b.jpg' });
+    const release = cloud.holdRemovals();
+    await renderViewer('a', ['a', 'b']);
+
+    await press('More');
+    await pressText('Delete from both');
+    await pressText('Delete');
+
+    expect(screen.getByText('Deleting 1 item')).toBeTruthy();
+    expect(
+      screen.getByLabelText('More').props.accessibilityState.disabled,
+    ).toBe(true);
+    await act(async () => {
+      release();
+    });
+    await settle();
+
+    expect(screen.queryByText('Deleting 1 item')).toBeNull();
+    expect(screen.getByText('Deleted 1 item')).toBeTruthy();
+  });
+
   test('Remove from phone turns the item Cloud only', async () => {
     seedItem({ id: 'u', name: 'u.jpg', ...uploaded });
     await renderViewer('u', ['u']);

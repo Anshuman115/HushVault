@@ -30,6 +30,7 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { SelectionBar } from '../components/SelectionBar';
 import { ItemStatus } from '../components/StatusMark';
 import { useToast } from '../components/Toast';
+import { useRunItemAction } from '../components/useRunItemAction';
 import { useStyles, useTheme } from '../components/useTheme';
 import { GallerySort, reorderVisible, sortItems } from '../domain/galleryOrder';
 import {
@@ -53,7 +54,6 @@ import {
 } from '../platform/localLibrary';
 import { pickMedia } from '../platform/mediaPicker';
 import { loadPreferences, savePreferences } from '../platform/preferences';
-import { runItemAction } from '../platform/runItemAction';
 import { Colors, size, space } from '../theme';
 
 type Props = {
@@ -101,6 +101,7 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
   const toast = useToast();
+  const runItemAction = useRunItemAction();
   const columns = width >= WIDE_SCREEN_DP ? 5 : 3;
   const edge = Math.floor((width - TILE_GAP * (columns - 1)) / columns);
   const [items, setItems] = useState<LibraryItem[]>([]);
