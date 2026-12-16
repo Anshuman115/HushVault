@@ -296,6 +296,7 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
         putDouble("sentBytes", status.sentBytes.toDouble())
         putDouble("totalBytes", status.totalBytes.toDouble())
         putArray("runIds", Arguments.fromList(status.runIds))
+        putArray("sentIds", Arguments.fromList(status.sentIds))
         putString("currentId", status.currentId)
         putDouble("itemSentBytes", status.itemSentBytes.toDouble())
         putDouble("itemTotalBytes", status.itemTotalBytes.toDouble())

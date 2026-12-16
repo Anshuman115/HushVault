@@ -622,6 +622,20 @@ describe('upload', () => {
     expect(screen.queryByLabelText('On phone')).toBeNull();
   });
 
+  test('a run item that finished uploading shows no mark while the run continues', async () => {
+    cloud.seedSpace({ label: 'me@example.com' });
+    await renderGallery();
+    await press('Upload all');
+    cloud.setSentIds(['a']);
+    cloud.setItemProgress('b', 40, 100);
+    await poll();
+
+    expect(screen.getAllByLabelText('Uploading')).toHaveLength(1);
+    expect(screen.getAllByLabelText('Waiting')).toHaveLength(1);
+    expect(screen.queryByLabelText('On phone')).toBeNull();
+    expect(screen.getByLabelText('Photo: a.jpg')).toBeTruthy();
+  });
+
   test('during a run only Remove from phone is possible, and only for Uploaded items outside it', async () => {
     cloud.seedSpace({ label: 'me@example.com' });
     seedItem({ id: 'up', name: 'up.jpg', ...connected });

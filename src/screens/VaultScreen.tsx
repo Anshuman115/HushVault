@@ -201,6 +201,10 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
     () => (uploading ? new Set(upload!.runIds) : noRunIds),
     [uploading, upload],
   );
+  const sentIds = useMemo(
+    () => (uploading ? new Set(upload!.sentIds) : noRunIds),
+    [uploading, upload],
+  );
   const currentId = uploading ? upload!.currentId : null;
   const percent =
     uploading && upload!.itemTotalBytes > 0
@@ -324,9 +328,10 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
   const renderItem = useCallback(
     ({ item }: { item: LibraryItem }) => {
       let status: ItemStatus | null = null;
-      if (runIds.has(item.id))
-        status = item.id === currentId ? 'uploading' : 'waiting';
-      else if (item.state === 'onPhone') status = 'onPhone';
+      if (runIds.has(item.id)) {
+        if (!sentIds.has(item.id))
+          status = item.id === currentId ? 'uploading' : 'waiting';
+      } else if (item.state === 'onPhone') status = 'onPhone';
       else if (item.state === 'cloudOnly') status = 'cloudOnly';
       return (
         <GalleryTile
@@ -354,6 +359,7 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
     },
     [
       runIds,
+      sentIds,
       currentId,
       percent,
       selecting,

@@ -20,6 +20,8 @@ export type UploadStatus = {
   totalBytes: number;
   /** Ids of the active or last run, in upload order. */
   runIds: string[];
+  /** Ids of run items already uploaded. */
+  sentIds: string[];
   /** The item being sent; null between runs. */
   currentId: string | null;
   /** Bytes sent and total bytes of the current item, so itemSentBytes / itemTotalBytes is its progress. */

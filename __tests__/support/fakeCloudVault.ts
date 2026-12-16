@@ -22,6 +22,7 @@ const idle: UploadStatus = {
   sentBytes: 0,
   totalBytes: 0,
   runIds: [],
+  sentIds: [],
   currentId: null,
   itemSentBytes: 0,
   itemTotalBytes: 0,
@@ -131,6 +132,11 @@ export function setItemProgress(
   itemTotalBytes: number,
 ) {
   status = { ...status, currentId, itemSentBytes, itemTotalBytes };
+}
+
+/** Marks run items as already sent while the run is still going, as the native job does. */
+export function setSentIds(sentIds: string[]) {
+  status = { ...status, sentIds };
 }
 
 /** Uploads every queued item, or only `count` of them, as the native job would. */

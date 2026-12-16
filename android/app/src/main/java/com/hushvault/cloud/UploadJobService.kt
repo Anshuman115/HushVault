@@ -56,8 +56,10 @@ class UploadJobService : JobService() {
           finishedItems += 1
         }
         val sentBytes = if (sent == total) finishedBytes else finishedBytes + (sent.toDouble() / total * size).toLong()
-        UploadState.status = UploadState.status.copy(
+        val previous = UploadState.status
+        UploadState.status = previous.copy(
           doneItems = finishedItems,
+          sentIds = if (sent == total && id !in previous.sentIds) previous.sentIds + id else previous.sentIds,
           sentBytes = sentBytes,
           currentId = id,
           itemSentBytes = sent,

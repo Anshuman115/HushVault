@@ -54,8 +54,8 @@ fun CloudSession.Session.engine(context: Context) = CloudEngine(
 )
 
 /**
- * [runIds] are the item ids of the active or last run in upload order; [currentId] is the item being sent
- * with its encrypted [itemSentBytes] of [itemTotalBytes]. [noRoom] holds item names.
+ * [runIds] are the item ids of the active or last run in upload order; [sentIds] are those already uploaded;
+ * [currentId] is the item being sent with its encrypted [itemSentBytes] of [itemTotalBytes]. [noRoom] holds item names.
  * [error] is set when the run failed or could not start.
  */
 data class UploadStatus(
@@ -65,6 +65,7 @@ data class UploadStatus(
   val sentBytes: Long = 0,
   val totalBytes: Long = 0,
   val runIds: List<String> = emptyList(),
+  val sentIds: List<String> = emptyList(),
   val currentId: String? = null,
   val itemSentBytes: Long = 0,
   val itemTotalBytes: Long = 0,
