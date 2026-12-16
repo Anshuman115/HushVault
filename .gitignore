@@ -63,7 +63,7 @@ yarn-error.log
 
 # Web build output and local browser evidence
 dist-web/
-veilbox-guide-*.png
+hushvault-guide-*.png
 
 # Impeccable design working directory (briefs, mocks, review captures)
 .impeccable/

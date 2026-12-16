@@ -8,7 +8,7 @@ Verified from the current checkout:
 
 | Item                                 | Current value                                                                                  |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Android namespace and application ID | `com.veilbox`                                                                                  |
+| Android namespace and application ID | `com.hushvault`                                                                                |
 | `minSdkVersion`                      | `24`                                                                                           |
 | `compileSdkVersion`                  | `36`                                                                                           |
 | `targetSdkVersion`                   | `36`                                                                                           |
@@ -54,7 +54,7 @@ For the local account key, use `AuthorizationResult.toGoogleSignInAccount()` onl
 
 | Value                   | Status                    |
 | ----------------------- | ------------------------- |
-| Android package         | Verified: `com.veilbox`   |
+| Android package         | Verified: `com.hushvault` |
 | Debug signing SHA-1     | `BLOCKED: not collected`  |
 | Play App Signing SHA-1  | `BLOCKED: not collected`  |
 | Google Cloud project ID | `BLOCKED: not registered` |
@@ -126,7 +126,7 @@ The official v8.4.2 [versions file](https://raw.githubusercontent.com/AzureAD/mi
 Register the Android redirect generated from the package and signature hash. In `auth_config.json`, the syntax is:
 
 ```text
-msauth://com.veilbox/<URL_ENCODED_SIGNATURE_HASH>
+msauth://com.hushvault/<URL_ENCODED_SIGNATURE_HASH>
 ```
 
 The manifest `BrowserTabActivity` callback uses the same package and the unencoded hash in the path:
@@ -134,7 +134,7 @@ The manifest `BrowserTabActivity` callback uses the same package and the unencod
 ```xml
 <data
     android:scheme="msauth"
-    android:host="com.veilbox"
+    android:host="com.hushvault"
     android:path="/<UNENCODED_SIGNATURE_HASH>" />
 ```
 
@@ -149,7 +149,7 @@ The research-selected delegated scopes are `Files.ReadWrite.AppFolder` and `User
 | Value                       | Status                                                                                           |
 | --------------------------- | ------------------------------------------------------------------------------------------------ |
 | Entra application client ID | `BLOCKED: not registered`                                                                        |
-| Android package             | Verified: `com.veilbox`                                                                          |
+| Android package             | Verified: `com.hushvault`                                                                        |
 | MSAL Android signature hash | `BLOCKED: not collected`                                                                         |
 | Audience                    | Proposed from the research spec: personal plus organization accounts; registration not performed |
 

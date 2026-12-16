@@ -1,8 +1,8 @@
 import { VaultConfig } from '../crypto/vault';
 import { RecoveryEnvelope } from '../crypto/recovery';
 
-const configKey = 'veilbox.vault.config';
-const recoveryKey = 'veilbox.recovery.envelope';
+const configKey = 'hushvault.vault.config';
+const recoveryKey = 'hushvault.recovery.envelope';
 
 export async function saveVaultConfig(config: VaultConfig): Promise<void> {
   localStorage.setItem(configKey, JSON.stringify(config));

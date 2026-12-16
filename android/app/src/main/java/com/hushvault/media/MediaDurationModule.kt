@@ -1,4 +1,4 @@
-package com.veilbox.media
+package com.hushvault.media
 
 import android.media.MediaMetadataRetriever
 import android.net.Uri

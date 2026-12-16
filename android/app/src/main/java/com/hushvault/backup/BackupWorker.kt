@@ -1,4 +1,4 @@
-package com.veilbox.backup
+package com.hushvault.backup
 
 import android.content.Context
 import android.net.ConnectivityManager

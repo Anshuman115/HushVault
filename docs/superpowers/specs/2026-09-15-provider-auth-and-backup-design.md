@@ -16,7 +16,7 @@ No app-owned pooled storage. Users select their own accounts or buckets. No auto
 
 ## Mandatory constraints
 
-- User-facing name is HushVault. Preserve `com.veilbox` application ID during this project.
+- User-facing name is HushVault. Preserve `com.hushvault` application ID during this project.
 - No em dash in new documentation or app copy.
 - Retain existing vault cryptography and associated-data strings; migrations require compatibility tests.
 - No developer client secrets in Android, web bundles, source history or logs.

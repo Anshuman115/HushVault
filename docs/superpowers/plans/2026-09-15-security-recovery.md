@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- User-facing name is HushVault. Preserve `com.veilbox`.
+- User-facing name is HushVault. Preserve `com.hushvault`.
 - No implementation, dependency installation, builds, tests or phone interaction during planning.
 - Preserve unrelated staged, unstaged and untracked work.
 - No em dash in documentation or app copy.
@@ -33,7 +33,7 @@ These tasks are later execution work. Test commands are instructions, not checks
 
 ### Task 1: Immediate lifecycle lock and capture protection
 
-**Files:** Modify `android/app/src/main/java/com/veilbox/MainActivity.kt`, `android/app/src/main/AndroidManifest.xml`, `App.tsx`, `src/domain/lockPreferences.ts`, `src/screens/SettingsScreen.tsx`; create `src/domain/lockGeneration.ts`, `__tests__/immediate-lock.test.ts`.
+**Files:** Modify `android/app/src/main/java/com/hushvault/MainActivity.kt`, `android/app/src/main/AndroidManifest.xml`, `App.tsx`, `src/domain/lockPreferences.ts`, `src/screens/SettingsScreen.tsx`; create `src/domain/lockGeneration.ts`, `__tests__/immediate-lock.test.ts`.
 
 **Interfaces:** Export createLockGeneration():{lock():number;beginUnlock():number;canAccept(generation:number,foreground:boolean):boolean}. Native lifecycle exposes a synchronous opaque privacy cover and a lock event. Integrator coordinates native events and JS session disposal.
 

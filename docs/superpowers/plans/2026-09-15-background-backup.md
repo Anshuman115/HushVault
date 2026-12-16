@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- User-facing name is HushVault. Preserve `com.veilbox`.
+- User-facing name is HushVault. Preserve `com.hushvault`.
 - No implementation, dependency installation, builds, tests or phone interaction during planning.
 - Preserve unrelated staged, unstaged and untracked work.
 - No em dash in documentation or app copy.
@@ -82,7 +82,7 @@ export function routeRevision(
 
 ### Task 2: Native queue and ciphertext-only worker
 
-**Files:** Create `android/app/src/main/java/com/veilbox/backup/BackupWorker.kt`, `BackupQueue.kt`, `BackupScheduler.kt`, `BackupTransport.kt` in that directory; create `src/platform/backupQueue.ts`, `src/backup/prepareBatch.ts`, `__tests__/backup-batch.test.ts`; integrator modifies Android Gradle/Manifest and provider native facades.
+**Files:** Create `android/app/src/main/java/com/hushvault/backup/BackupWorker.kt`, `BackupQueue.kt`, `BackupScheduler.kt`, `BackupTransport.kt` in that directory; create `src/platform/backupQueue.ts`, `src/backup/prepareBatch.ts`, `__tests__/backup-batch.test.ts`; integrator modifies Android Gradle/Manifest and provider native facades.
 
 **Interfaces:** Export PreparedBatch = {id:string; connectionId:string; generation:number; blobs:{key:string;uri:string;length:number;ciphertextDigest:string}[]; snapshot:{key:string;uri:string;length:number;ciphertextDigest:string}}. Native queue methods enqueue(batch):Promise<void>, cancel(connectionId):Promise<void>, status():Promise<{id:string;state:string}[]>. Native BackupTransport provides suspend put(key:String,file:File), acquireNonInteractive(connectionId:String) and cancel().
 

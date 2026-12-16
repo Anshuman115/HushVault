@@ -15,7 +15,7 @@ These parameters are an MVP baseline and must be benchmarked on low-RAM target d
 
 ## Local isolation
 
-Encrypted objects and the manifest live below the app documents directory in `VeilboxVault`. The directory contains `.nomedia` so Android gallery indexers do not treat the encrypted files as user media. A picker temporary copy is removed after import where the platform permits it.
+Encrypted objects and the manifest live below the app documents directory in `HushVaultData`. The directory contains `.nomedia` so Android gallery indexers do not treat the encrypted files as user media. A picker temporary copy is removed after import where the platform permits it.
 
 `FLAG_SECURE` is set on the Android activity. This helps prevent screenshots and recent-task previews. It is not a guarantee against a compromised operating system or cameras pointed at the screen.
 

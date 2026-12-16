@@ -114,14 +114,18 @@ export async function writeManifest(
 ): Promise<EncryptedEnvelope> {
   validateManifest(manifest);
   const plaintext = textToBytes(JSON.stringify(manifest));
-  return encryptBytes(plaintext, vaultKey, 'veilbox-manifest');
+  return encryptBytes(plaintext, vaultKey, 'hushvault-manifest');
 }
 
 export async function readManifest(
   envelope: EncryptedEnvelope,
   vaultKey: Uint8Array,
 ): Promise<VaultManifest> {
-  const plaintext = await decryptBytes(envelope, vaultKey, 'veilbox-manifest');
+  const plaintext = await decryptBytes(
+    envelope,
+    vaultKey,
+    'hushvault-manifest',
+  );
   let manifest: unknown;
   try {
     manifest = JSON.parse(bytesToText(plaintext));

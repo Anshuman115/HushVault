@@ -355,7 +355,7 @@ export class GoogleDriveStorage implements StorageProvider {
   ): Promise<void> {
     if (!this.hasCredentials()) this.notReady();
     const existing = await this.findFile(id);
-    const boundary = 'veilbox-drive-boundary';
+    const boundary = 'hushvault-drive-boundary';
     const metadataPart = existing
       ? { properties: metadata }
       : { name: id, parents: [this.config.folderId], properties: metadata };

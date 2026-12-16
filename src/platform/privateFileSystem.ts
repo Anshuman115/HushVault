@@ -3,10 +3,10 @@ import { base64ToBytes, bytesToBase64 } from '../crypto/encoding';
 import { PrivateFileSystem } from '../repositories/VaultRepository';
 import { secureRandomBytes } from '../crypto/random';
 
-const vaultRoot = `${RNFS.DocumentDirectoryPath}/VeilboxVault`;
+const vaultRoot = `${RNFS.DocumentDirectoryPath}/HushVaultData`;
 const objectRoot = `${vaultRoot}/objects`;
 const backupRoot = `${vaultRoot}/backups`;
-const previewRoot = `${RNFS.CachesDirectoryPath}/veilbox-preview`;
+const previewRoot = `${RNFS.CachesDirectoryPath}/hushvault-preview`;
 
 function absolute(relativePath: string): string {
   if (relativePath.includes('..') || relativePath.startsWith('/'))

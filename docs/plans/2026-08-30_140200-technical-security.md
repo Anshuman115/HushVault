@@ -1,4 +1,4 @@
-# Veilbox Technical and Security Plan
+# HushVault Technical and Security Plan
 
 Date: 2026-08-30
 

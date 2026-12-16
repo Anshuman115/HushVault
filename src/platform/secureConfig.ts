@@ -2,11 +2,11 @@ import * as Keychain from 'react-native-keychain';
 import { VaultConfig } from '../crypto/vault';
 import { RecoveryEnvelope } from '../crypto/recovery';
 
-const SERVICE = 'com.veilbox.vault-config';
-const RECOVERY_SERVICE = 'com.veilbox.recovery-envelope';
+const SERVICE = 'com.hushvault.vault-config';
+const RECOVERY_SERVICE = 'com.hushvault.recovery-envelope';
 
 export async function saveVaultConfig(config: VaultConfig): Promise<void> {
-  await Keychain.setGenericPassword('veilbox', JSON.stringify(config), {
+  await Keychain.setGenericPassword('hushvault', JSON.stringify(config), {
     service: SERVICE,
   });
 }

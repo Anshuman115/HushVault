@@ -1,4 +1,4 @@
-package com.veilbox.backup
+package com.hushvault.backup
 
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise

@@ -80,7 +80,7 @@ pCloud, MEGA, Proton Drive, and iCloud Drive are research candidates, not enable
 1. Sign into Google Cloud with the account that will own HushVault's registration; a dedicated Gmail address is optional.
 2. Create/select HushVault project and enable Google Drive API.
 3. Configure Google Auth Platform Branding, External audience, developer contact, test users and Data Access with `drive.file`.
-4. Create Android client for the verified current application ID `com.veilbox` and the debug SHA-1 from the actual signing configuration. The implementer obtains the fingerprint with `./gradlew :app:signingReport` when builds/tools are authorized.
+4. Create Android client for the verified current application ID `com.hushvault` and the debug SHA-1 from the actual signing configuration. The implementer obtains the fingerprint with `./gradlew :app:signingReport` when builds/tools are authorized.
 5. Record project ID, Android client ID and public fingerprint in the developer setup document. Native AuthorizationClient without server offline access does not need a web client secret. Add a web client only for a separately designed web/server flow.
 6. Before Play release, register the Play app-signing certificate and resolve branding/privacy-policy requirements. `drive.file` is non-sensitive; do not equate it to restricted-scope security assessment requirements.
 

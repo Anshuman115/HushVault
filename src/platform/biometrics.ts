@@ -1,7 +1,7 @@
 import * as Keychain from 'react-native-keychain';
 import { base64ToBytes, bytesToBase64 } from '../crypto/encoding';
 
-const BIOMETRIC_SERVICE = 'com.veilbox.biometric-key';
+const BIOMETRIC_SERVICE = 'com.hushvault.biometric-key';
 
 export function classifyBiometricFailure(
   code: string,

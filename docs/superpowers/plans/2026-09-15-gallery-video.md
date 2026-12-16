@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- User-facing name is HushVault. Preserve `com.veilbox`.
+- User-facing name is HushVault. Preserve `com.hushvault`.
 - No implementation, dependency installation, builds, tests or phone interaction during planning.
 - Preserve unrelated staged, unstaged and untracked work.
 - No em dash in documentation or app copy.

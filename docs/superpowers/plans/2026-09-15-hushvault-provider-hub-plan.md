@@ -700,7 +700,7 @@ git commit -m "feat: add encrypted folder backup option"
 
 - [ ] **Step 1: Run the full automated suite and static checks**
 
-Run each command separately from `/Volumes/AnshumanSSD/Hobby_Projects/Veilbox`:
+Run each command separately from `/Volumes/AnshumanSSD/Hobby_Projects/HushVault`:
 
 ```bash
 npm test -- --runInBand --silent

@@ -225,7 +225,7 @@ export class VaultRepository {
     const envelope = await encryptBytes(
       textToBytes(JSON.stringify(snapshot)),
       this.vaultKey,
-      `veilbox-backup-snapshot:${connectionId}:${generation}`,
+      `hushvault-backup-snapshot:${connectionId}:${generation}`,
     );
     const path = `backups/${snapshotId}.vbx`;
     const payload = JSON.stringify(envelope);

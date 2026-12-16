@@ -17,7 +17,7 @@ describe('provider config', () => {
     const config: ProviderConfig = {
       type: 'webdav',
       webdav: {
-        endpoint: 'https://storage.example/veilbox',
+        endpoint: 'https://storage.example/hushvault',
         username: 'me',
         appPassword: 'app-password',
       },
@@ -48,7 +48,7 @@ describe('provider config', () => {
       type: 's3',
       s3: {
         endpoint: 'https://s3.example.com',
-        bucket: 'veilbox',
+        bucket: 'hushvault',
         region: 'us-east-1',
         accessKeyId: 'key',
         secretAccessKey: 'secret',

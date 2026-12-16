@@ -1,4 +1,4 @@
-package com.veilbox.providers
+package com.hushvault.providers
 
 import android.app.Activity
 import android.content.Intent
@@ -13,7 +13,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.uimanager.ViewManager
-import com.veilbox.backup.FolderBackupConfig
+import com.hushvault.backup.FolderBackupConfig
 import java.io.File
 import java.io.FileNotFoundException
 

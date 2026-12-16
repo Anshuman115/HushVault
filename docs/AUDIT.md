@@ -5,7 +5,7 @@
 | RN Android app and browser target | `android/`, `web/`, RN 0.81.4, Vite config                     | Implemented, installed and launched on device              |
 | Import photos and videos          | `src/screens/VaultScreen.tsx`, `src/platform/mediaPicker.ts`   | Implemented, device check pending                          |
 | Encrypt before local write        | `src/crypto/vault.ts`, `src/repositories/VaultRepository.ts`   | Automated                                                  |
-| Encrypted local copy              | Private `VeilboxVault` directory and object envelopes          | Automated plus manual device check                         |
+| Encrypted local copy              | Private `HushVaultData` directory and object envelopes         | Automated plus manual device check                         |
 | Avoid gallery indexing            | `.nomedia` creation in `privateFileSystem.ts`                  | Code present, device check pending                         |
 | Password unlock and fallback      | `src/domain/vaultSession.ts`, `WelcomeScreen.tsx`              | Automated crypto tests, device check pending               |
 | Biometrics where available        | Keychain access control and biometric prompt boundary          | Code present, device check pending                         |

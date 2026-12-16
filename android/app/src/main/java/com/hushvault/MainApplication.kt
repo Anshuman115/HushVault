@@ -1,4 +1,4 @@
-package com.veilbox
+package com.hushvault
 
 import android.app.Application
 import com.facebook.react.PackageList
@@ -9,17 +9,17 @@ import com.facebook.react.ReactNativeHost
 import com.facebook.react.ReactPackage
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.facebook.react.defaults.DefaultReactNativeHost
-import com.veilbox.providers.GoogleDriveAuthPackage
-import com.veilbox.providers.FolderBackupPackage
-import com.veilbox.providers.DropboxAuthPackage
-import com.veilbox.providers.MicrosoftAuthPackage
-import com.veilbox.backup.BackupConsentRequiredException
-import com.veilbox.backup.BackupQueuePackage
-import com.veilbox.backup.BackupTransportFactory
-import com.veilbox.backup.BackupTransportRegistry
-import com.veilbox.backup.FolderBackupConfig
-import com.veilbox.backup.FolderBackupTransport
-import com.veilbox.media.MediaDurationPackage
+import com.hushvault.providers.GoogleDriveAuthPackage
+import com.hushvault.providers.FolderBackupPackage
+import com.hushvault.providers.DropboxAuthPackage
+import com.hushvault.providers.MicrosoftAuthPackage
+import com.hushvault.backup.BackupConsentRequiredException
+import com.hushvault.backup.BackupQueuePackage
+import com.hushvault.backup.BackupTransportFactory
+import com.hushvault.backup.BackupTransportRegistry
+import com.hushvault.backup.FolderBackupConfig
+import com.hushvault.backup.FolderBackupTransport
+import com.hushvault.media.MediaDurationPackage
 
 class MainApplication : Application(), ReactApplication {
 

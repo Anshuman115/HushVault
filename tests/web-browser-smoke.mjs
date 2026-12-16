@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 
-const url = process.env.VEILBOX_WEB_URL ?? 'http://127.0.0.1:4173/';
+const url = process.env.HUSHVAULT_WEB_URL ?? 'http://127.0.0.1:4173/';
 const password = 'headless test password';
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 420, height: 820 } });

@@ -101,7 +101,7 @@ export async function createVaultConfigForKey(
   const wrappedVaultKey = await encryptBytes(
     vaultKey,
     wrappingKey,
-    'veilbox-vault-key',
+    'hushvault-vault-key',
   );
   return {
     version: 1,
@@ -127,7 +127,7 @@ export async function unlockVault(
     return await decryptBytes(
       config.wrappedVaultKey,
       wrappingKey,
-      'veilbox-vault-key',
+      'hushvault-vault-key',
     );
   } catch {
     throw new Error('Vault password was not accepted');
@@ -187,9 +187,9 @@ export async function createObjectEnvelope(
     wrappedKey: await encryptBytes(
       objectKey,
       vaultKey,
-      `veilbox-object-key:${id}`,
+      `hushvault-object-key:${id}`,
     ),
-    content: await encryptBytes(plaintext, objectKey, `veilbox-object:${id}`),
+    content: await encryptBytes(plaintext, objectKey, `hushvault-object:${id}`),
   };
 }
 
@@ -204,9 +204,9 @@ export async function decryptObject(
   const objectKey = await decryptBytes(
     envelope.wrappedKey,
     vaultKey,
-    `veilbox-object-key:${id}`,
+    `hushvault-object-key:${id}`,
   );
-  return decryptBytes(envelope.content, objectKey, `veilbox-object:${id}`);
+  return decryptBytes(envelope.content, objectKey, `hushvault-object:${id}`);
 }
 
 export function digestBytes(bytes: Uint8Array): string {

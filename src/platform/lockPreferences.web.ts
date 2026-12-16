@@ -3,7 +3,7 @@ import {
   serializeLockTimeoutMs,
 } from '../domain/lockPreferences';
 
-const storageKey = 'veilbox.lock-preferences';
+const storageKey = 'hushvault.lock-preferences';
 
 export async function loadLockTimeoutMs(): Promise<number> {
   return parseLockTimeoutMs(localStorage.getItem(storageKey));

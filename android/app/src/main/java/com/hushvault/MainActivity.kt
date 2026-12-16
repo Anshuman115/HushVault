@@ -1,4 +1,4 @@
-package com.veilbox
+package com.hushvault
 
 import android.os.Bundle
 import android.view.WindowManager

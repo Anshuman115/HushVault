@@ -1,16 +1,16 @@
-# Veilbox handover to Codex
+# HushVault handover to Codex
 
 Date: 2026-08-30
 
 ## Mission
 
-Continue the Android-only React Native private photo and video vault named Veilbox. The repository is a real MVP, not a mock. Preserve the local-first security model and improve it towards a device-tested release.
+Continue the Android-only React Native private photo and video vault named HushVault. The repository is a real MVP, not a mock. Preserve the local-first security model and improve it towards a device-tested release.
 
 ## Repository and transfer
 
-- Original workspace: `/home/ubuntu/workspace/veilbox`
+- Original workspace: `/home/ubuntu/workspace/hushvault`
 - Destination machine: Anshuman's MacBook
-- Destination folder: `/Volumes/AnshumanSSD/Hobby_Projects/Veilbox`
+- Destination folder: `/Volumes/AnshumanSSD/Hobby_Projects/HushVault`
 - No Git commit or remote push has been made.
 - The transferred copy excludes `node_modules` and generated `dist-web`; reinstall dependencies locally.
 
@@ -31,7 +31,7 @@ Continue the Android-only React Native private photo and video vault named Veilb
 - LocalDummyStorage with upload, download, list, metadata and delete
 - Google Drive, WebDAV and S3-compatible connector boundaries
 - Web target and headless browser smoke test
-- Original Veilbox icon and documentation
+- Original HushVault icon and documentation
 
 ## Verified before transfer
 

@@ -5,7 +5,7 @@ import {
   serializeLockTimeoutMs,
 } from '../domain/lockPreferences';
 
-const path = `${RNFS.DocumentDirectoryPath}/veilbox-preferences.json`;
+const path = `${RNFS.DocumentDirectoryPath}/hushvault-preferences.json`;
 
 export async function loadLockTimeoutMs(): Promise<number> {
   try {

@@ -6,7 +6,7 @@ This is a registration handoff for later native integration. It is not an accoun
 
 | Value                              | Status                                         |
 | ---------------------------------- | ---------------------------------------------- |
-| Android package and application ID | `com.veilbox`                                  |
+| Android package and application ID | `com.hushvault`                                |
 | min SDK                            | `24`                                           |
 | compile SDK                        | `36`                                           |
 | target SDK                         | `36`                                           |
@@ -27,7 +27,7 @@ The current generic callback is `hushvault://oauth/callback`. It is not a provid
 1. In the [Google Cloud Console](https://console.cloud.google.com/), create or select the project for HushVault.
 2. Enable the [Google Drive API](https://developers.google.com/workspace/guides/enable-apis).
 3. Configure the OAuth consent screen with the app's support and branding information, and use the least-privileged Drive scope, `https://www.googleapis.com/auth/drive.file`, as described by [Google's API-specific auth guidance](https://developers.google.com/workspace/drive/api/guides/api-specific-auth).
-4. Create an Android OAuth client for package `com.veilbox` and the actual debug signing SHA-1. Keep the Play App Signing SHA-1 separate for release distribution. The [official client-auth guide](https://developers.google.com/android/guides/client-auth) explains the fingerprints.
+4. Create an Android OAuth client for package `com.hushvault` and the actual debug signing SHA-1. Keep the Play App Signing SHA-1 separate for release distribution. The [official client-auth guide](https://developers.google.com/android/guides/client-auth) explains the fingerprints.
 5. Record the project ID and Android client ID only after registration. Do not add a client secret to the Android app.
 
 Native wiring must use [AuthorizationClient](https://developers.google.com/android/reference/com/google/android/gms/auth/api/identity/AuthorizationClient) and the exact candidate `com.google.android.gms:play-services-auth:22.0.0`. Request `drive.file`, use `SELECT_ACCOUNT` for the account chooser, launch the returned `PendingIntent`, and parse `getAuthorizationResultFromIntent(Intent)`. Persist the `GoogleSignInAccount.getId()` value as the local account key. The exact artifact remains a release-resolution gate because the checked setup and release pages do not expose the same version evidence.
@@ -47,13 +47,13 @@ Native wiring must register `com.dropbox.core.android.AuthActivity` with the SDK
 
 1. In [Microsoft Entra app registrations](https://entra.microsoft.com/), register a public client for HushVault.
 2. Configure the audience for personal Microsoft accounts plus organization accounts, according to the final product decision.
-3. Add an Android platform using package `com.veilbox` and the actual MSAL signing hash.
+3. Add an Android platform using package `com.hushvault` and the actual MSAL signing hash.
 4. Generate the MSAL configuration and record the client ID only after registration. The signature hash is still blocked until collected from the actual signing configuration.
 
 For the exact candidate `com.microsoft.identity.client:msal:8.4.2`, the config redirect syntax is:
 
 ```text
-msauth://com.veilbox/<URL_ENCODED_SIGNATURE_HASH>
+msauth://com.hushvault/<URL_ENCODED_SIGNATURE_HASH>
 ```
 
 The manifest `BrowserTabActivity` path uses the unencoded hash:
@@ -61,7 +61,7 @@ The manifest `BrowserTabActivity` path uses the unencoded hash:
 ```xml
 <data
     android:scheme="msauth"
-    android:host="com.veilbox"
+    android:host="com.hushvault"
     android:path="/<UNENCODED_SIGNATURE_HASH>" />
 ```
 

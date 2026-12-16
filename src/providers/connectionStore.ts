@@ -5,10 +5,10 @@ import { secureRandomBytes } from '../crypto/random';
 import { ProviderConfig } from '../domain/providerConfig';
 import { Connection, PendingProviderRevoke, ProviderId } from './contracts';
 
-const CONNECTION_SERVICE = 'com.veilbox.active-connection';
-const CREDENTIAL_SERVICE = 'com.veilbox.provider-credentials';
-const PENDING_REVOKE_SERVICE = 'com.veilbox.pending-provider-revoke';
-const BACKUP_DESTINATION_SERVICE = 'com.veilbox.backup-destination';
+const CONNECTION_SERVICE = 'com.hushvault.active-connection';
+const CREDENTIAL_SERVICE = 'com.hushvault.provider-credentials';
+const PENDING_REVOKE_SERVICE = 'com.hushvault.pending-provider-revoke';
+const BACKUP_DESTINATION_SERVICE = 'com.hushvault.backup-destination';
 let connectionQueue = Promise.resolve();
 
 export type BackupDestinationState = {

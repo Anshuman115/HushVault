@@ -1,4 +1,4 @@
-package com.veilbox.backup
+package com.hushvault.backup
 
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule

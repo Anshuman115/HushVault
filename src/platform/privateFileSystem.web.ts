@@ -1,7 +1,7 @@
 import { bytesToBase64 } from '../crypto/encoding';
 import { PrivateFileSystem } from '../repositories/VaultRepository';
 
-const databaseName = 'veilbox-local';
+const databaseName = 'hushvault-local';
 const storeName = 'vault-files';
 const memoryFiles = new Map<string, string>();
 

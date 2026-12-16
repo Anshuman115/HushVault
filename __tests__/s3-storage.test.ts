@@ -6,7 +6,7 @@ import { S3Storage, ConnectorNotReadyError } from '../src/storage/connectors';
 const ACCESS_KEY_ID = 'AKIDEXAMPLE';
 const SECRET_ACCESS_KEY = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY';
 const REGION = 'us-east-1';
-const BUCKET = 'veilbox-bucket';
+const BUCKET = 'hushvault-bucket';
 
 /** Verifies the client's SigV4 Authorization header, not just its shape. */
 function expectedAuthorization(

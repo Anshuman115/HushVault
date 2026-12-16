@@ -66,7 +66,7 @@
 - `App` keeps the current `VaultSession | null` lifecycle and routes locked sessions back to the existing welcome unlock behavior.
 
 - [ ] Step 1: Add failing UI assertions for visible HushVault branding, Get Started/Create Vault/Unlock copy, and the locked state action.
-- [ ] Step 2: Run the focused app test and confirm the old Veilbox/Night Archive UI fails the new assertions.
+- [ ] Step 2: Run the focused app test and confirm the old Night Archive UI fails the new assertions.
 - [ ] Step 3: Implement the reference-matched welcome, create-vault, unlock, and locked layouts. Keep password validation and biometric error handling. Update Android app label and browser-visible brand strings.
 - [ ] Step 4: Run the focused app test and confirm it passes.
 - [ ] Step 5: Run `npm run typecheck` and `npm run lint`.
@@ -130,7 +130,7 @@
 - Modify: `tests/guide-browser-smoke.mjs`
 - Create: `design-qa.md`
 
-- [ ] Step 1: Add a failing brand scan assertion that no user-facing source string contains Veilbox where HushVault is required.
+- [ ] Step 1: Add a failing brand scan assertion that no user-facing source string contains the old app name where HushVault is required.
 - [ ] Step 2: Run the scan and confirm it identifies the remaining old brand strings.
 - [ ] Step 3: Update only product-facing names and references, keep historical filenames and crypto identifiers unchanged where changing them would break stored data, and update browser smoke selectors.
 - [ ] Step 4: Run `npm run format:check`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run web:build`, `npm run web:smoke`, `npm run scan:secrets`, and `npm run scan:em-dash`.

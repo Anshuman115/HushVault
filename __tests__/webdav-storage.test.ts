@@ -5,7 +5,7 @@ import {
   ConnectorNotReadyError,
 } from '../src/storage/connectors';
 
-const USERNAME = 'veilbox';
+const USERNAME = 'hushvault';
 const APP_PASSWORD = 'test-app-password';
 
 /**

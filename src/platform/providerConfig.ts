@@ -19,7 +19,7 @@ export {
   migrateLegacyProviderConfig,
 } from '../providers/connectionStore';
 
-const SERVICE = 'com.veilbox.provider-config';
+const SERVICE = 'com.hushvault.provider-config';
 let providerConfigGeneration = 0;
 let providerConfigQueue = Promise.resolve();
 
@@ -42,7 +42,7 @@ async function writeStoredProviderConfig(
   config: ProviderConfig,
 ): Promise<void> {
   await Keychain.setGenericPassword(
-    'veilbox-provider',
+    'hushvault-provider',
     serializeProviderConfig(config),
     {
       service: SERVICE,

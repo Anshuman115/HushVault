@@ -1,4 +1,4 @@
-package com.veilbox.providers
+package com.hushvault.providers
 
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise

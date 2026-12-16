@@ -24,8 +24,8 @@ type LegacyMigrationDependencies = {
 
 export const PROVIDER_RECONNECT_REQUIRED_EVENT =
   'hushvault:provider-reconnect-required';
-const LEGACY_PROVIDER_CONFIG_KEY = 'veilbox.provider-config';
-const PENDING_REVOKE_KEY = 'veilbox.pending-provider-revoke';
+const LEGACY_PROVIDER_CONFIG_KEY = 'hushvault.provider-config';
+const PENDING_REVOKE_KEY = 'hushvault.pending-provider-revoke';
 const BACKUP_DESTINATION_STATE_KEY = 'hushvault.backup-destination';
 
 export type BackupDestinationState = {

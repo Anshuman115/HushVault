@@ -62,7 +62,7 @@ describe('signAwsRequestV4', () => {
       region: 'us-east-1',
     };
     const host = 'examplebucket.s3.amazonaws.com';
-    const path = '/veilbox/object-1';
+    const path = '/hushvault/object-1';
     const amzDate = '20260908T012233Z';
     const payloadHash = sha256Hex(new Uint8Array([1, 2, 3]));
 
@@ -95,7 +95,7 @@ describe('signAwsRequestV4', () => {
       region: 'us-east-1',
     };
     const host = 'examplebucket.s3.amazonaws.com';
-    const path = '/veilbox/object-1';
+    const path = '/hushvault/object-1';
     const amzDate = '20260908T012233Z';
 
     const sign = (payload: Uint8Array) => {

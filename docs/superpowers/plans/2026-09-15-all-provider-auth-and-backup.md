@@ -13,7 +13,7 @@
 
 ## Global Constraints
 
-- User-facing name is HushVault. Preserve `com.veilbox` application ID during this project.
+- User-facing name is HushVault. Preserve `com.hushvault` application ID during this project.
 - No em dash in new documentation or app copy.
 - Retain existing vault cryptography and associated-data strings; migrations require compatibility tests.
 - No developer client secrets in Android, web bundles, source history or logs.
@@ -174,7 +174,7 @@ function serialize<T>(action: () => Promise<T>): Promise<T> {
 
 ### Task 3: Google native account selection and Drive destination
 
-**Files:** Create `android/app/src/main/java/com/veilbox/providers/GoogleDriveAuthModule.kt`, `src/providers/googleSession.ts`, `__tests__/google-session.test.ts`. Modify Google branches in `src/auth/providerAuth.ts` and `src/storage/connectors.ts`. Integrator modifies Gradle, MainApplication and native package registration.
+**Files:** Create `android/app/src/main/java/com/hushvault/providers/GoogleDriveAuthModule.kt`, `src/providers/googleSession.ts`, `__tests__/google-session.test.ts`. Modify Google branches in `src/auth/providerAuth.ts` and `src/storage/connectors.ts`. Integrator modifies Gradle, MainApplication and native package registration.
 
 **Interfaces:** Export `createGoogleSession(native: NativeGoogleSession): AccountSession`. NativeGoogleSession provides `connect(): Promise<NativeGoogleAccess>`, `acquire(accountId: string, interactive: boolean): Promise<NativeGoogleAccess>`, `disconnect(accountId: string): Promise<void>`, `cancel(): Promise<void>`. NativeGoogleAccess is `{accountId: string; accountLabel: string; accessToken: string; grantedScopes: string[]; expiresAt?: number}`. Identity must be from the SDK, not token decoding or guessed email.
 
@@ -219,7 +219,7 @@ function checkedGoogleAccess(
 
 ### Task 4: Dropbox SDK PKCE and App Folder
 
-**Files:** Create `android/app/src/main/java/com/veilbox/providers/DropboxAuthModule.kt`, `src/providers/dropboxSession.ts`, `__tests__/dropbox-session.test.ts`. Modify Dropbox branches in `src/auth/providerAuth.ts` and `src/storage/connectors.ts`.
+**Files:** Create `android/app/src/main/java/com/hushvault/providers/DropboxAuthModule.kt`, `src/providers/dropboxSession.ts`, `__tests__/dropbox-session.test.ts`. Modify Dropbox branches in `src/auth/providerAuth.ts` and `src/storage/connectors.ts`.
 
 **Interfaces:** Export `createDropboxSession(native: NativeDropboxSession): AccountSession`; native provides connect/acquire/disconnect/cancel with the same shapes as NativeGoogleSession, replacing the result type with NativeDropboxAccess containing accountId/accountLabel/accessToken/expiresAt. Export `dropboxPath(key: string): string`.
 
@@ -259,7 +259,7 @@ export function dropboxPath(key: string): string {
 
 ### Task 5: Microsoft MSAL and OneDrive approot
 
-**Files:** Create `android/app/src/main/java/com/veilbox/providers/MicrosoftAuthModule.kt`, `src/providers/microsoftSession.ts`, `src/providers/oneDriveRoot.ts`, `__tests__/microsoft-session.test.ts`. Modify OneDrive branches in `src/auth/providerAuth.ts` and `src/storage/connectors.ts`.
+**Files:** Create `android/app/src/main/java/com/hushvault/providers/MicrosoftAuthModule.kt`, `src/providers/microsoftSession.ts`, `src/providers/oneDriveRoot.ts`, `__tests__/microsoft-session.test.ts`. Modify OneDrive branches in `src/auth/providerAuth.ts` and `src/storage/connectors.ts`.
 
 **Interfaces:** Export `createMicrosoftSession(native: NativeMicrosoftSession): AccountSession`; native connect/acquire/disconnect/cancel as defined for Google with NativeMicrosoftAccess of the same field shape. Export `oneDriveAppRootUrl(): string`. Store account home-account identifier rather than display email as identity.
 
@@ -384,7 +384,7 @@ export function normalizeS3Setup(input: S3Setup): S3Setup {
 
 ### Task 8: Independent folder backup through Android SAF
 
-**Files:** Create `android/app/src/main/java/com/veilbox/providers/FolderBackupModule.kt`, `src/providers/folderStore.ts`, `__tests__/folder-backup.test.ts`. Modify `src/platform/folderExport.ts` and `src/storage/EncryptedFolderStorage.ts`.
+**Files:** Create `android/app/src/main/java/com/hushvault/providers/FolderBackupModule.kt`, `src/providers/folderStore.ts`, `__tests__/folder-backup.test.ts`. Modify `src/platform/folderExport.ts` and `src/storage/EncryptedFolderStorage.ts`.
 
 **Interfaces:** Export `connectFolder(signal: AbortSignal): Promise<ConnectResult>` and `createFolderStore(treeUri: string): BackupStore`. Native bridge provides chooseTree, persistGrant, read/write/list/remove against content URIs and file streams; chooseTree returns `{uri: string; label: string}|null`.
 
@@ -579,7 +579,7 @@ export function backupStatusText(state: BackupState): string {
 
 ## Inputs needed at execution gates
 
-1. Google Cloud project and Android OAuth registration for `com.veilbox`, Drive API/consent setup and public debug/release fingerprints.
+1. Google Cloud project and Android OAuth registration for `com.hushvault`, Drive API/consent setup and public debug/release fingerprints.
 2. Dropbox app key/App Folder configuration and Microsoft public client ID/generated Android config.
 3. Box client ID plus owner-chosen HTTPS domain, hosting and managed secret location. Never paste client secret into chat.
 4. Disposable provider accounts or bucket-scoped credentials entered locally by the owner, test media and an empty restore target.

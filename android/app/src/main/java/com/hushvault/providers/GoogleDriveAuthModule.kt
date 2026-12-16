@@ -1,4 +1,4 @@
-package com.veilbox.providers
+package com.hushvault.providers
 
 import android.accounts.Account
 import android.app.Activity

@@ -107,12 +107,12 @@ test('folder setup persists the background destination through the native bridge
 
   await configureFolderBackground(
     'connection-opaque-1',
-    '/data/user/0/com.veilbox/files/HushVaultExport',
+    '/data/user/0/com.hushvault/files/HushVaultExport',
     { configureBackground },
   );
 
   expect(configureBackground).toHaveBeenCalledWith(
     'connection-opaque-1',
-    '/data/user/0/com.veilbox/files/HushVaultExport',
+    '/data/user/0/com.hushvault/files/HushVaultExport',
   );
 });
