@@ -90,7 +90,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
-        versionName "1.0"
+        versionName new groovy.json.JsonSlurper().parse(file("../../package.json")).version
     }
     packagingOptions {
         // Bouncy Castle and jspecify both ship this OSGi manifest; it is unused on Android.

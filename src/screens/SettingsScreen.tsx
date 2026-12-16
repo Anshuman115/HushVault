@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Alert } from 'react-native';
 import { version } from '../../package.json';
-import { AppBar } from '../components/AppBar';
 import { ListRow } from '../components/ListRow';
 import { ListSection } from '../components/ListSection';
 import { OptionSheet } from '../components/OptionSheet';
-import { useStyles, useTheme } from '../components/useTheme';
+import { ScrollPage } from '../components/ScrollPage';
+import { useTheme } from '../components/useTheme';
 import {
   biometricsAreSupported,
   biometricUnlockIsEnabled,
@@ -21,7 +20,6 @@ import {
 } from '../domain/preferences';
 import { ScreenProps } from '../navigation/types';
 import { listSpaces } from '../platform/cloudVault';
-import { Colors, space } from '../theme';
 
 const lockTimeoutOptions = LOCK_TIMEOUT_OPTIONS_MS.map(value => ({
   value,
@@ -42,8 +40,6 @@ export function SettingsScreen({
   timeoutMs: number;
   onTimeoutChange: (timeoutMs: number) => void;
 }) {
-  const styles = useStyles(makeStyles);
-  const insets = useSafeAreaInsets();
   const { mode, setMode } = useTheme();
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [biometric, setBiometric] = useState(false);
@@ -88,61 +84,56 @@ export function SettingsScreen({
   }
 
   return (
-    <View style={styles.root}>
-      <AppBar title="Settings" onBack={() => navigation.goBack()} />
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }}
-      >
-        <ListSection title="Security">
-          <ListRow
-            title="Fingerprint unlock"
-            secondary={
-              biometricAvailable
-                ? undefined
-                : 'Set up a fingerprint in phone settings'
-            }
-            toggle={{
-              value: biometric,
-              onChange: toggleBiometric,
-              disabled: !biometricAvailable,
-            }}
-          />
-          <ListRow
-            title="Auto-lock"
-            value={lockTimeoutLabel(timeoutMs)}
-            onPress={() => setPicker('timeout')}
-          />
-          <ListRow title="Lock now" onPress={onLock} />
-        </ListSection>
-        <ListSection title="Storage">
-          <ListRow
-            title="Storage spaces"
-            value={
-              connected === null
-                ? undefined
-                : connected === 0
-                ? 'None connected'
-                : `${connected} connected`
-            }
-            chevron
-            onPress={() => navigation.navigate('StorageSpaces')}
-          />
-        </ListSection>
-        <ListSection title="Appearance">
-          <ListRow
-            title="Theme"
-            value={THEME_MODE_LABELS[mode]}
-            onPress={() => setPicker('theme')}
-          />
-        </ListSection>
-        <ListSection title="About">
-          <ListRow
-            title="Privacy"
-            secondary="Media stays on this phone; cloud copies are encrypted here first"
-          />
-          <ListRow title="Version" value={version} />
-        </ListSection>
-      </ScrollView>
+    <ScrollPage title="Settings" onBack={() => navigation.goBack()}>
+      <ListSection title="Security">
+        <ListRow
+          title="Fingerprint unlock"
+          secondary={
+            biometricAvailable
+              ? undefined
+              : 'Set up a fingerprint in phone settings'
+          }
+          toggle={{
+            value: biometric,
+            onChange: toggleBiometric,
+            disabled: !biometricAvailable,
+          }}
+        />
+        <ListRow
+          title="Auto-lock"
+          value={lockTimeoutLabel(timeoutMs)}
+          onPress={() => setPicker('timeout')}
+        />
+        <ListRow title="Lock now" onPress={onLock} />
+      </ListSection>
+      <ListSection title="Storage">
+        <ListRow
+          title="Storage spaces"
+          value={
+            connected === null
+              ? undefined
+              : connected === 0
+              ? 'None connected'
+              : `${connected} connected`
+          }
+          chevron
+          onPress={() => navigation.navigate('StorageSpaces')}
+        />
+      </ListSection>
+      <ListSection title="Appearance">
+        <ListRow
+          title="Theme"
+          value={THEME_MODE_LABELS[mode]}
+          onPress={() => setPicker('theme')}
+        />
+      </ListSection>
+      <ListSection title="About">
+        <ListRow
+          title="Privacy"
+          secondary="Cloud copies are encrypted on this phone first"
+        />
+        <ListRow title="Version" value={version} />
+      </ListSection>
       <OptionSheet
         visible={picker === 'timeout'}
         title="Auto-lock"
@@ -159,11 +150,6 @@ export function SettingsScreen({
         onSelect={setMode}
         onClose={() => setPicker(null)}
       />
-    </View>
+    </ScrollPage>
   );
 }
-
-const makeStyles = (c: Colors) =>
-  StyleSheet.create({
-    root: { flex: 1, backgroundColor: c.background },
-  });
