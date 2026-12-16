@@ -9,9 +9,12 @@ import com.hushvault.cloud.UploadSession
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -96,6 +99,39 @@ class LibraryStoreCloudTest {
     reopened.savePending(TWO, Pending("gdrive:a", null))
     engine(reopened).upload({ false }, { _, _, _ -> })
     assertTrue(LibraryStore(root).state().pending.isEmpty())
+  }
+
+  @Test
+  fun removedPhoneCopyKeepsThumbnailAndCatalogEntryAndDownloadRestoresIt() {
+    File(root, "thumbs").mkdirs()
+    File(root, "thumbs/$TWO.jpg").writeBytes(ByteArray(10))
+    val original = File(root, "media/$TWO.jpg").readBytes()
+    val store = LibraryStore(root)
+    val engine = engine(store)
+    engine.upload({ false }, { _, _, _ -> })
+
+    store.removeLocalCopy(TWO)
+
+    assertFalse(File(root, "media/$TWO.jpg").exists())
+    assertTrue(File(root, "thumbs/$TWO.jpg").exists())
+    val reopened = LibraryStore(root)
+    assertEquals(listOf(false), reopened.catalog.items.filter { it.id == TWO }.map { it.hasLocalCopy })
+    assertEquals("gdrive:a", reopened.catalog.items.first { it.id == TWO }.spaceKey)
+
+    engine(reopened).download(TWO)
+
+    assertArrayEquals(original, File(root, "media/$TWO.jpg").readBytes())
+    assertTrue(LibraryStore(root).catalog.items.first { it.id == TWO }.hasLocalCopy)
+  }
+
+  @Test
+  fun anItemThatIsNotInTheCloudCannotLoseItsPhoneCopy() {
+    val store = LibraryStore(root)
+
+    assertThrows(IllegalArgumentException::class.java) { store.removeLocalCopy(ONE) }
+
+    assertTrue(File(root, "media/$ONE.jpg").exists())
+    assertTrue(store.catalog.items.first { it.id == ONE }.hasLocalCopy)
   }
 
   @Test

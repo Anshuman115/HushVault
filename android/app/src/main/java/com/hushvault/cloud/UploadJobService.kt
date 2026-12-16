@@ -10,7 +10,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.hushvault.library.LibraryStore
-import java.io.File
 
 const val UPLOAD_JOB_ID = 4101
 private const val CHANNEL_ID = "upload"
@@ -44,21 +43,11 @@ class UploadJobService : JobService() {
 
   private fun run(params: JobParameters, session: CloudSession.Session) {
     try {
-      val library = LibraryStore.of(this)
-      val state = library.state()
+      val state = LibraryStore.of(this).state()
       val sizes = state.items.filter { it.spaceKey == null }.associate { it.id to it.size }
-      val spaces = SpaceStore.of(this).list().map { openSpace(this, it, session.vaultId) }
-      val engine = CloudEngine(
-        session.vaultId,
-        session.vaultKey,
-        session.vaultJson,
-        library,
-        spaces,
-        File(filesDir, "cloud/tmp").apply { mkdirs() },
-      )
       var finishedBytes = 0L
       var finishedItems = 0
-      val result = engine.upload({ UploadState.cancelRequested }) { id, sent, total ->
+      val result = session.engine(this).upload({ UploadState.cancelRequested }) { id, sent, total ->
         val size = sizes.getValue(id)
         if (sent == total) {
           finishedBytes += size

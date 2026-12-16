@@ -1,5 +1,15 @@
-import type { StorageSpace, UploadStatus } from '../../src/platform/cloudVault';
-import { markUploaded, onPhoneIds } from './fakeLocalLibrary';
+import type {
+  DownloadStatus,
+  StorageSpace,
+  UploadStatus,
+} from '../../src/platform/cloudVault';
+import {
+  dropItem,
+  markDownloaded,
+  markOnPhone,
+  markUploaded,
+  onPhoneIds,
+} from './fakeLocalLibrary';
 
 // In-memory stand-in for the native CloudVault module. Mock the facade with
 // jest.mock('../src/platform/cloudVault', () => require('./support/fakeCloudVault')).
@@ -20,12 +30,38 @@ let spaces: StorageSpace[] = [];
 let nextConnect: StorageSpace | null = null;
 let status: UploadStatus = idle;
 let queue: string[] = [];
+let download: {
+  id: string;
+  finish: () => void;
+  fail: (error: Error) => void;
+} | null = null;
+let downloadProgress: DownloadStatus = { receivedBytes: 0, totalBytes: 0 };
 
 export function resetCloud() {
   spaces = [];
   nextConnect = null;
   status = idle;
   queue = [];
+  download = null;
+  downloadProgress = { receivedBytes: 0, totalBytes: 0 };
+}
+
+/** Ids passed to downloadItem that have not finished, for assertions. */
+export function downloadingId() {
+  return download?.id ?? null;
+}
+
+export function setDownloadProgress(receivedBytes: number, totalBytes: number) {
+  downloadProgress = { receivedBytes, totalBytes };
+}
+
+/** Completes the running download as the native side does: the item is on the phone again. */
+export function finishDownload() {
+  download!.finish();
+}
+
+export function failDownload() {
+  download!.fail(new Error('Drive request failed with 500'));
 }
 
 export function seedSpace(space: Partial<StorageSpace> & { label: string }) {
@@ -89,4 +125,41 @@ export async function cancelUpload() {
 
 export async function uploadStatus() {
   return { ...status };
+}
+
+export function downloadItem(id: string) {
+  downloadProgress = { receivedBytes: 0, totalBytes: 0 };
+  return new Promise<void>((resolve, reject) => {
+    const done = () => {
+      download = null;
+    };
+    download = {
+      id,
+      finish: () => {
+        markDownloaded(id);
+        done();
+        resolve();
+      },
+      fail: error => {
+        done();
+        reject(error);
+      },
+    };
+  });
+}
+
+export async function cancelDownload() {
+  download?.fail(new Error('cancelled'));
+}
+
+export async function downloadStatus() {
+  return { ...downloadProgress };
+}
+
+export async function removeFromCloud(id: string) {
+  markOnPhone(id);
+}
+
+export async function deleteFromBoth(id: string) {
+  dropItem(id);
 }

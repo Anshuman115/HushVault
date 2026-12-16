@@ -73,15 +73,15 @@ class CloudEngine(
     return UploadResult(uploaded.keys.toList(), noRoom, stopped)
   }
 
-  /** Downloads and decrypts a Cloud only item into its local media file. */
-  fun download(id: String) {
+  /** Downloads and decrypts a Cloud only item into its local media file. [onProgress] may throw to cancel; nothing is left behind. */
+  fun download(id: String, onProgress: (received: Long, total: Long) -> Unit = { _, _ -> }) {
     val space = spaceOf(item(library.state(), id))
     val temp = File(tempDir, "$id.dl")
     val dest = library.mediaFile(id)
     // Plaintext never lands at the final path until every chunk has authenticated.
     val partial = File(dest.parentFile, ".$id.part")
     try {
-      space.get("items/$id.enc", temp)
+      space.get("items/$id.enc", temp, onProgress)
       CloudCrypto.decryptFile(vaultKey, vaultId, id, temp, partial)
       Files.move(partial.toPath(), dest.toPath(), StandardCopyOption.ATOMIC_MOVE)
       library.markDownloaded(id)

@@ -10,9 +10,11 @@ export type LibraryItem = {
   durationMs?: number;
   fileUri: string;
   thumbUri: string | null;
-  state: 'onPhone' | 'uploaded';
-  /** Account label of the storage space an uploaded item is on. */
+  state: 'onPhone' | 'uploaded' | 'cloudOnly';
+  /** Account label of the storage space an uploaded or Cloud only item is on. */
   spaceLabel: string | null;
+  /** True when the item's storage space is connected on this phone. */
+  spaceConnected: boolean;
 };
 
 type NativeLocalLibrary = {
@@ -21,7 +23,7 @@ type NativeLocalLibrary = {
   ): Promise<{ added: LibraryItem[]; skipped: number; failed: number }>;
   list(): Promise<{ items: LibraryItem[]; order: string[] }>;
   setOrder(ids: string[]): Promise<void>;
-  deleteItem(id: string): Promise<void>;
+  removeFromPhone(id: string): Promise<void>;
 };
 
 const native = NativeModules.LocalLibrary as NativeLocalLibrary;
@@ -38,6 +40,7 @@ export function setLibraryOrder(ids: string[]) {
   return native.setOrder(ids);
 }
 
-export function deleteLibraryItem(id: string) {
-  return native.deleteItem(id);
+/** Deletes the local file and keeps the thumbnail; the item becomes Cloud only. */
+export function removeFromPhone(id: string) {
+  return native.removeFromPhone(id);
 }

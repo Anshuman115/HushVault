@@ -14,15 +14,19 @@ type Props = {
 
 export function VaultCard({ item, onPress, index, columns = 3 }: Props) {
   const isVideo = item.kind === 'video';
-  const uploaded = item.state === 'uploaded';
-  const stateText = uploaded ? 'Uploaded' : 'On phone';
+  const inCloud = item.state !== 'onPhone';
+  const stateText = {
+    onPhone: 'On phone',
+    uploaded: 'Uploaded',
+    cloudOnly: 'Cloud only',
+  }[item.state];
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${isVideo ? 'Video' : 'Photo'}: ${item.name}`}
-      accessibilityHint={`${formatBytes(
-        item.size,
-      )}. ${stateText}. Opens the preview.`}
+      accessibilityHint={`${formatBytes(item.size)}. ${stateText}. ${
+        item.state === 'cloudOnly' ? 'Downloads it.' : 'Opens the preview.'
+      }`}
       onPress={onPress}
       style={({ pressed }) => [
         styles.wrap,
@@ -51,10 +55,8 @@ export function VaultCard({ item, onPress, index, columns = 3 }: Props) {
             <Icon name="video" size={13} color={colors.white} />
           </View>
         ) : null}
-        <View style={[styles.state, uploaded && styles.stateUploaded]}>
-          <Text
-            style={[styles.stateText, uploaded && styles.stateTextUploaded]}
-          >
+        <View style={[styles.state, inCloud && styles.stateUploaded]}>
+          <Text style={[styles.stateText, inCloud && styles.stateTextUploaded]}>
             {stateText}
           </Text>
         </View>

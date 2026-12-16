@@ -177,6 +177,14 @@ class LibraryStore(private val root: File) : CloudLibrary {
   @Synchronized
   override fun markDownloaded(id: String) = update(id) { it.copy(hasLocalCopy = true) }
 
+  /** Deletes the media file and keeps the thumbnail; only an item that is in the cloud may lose its local copy. */
+  @Synchronized
+  fun removeLocalCopy(id: String) {
+    require(find(id).spaceKey != null) { "Item $id is not in the cloud" }
+    update(id) { it.copy(hasLocalCopy = false) }
+    mediaFile(id).delete()
+  }
+
   /** Returns the new item, or null when the file is skipped (unsupported or already stored). */
   @Synchronized
   fun importUri(resolver: ContentResolver, uri: Uri): StoredItem? {

@@ -21,6 +21,7 @@ import com.hushvault.library.LibraryStore
 import org.json.JSONObject
 import java.util.Base64
 import java.util.concurrent.Executors
+import kotlin.coroutines.cancellation.CancellationException
 
 private const val PICK_ACCOUNT = 7101
 private const val AUTHORIZE = 7102
@@ -170,6 +171,52 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
   }
 
   @ReactMethod
+  fun downloadItem(id: String, promise: Promise) {
+    run(promise) {
+      val engine = engine()
+      DownloadState.begin()
+      engine.download(id) { received, total ->
+        DownloadState.progress = DownloadProgress(received, total)
+        if (DownloadState.cancelRequested) throw CancellationException()
+      }
+      null
+    }
+  }
+
+  @ReactMethod
+  fun cancelDownload(promise: Promise) {
+    DownloadState.cancelRequested = true
+    promise.resolve(null)
+  }
+
+  @ReactMethod
+  fun downloadStatus(promise: Promise) {
+    val progress = DownloadState.progress
+    promise.resolve(
+      Arguments.createMap().apply {
+        putDouble("receivedBytes", progress.receivedBytes.toDouble())
+        putDouble("totalBytes", progress.totalBytes.toDouble())
+      },
+    )
+  }
+
+  @ReactMethod
+  fun removeFromCloud(id: String, promise: Promise) {
+    run(promise) {
+      engine().removeFromCloud(id)
+      null
+    }
+  }
+
+  @ReactMethod
+  fun deleteFromBoth(id: String, promise: Promise) {
+    run(promise) {
+      engine().delete(id)
+      null
+    }
+  }
+
+  @ReactMethod
   fun uploadStatus(promise: Promise) {
     val status = UploadState.status
     promise.resolve(
@@ -187,6 +234,13 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
   }
 
   private fun unlockedSession() = checkNotNull(CloudSession.current) { "Unlock HushVault first." }
+
+  // The upload job runs its own engine in parallel, and two engines must not write the catalog together.
+  private fun engine(): CloudEngine {
+    val session = unlockedSession()
+    check(!UploadState.status.running) { "Wait for the upload to finish." }
+    return session.engine(reactApplicationContext)
+  }
 
   private fun authorize(activity: Activity, account: String) {
     connectingAccount = account

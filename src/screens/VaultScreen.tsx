@@ -26,7 +26,11 @@ import {
 } from '../platform/localLibrary';
 import { pickMedia } from '../platform/mediaPicker';
 import {
+  cancelDownload,
   cancelUpload,
+  downloadItem,
+  DownloadStatus,
+  downloadStatus,
   startUpload,
   UploadStatus,
   uploadStatus,
@@ -69,6 +73,8 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
   const [customOrder, setCustomOrder] = useState<string[]>([]);
   const [upload, setUpload] = useState<UploadStatus | null>(null);
   const uploading = upload?.running ?? false;
+  const [downloading, setDownloading] = useState<LibraryItem | null>(null);
+  const [download, setDownload] = useState<DownloadStatus | null>(null);
 
   useEffect(() => {
     loadPreferences().then(preferences => setSortMode(preferences.gallerySort));
@@ -111,6 +117,44 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
       clearInterval(timer);
     };
   }, [uploading, refresh]);
+
+  // Like the upload, the download runs in the native module, so progress is read from it.
+  useEffect(() => {
+    if (!downloading) return undefined;
+    let active = true;
+    const timer = setInterval(async () => {
+      const next = await downloadStatus();
+      if (active) setDownload(next);
+    }, 1000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [downloading]);
+
+  async function openItem(item: LibraryItem) {
+    if (item.state !== 'cloudOnly') {
+      onOpen(item.id);
+      return;
+    }
+    if (downloading) return;
+    if (!item.spaceConnected) {
+      setNotice(`Connect ${item.spaceLabel} to download`);
+      return;
+    }
+    setNotice('');
+    setDownload(null);
+    setDownloading(item);
+    try {
+      await downloadItem(item.id);
+      onOpen(item.id);
+    } catch {
+      setNotice('The download did not finish. Tap the item to try again.');
+    } finally {
+      setDownloading(null);
+      refresh();
+    }
+  }
 
   async function startUploadRun() {
     setNotice('');
@@ -251,6 +295,24 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
                   onPress={() => cancelUpload()}
                 />
               </View>
+            ) : downloading ? (
+              <View style={styles.uploadRow}>
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={styles.uploadText}
+                >
+                  {download?.totalBytes
+                    ? `Downloading ${downloading.name}, ${Math.floor(
+                        (download.receivedBytes * 100) / download.totalBytes,
+                      )}%`
+                    : `Downloading ${downloading.name}`}
+                </Text>
+                <Button
+                  label="Cancel download"
+                  variant="secondary"
+                  onPress={() => cancelDownload()}
+                />
+              </View>
             ) : items.some(item => item.state === 'onPhone') ? (
               <View style={styles.uploadRow}>
                 <Button label="Upload" onPress={startUploadRun} />
@@ -369,7 +431,7 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
             item={item}
             index={index}
             columns={columns}
-            onPress={() => onOpen(item.id)}
+            onPress={() => openItem(item)}
           />
         )}
       />

@@ -4,6 +4,7 @@ import java.io.File
 import java.io.IOException
 import java.util.Random
 import javax.crypto.AEADBadTagException
+import kotlin.coroutines.cancellation.CancellationException
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -114,6 +115,36 @@ class CloudEngineTest {
     assertEquals(setOf(itemId("a")), library.downloaded)
     assertEquals(listOf("${itemId("a")}.media"), libraryDir.list()!!.toList())
     assertEquals(0, tempDir.listFiles()!!.size)
+  }
+
+  @Test
+  fun downloadReportsProgressAndACancelledDownloadLeavesNothingAndCanBeRetried() {
+    val original = bytes(2 * 1024 * 1024)
+    library.addItem(itemId("a"), "a.jpg", original)
+    run(engineAB())
+    library.mediaFile(itemId("a")).delete()
+
+    var lastReceived = 0L
+    assertThrows(CancellationException::class.java) {
+      engineAB().download(itemId("a")) { received, total ->
+        lastReceived = received
+        assertTrue(total > original.size)
+        if (received > total / 2) throw CancellationException()
+      }
+    }
+
+    assertTrue(lastReceived > 0)
+    assertFalse(library.mediaFile(itemId("a")).exists())
+    assertTrue(library.downloaded.isEmpty())
+    assertEquals(0, libraryDir.list()!!.size)
+    assertEquals(0, tempDir.listFiles()!!.size)
+
+    var finished = 0L
+    engineAB().download(itemId("a")) { received, _ -> finished = received }
+
+    assertTrue(finished > original.size)
+    assertArrayEquals(original, library.mediaFile(itemId("a")).readBytes())
+    assertEquals(setOf(itemId("a")), library.downloaded)
   }
 
   @Test

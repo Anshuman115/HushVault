@@ -12,7 +12,14 @@ import {
   resetLibrary,
   seedItem,
 } from './support/fakeLocalLibrary';
-import { finishUploads, resetCloud, seedSpace } from './support/fakeCloudVault';
+import {
+  failDownload,
+  finishDownload,
+  finishUploads,
+  resetCloud,
+  seedSpace,
+  setDownloadProgress,
+} from './support/fakeCloudVault';
 
 jest.mock('../src/platform/localLibrary', () =>
   require('./support/fakeLocalLibrary'),
@@ -68,7 +75,7 @@ afterEach(async () => {
   alert.mockRestore();
 });
 
-async function renderVault() {
+async function renderVault(onOpen = jest.fn()) {
   let renderer!: ReactTestRenderer.ReactTestRenderer;
   await act(async () => {
     renderer = ReactTestRenderer.create(
@@ -77,7 +84,7 @@ async function renderVault() {
           <VaultScreen
             onLock={jest.fn()}
             onSettings={jest.fn()}
-            onOpen={jest.fn()}
+            onOpen={onOpen}
           />
         </SafeAreaInsetsContext.Provider>
       </NavigationContext.Provider>,
@@ -306,6 +313,30 @@ test('a photo opens from its stored file and a video plays from its stored file'
   );
 });
 
+// Presses a button and confirms the alert it opens with the button named `confirmText`.
+async function confirmed(
+  renderer: ReactTestRenderer.ReactTestRenderer,
+  label: string,
+  confirmText: string,
+) {
+  await press(renderer, label);
+  const buttons = alert.mock.calls.at(-1)![2] as Array<{
+    text: string;
+    onPress?: () => Promise<void>;
+  }>;
+  await act(async () => {
+    await buttons.find(button => button.text === confirmText)?.onPress?.();
+  });
+}
+
+function offered(renderer: ReactTestRenderer.ReactTestRenderer) {
+  return renderer.root
+    .findAllByProps({ accessibilityRole: 'button' })
+    .map(button => button.props.accessibilityLabel as string)
+    .filter(label => /^(Remove|Delete) /.test(label))
+    .filter((label, index, labels) => labels.indexOf(label) === index);
+}
+
 test('deleting an item after confirmation removes it from the library', async () => {
   seedItem({ id: 'keep', name: 'keep.jpg' });
   seedItem({ id: 'gone', name: 'gone.jpg' });
@@ -313,18 +344,10 @@ test('deleting an item after confirmation removes it from the library', async ()
   expect(visibleLabels(vault)).toHaveLength(2);
   const { renderer, goBack } = await renderDetail('gone');
 
-  await act(async () => {
-    renderer.root
-      .findByProps({ accessibilityLabel: 'Delete from vault' })
-      .props.onPress();
-  });
-  const buttons = alert.mock.calls[0][2] as Array<{
-    text: string;
-    onPress?: () => Promise<void>;
-  }>;
-  await act(async () => {
-    await buttons.find(button => button.text === 'Remove')?.onPress?.();
-  });
+  await press(renderer, 'Delete from both');
+  expect(goBack).not.toHaveBeenCalled();
+  expect((await listLibrary()).items).toHaveLength(2);
+  await confirmed(renderer, 'Delete from both', 'Delete');
 
   expect(goBack).toHaveBeenCalled();
   const library = await listLibrary();
@@ -340,6 +363,142 @@ function press(renderer: ReactTestRenderer.ReactTestRenderer, label: string) {
     await Promise.resolve();
   });
 }
+
+describe('removals', () => {
+  test('Remove actions are offered only for Uploaded items; Delete from both always', async () => {
+    seedItem({ id: 'p', name: 'p.jpg' });
+    seedItem({ id: 'u', name: 'u.jpg', state: 'uploaded', spaceLabel: 'me' });
+    seedItem({ id: 'c', name: 'c.jpg', state: 'cloudOnly', spaceLabel: 'me' });
+
+    expect(offered((await renderDetail('p')).renderer)).toEqual([
+      'Delete from both',
+    ]);
+    expect(offered((await renderDetail('u')).renderer)).toEqual([
+      'Remove from phone',
+      'Remove from cloud',
+      'Delete from both',
+    ]);
+    expect(offered((await renderDetail('c')).renderer)).toEqual([
+      'Delete from both',
+    ]);
+  });
+
+  test('Remove from phone asks first, then keeps the item as Cloud only with its thumbnail', async () => {
+    seedItem({ id: 'u', name: 'u.jpg', state: 'uploaded', spaceLabel: 'me' });
+    const { renderer, goBack } = await renderDetail('u');
+
+    await press(renderer, 'Remove from phone');
+    expect((await listLibrary()).items[0].state).toBe('uploaded');
+    expect(goBack).not.toHaveBeenCalled();
+    await confirmed(renderer, 'Remove from phone', 'Remove');
+
+    const [item] = (await listLibrary()).items;
+    expect(item.state).toBe('cloudOnly');
+    expect(item.thumbUri).toBe('file:///library/thumbs/u.jpg');
+    expect(goBack).toHaveBeenCalled();
+  });
+
+  test('Remove from cloud asks first, then the item is On phone and only Delete remains', async () => {
+    seedItem({ id: 'u', name: 'u.jpg', state: 'uploaded', spaceLabel: 'me' });
+    const { renderer, goBack } = await renderDetail('u');
+
+    await press(renderer, 'Remove from cloud');
+    expect((await listLibrary()).items[0].state).toBe('uploaded');
+    await confirmed(renderer, 'Remove from cloud', 'Remove');
+
+    expect((await listLibrary()).items[0].state).toBe('onPhone');
+    expect(offered(renderer)).toEqual(['Delete from both']);
+    expect(goBack).not.toHaveBeenCalled();
+  });
+
+  test('Delete from both removes an Uploaded item everywhere', async () => {
+    seedItem({ id: 'u', name: 'u.jpg', state: 'uploaded', spaceLabel: 'me' });
+    const { renderer, goBack } = await renderDetail('u');
+
+    await confirmed(renderer, 'Delete from both', 'Delete');
+
+    expect((await listLibrary()).items).toEqual([]);
+    expect(goBack).toHaveBeenCalled();
+  });
+});
+
+describe('download', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    seedItem({
+      id: 'c',
+      name: 'c.mp4',
+      kind: 'video',
+      state: 'cloudOnly',
+      spaceLabel: 'me@example.com',
+      spaceConnected: true,
+    });
+  });
+
+  test('tapping a Cloud only item shows progress and opens it once it is on the phone', async () => {
+    const onOpen = jest.fn();
+    const renderer = await renderVault(onOpen);
+    expect(badges(renderer, 'Cloud only')).toBe(1);
+
+    await press(renderer, 'Video: c.mp4');
+    expect(hasText(renderer, 'Downloading c.mp4')).toBe(true);
+    setDownloadProgress(50, 200);
+    await poll();
+    expect(hasText(renderer, 'Downloading c.mp4, 25%')).toBe(true);
+    expect(onOpen).not.toHaveBeenCalled();
+    await act(async () => finishDownload());
+
+    expect(onOpen).toHaveBeenCalledWith('c');
+    expect(badges(renderer, 'Uploaded')).toBe(1);
+    expect(badges(renderer, 'Cloud only')).toBe(0);
+    expect(hasText(renderer, 'Downloading c.mp4')).toBe(false);
+  });
+
+  test('a failed or cancelled download leaves the item Cloud only and tapping again works', async () => {
+    const onOpen = jest.fn();
+    const renderer = await renderVault(onOpen);
+
+    await press(renderer, 'Video: c.mp4');
+    await act(async () => failDownload());
+    expect(badges(renderer, 'Cloud only')).toBe(1);
+    expect(
+      hasText(
+        renderer,
+        'The download did not finish. Tap the item to try again.',
+      ),
+    ).toBe(true);
+
+    await press(renderer, 'Video: c.mp4');
+    await press(renderer, 'Cancel download');
+    expect(badges(renderer, 'Cloud only')).toBe(1);
+    expect(onOpen).not.toHaveBeenCalled();
+
+    await press(renderer, 'Video: c.mp4');
+    await act(async () => finishDownload());
+    expect(onOpen).toHaveBeenCalledWith('c');
+    expect(badges(renderer, 'Uploaded')).toBe(1);
+  });
+
+  test('a Cloud only item whose account is not connected says to connect it', async () => {
+    seedItem({
+      id: 'd',
+      name: 'd.jpg',
+      state: 'cloudOnly',
+      spaceLabel: 'other@example.com',
+    });
+    const onOpen = jest.fn();
+    const renderer = await renderVault(onOpen);
+
+    await press(renderer, 'Photo: d.jpg');
+
+    expect(hasText(renderer, 'Connect other@example.com to download')).toBe(
+      true,
+    );
+    expect(hasText(renderer, 'Downloading d.jpg')).toBe(false);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(badges(renderer, 'Cloud only')).toBe(2);
+  });
+});
 
 // The screen reads upload progress from the native job once a second.
 async function poll() {

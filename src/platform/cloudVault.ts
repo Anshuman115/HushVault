@@ -23,6 +23,12 @@ export type UploadStatus = {
   error: string | null;
 };
 
+export type DownloadStatus = {
+  receivedBytes: number;
+  /** Zero until the first bytes arrive; the provider reports the size. */
+  totalBytes: number;
+};
+
 type NativeCloudVault = {
   setSession(vaultKeyBase64: string, vaultConfigJson: string): Promise<void>;
   clearSession(): Promise<void>;
@@ -32,6 +38,11 @@ type NativeCloudVault = {
   startUpload(): Promise<void>;
   cancelUpload(): Promise<void>;
   uploadStatus(): Promise<UploadStatus>;
+  downloadItem(id: string): Promise<void>;
+  cancelDownload(): Promise<void>;
+  downloadStatus(): Promise<DownloadStatus>;
+  removeFromCloud(id: string): Promise<void>;
+  deleteFromBoth(id: string): Promise<void>;
 };
 
 const native = NativeModules.CloudVault as NativeCloudVault;
@@ -73,4 +84,26 @@ export function cancelUpload() {
 
 export function uploadStatus() {
   return native.uploadStatus();
+}
+
+/** Resolves when the item is on the phone again; rejects on failure or after cancelDownload. */
+export function downloadItem(id: string) {
+  return native.downloadItem(id);
+}
+
+export function cancelDownload() {
+  return native.cancelDownload();
+}
+
+export function downloadStatus() {
+  return native.downloadStatus();
+}
+
+export function removeFromCloud(id: string) {
+  return native.removeFromCloud(id);
+}
+
+/** Removes the item from the cloud when it is there and from the phone. */
+export function deleteFromBoth(id: string) {
+  return native.deleteFromBoth(id);
 }

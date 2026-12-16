@@ -41,6 +41,7 @@ export function seedItem(
     thumbUri: `file:///library/thumbs/${partial.id}.jpg`,
     state: 'onPhone',
     spaceLabel: null,
+    spaceConnected: false,
     ...partial,
   });
   order.push(partial.id);
@@ -55,6 +56,28 @@ export function markUploaded(ids: string[], spaceLabel: string) {
   items = items.map(item =>
     ids.includes(item.id) ? { ...item, state: 'uploaded', spaceLabel } : item,
   );
+}
+
+function setState(id: string, change: Partial<LibraryItem>) {
+  items = items.map(item => (item.id === id ? { ...item, ...change } : item));
+}
+
+export function markCloudOnly(id: string) {
+  setState(id, { state: 'cloudOnly' });
+}
+
+export function markOnPhone(id: string) {
+  setState(id, { state: 'onPhone', spaceLabel: null });
+}
+
+export function markDownloaded(id: string) {
+  setState(id, { state: 'uploaded' });
+}
+
+export function dropItem(id: string) {
+  items = items.filter(item => item.id !== id);
+  order = order.filter(value => value !== id);
+  digests.delete(id);
 }
 
 export async function importMedia(uris: string[]) {
@@ -88,8 +111,6 @@ export async function setLibraryOrder(ids: string[]) {
   order = ids.slice();
 }
 
-export async function deleteLibraryItem(id: string) {
-  items = items.filter(item => item.id !== id);
-  order = order.filter(value => value !== id);
-  digests.delete(id);
+export async function removeFromPhone(id: string) {
+  markCloudOnly(id);
 }

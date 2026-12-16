@@ -11,6 +11,7 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.uimanager.ViewManager
+import com.hushvault.cloud.SpaceStore
 import java.util.concurrent.Executors
 
 class LocalLibraryModule(
@@ -52,8 +53,9 @@ class LocalLibraryModule(
   @ReactMethod
   fun list(promise: Promise) {
     run(promise) {
+      val connected = SpaceStore.of(reactApplicationContext).list().map { it.info.key }.toSet()
       val items = Arguments.createArray()
-      store.catalog.items.forEach { items.pushMap(it.toMap()) }
+      store.catalog.items.forEach { items.pushMap(it.toMap(connected)) }
       val order = Arguments.createArray()
       store.catalog.order.forEach { order.pushString(it) }
       Arguments.createMap().apply {
@@ -73,9 +75,9 @@ class LocalLibraryModule(
   }
 
   @ReactMethod
-  fun deleteItem(id: String, promise: Promise) {
+  fun removeFromPhone(id: String, promise: Promise) {
     run(promise) {
-      store.deleteItem(id)
+      store.removeLocalCopy(id)
       null
     }
   }
@@ -91,7 +93,7 @@ class LocalLibraryModule(
     }
   }
 
-  private fun StoredItem.toMap(): WritableMap = Arguments.createMap().apply {
+  private fun StoredItem.toMap(connected: Set<String> = emptySet()): WritableMap = Arguments.createMap().apply {
     val media = store.mediaFile(this@toMap)
     val thumb = store.thumbFile(this@toMap)
     putString("id", id)
@@ -103,7 +105,8 @@ class LocalLibraryModule(
     if (durationMs != null) putDouble("durationMs", durationMs.toDouble())
     putString("fileUri", "file://${media.absolutePath}")
     putString("thumbUri", if (thumb.exists()) "file://${thumb.absolutePath}" else null)
-    putString("state", if (spaceKey == null) "onPhone" else "uploaded")
+    putString("state", if (spaceKey == null) "onPhone" else if (hasLocalCopy) "uploaded" else "cloudOnly")
+    putBoolean("spaceConnected", spaceKey in connected)
     putString("spaceLabel", store.catalog.spaces.firstOrNull { it.key == spaceKey }?.label)
   }
 }

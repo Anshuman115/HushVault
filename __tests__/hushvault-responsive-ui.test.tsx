@@ -91,6 +91,7 @@ test.each([2, 3, 4, 5])(
           thumbUri: null,
           state: 'onPhone',
           spaceLabel: null,
+          spaceConnected: false,
         }}
         index={0}
         columns={columns}
