@@ -1,0 +1,120 @@
+import React from 'react';
+import { AppState, AppStateStatus, Text } from 'react-native';
+import ReactTestRenderer from 'react-test-renderer';
+import App from '../App';
+import { withSystemDialog } from '../src/platform/systemDialog';
+
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
+);
+jest.mock('../src/platform/secureConfig', () => ({
+  loadVaultConfig: jest.fn().mockResolvedValue({}),
+}));
+jest.mock('../src/platform/lockPreferences', () => ({
+  loadLockTimeoutMs: jest.fn().mockResolvedValue(60000),
+  saveLockTimeoutMs: jest.fn(),
+}));
+jest.mock('../src/domain/vaultSession', () => ({
+  biometricUnlockIsAvailable: jest.fn().mockResolvedValue(false),
+  unlockVaultSession: jest.fn().mockResolvedValue({}),
+}));
+jest.mock('../src/screens/MediaDetailScreen', () => ({}));
+jest.mock('../src/screens/SettingsScreen', () => ({}));
+jest.mock('../src/screens/RecoveryKeyScreen', () => ({}));
+jest.mock('../src/screens/VaultScreen', () => {
+  const { Text: T } = require('react-native');
+  return { VaultScreen: () => <T>vault open</T> };
+});
+jest.mock('../src/screens/LockedScreen', () => {
+  const { Text: T } = require('react-native');
+  const { useState } = require('react');
+  return {
+    LockedScreen: ({
+      onUnlock,
+    }: {
+      onUnlock: (p: string) => Promise<void>;
+    }) => {
+      const [error, setError] = useState('');
+      return (
+        <T
+          onPress={() =>
+            onUnlock('pw').then(
+              () => undefined,
+              (e: Error) => setError(e.message),
+            )
+          }
+        >
+          {error || 'locked'}
+        </T>
+      );
+    },
+  };
+});
+
+const listeners = new Set<(state: AppStateStatus) => void>();
+let mounted: ReactTestRenderer.ReactTestRenderer;
+
+function emit(state: AppStateStatus) {
+  listeners.forEach(listener => listener(state));
+}
+
+beforeEach(() => {
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_, handler) => {
+    const listener = handler as (state: AppStateStatus) => void;
+    listeners.add(listener);
+    return { remove: () => listeners.delete(listener) } as never;
+  });
+});
+
+afterEach(async () => {
+  await ReactTestRenderer.act(async () => mounted.unmount());
+  jest.restoreAllMocks();
+});
+
+function texts(renderer: ReactTestRenderer.ReactTestRenderer) {
+  return renderer.root.findAllByType(Text).map(node => node.props.children);
+}
+
+async function renderUnlocked() {
+  let renderer!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => {
+    renderer = mounted = ReactTestRenderer.create(<App />);
+  });
+  await ReactTestRenderer.act(async () => {
+    renderer.root.findByType(Text).props.onPress();
+  });
+  expect(texts(renderer)).toContain('vault open');
+  return renderer;
+}
+
+test('backgrounding while a system dialog is open keeps the vault unlocked', async () => {
+  const renderer = await renderUnlocked();
+  let finishDialog!: () => void;
+  const dialog = withSystemDialog(
+    () => new Promise<void>(resolve => (finishDialog = resolve)),
+  );
+
+  await ReactTestRenderer.act(async () => emit('background'));
+  expect(texts(renderer)).toContain('vault open');
+
+  await ReactTestRenderer.act(async () => {
+    emit('active');
+    finishDialog();
+    await dialog;
+  });
+  await ReactTestRenderer.act(async () => emit('background'));
+  expect(texts(renderer)).toContain('locked');
+});
+
+test('password unlock succeeds after the vault locked from the background', async () => {
+  const renderer = await renderUnlocked();
+  await ReactTestRenderer.act(async () => emit('background'));
+  expect(texts(renderer)).toContain('locked');
+
+  await ReactTestRenderer.act(async () => emit('active'));
+  await ReactTestRenderer.act(async () => {
+    renderer.root.findByType(Text).props.onPress();
+  });
+  expect(texts(renderer)).toContain('vault open');
+});

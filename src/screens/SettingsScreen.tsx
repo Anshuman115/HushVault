@@ -92,7 +92,7 @@ export function SettingsScreen({
         />
       </SurfaceCard>
 
-      <ArchiveLabel>Storage</ArchiveLabel>
+      <ArchiveLabel>Recovery</ArchiveLabel>
       <SurfaceCard padded={false}>
         <SettingRow
           title="Recovery key"

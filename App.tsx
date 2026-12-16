@@ -39,6 +39,7 @@ import {
 import { DEFAULT_LOCK_TIMEOUT_MS } from './src/domain/lockPreferences';
 import type { RootStackParamList } from './src/navigation/types';
 import { createLockGeneration } from './src/domain/lockGeneration';
+import { systemDialogIsOpen } from './src/platform/systemDialog';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const navigationTheme = {
@@ -91,6 +92,13 @@ function App() {
   }
 
   useEffect(() => {
+    const state = AppState.addEventListener('change', next => {
+      foreground.current = next === 'active';
+    });
+    return () => state.remove();
+  }, []);
+
+  useEffect(() => {
     if (!session) return undefined;
     unlockedAt.current = Date.now();
     const timer = setInterval(() => {
@@ -103,12 +111,11 @@ function App() {
       }
     }, 5000);
     const state = AppState.addEventListener('change', next => {
-      if (next !== 'active') {
-        foreground.current = false;
+      if (next !== 'active' && !systemDialogIsOpen()) {
         lockGate.lock();
         setLocked(true);
         setSession(null);
-      } else foreground.current = true;
+      }
     });
     return () => {
       clearInterval(timer);
