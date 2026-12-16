@@ -9,8 +9,6 @@ import {
   readManifest,
   writeManifest,
 } from '../src/repositories/manifestRepository';
-import { LocalDummyStorage } from '../src/storage/LocalDummyStorage';
-import { StorageProvider } from '../src/storage/StorageProvider';
 import { textToBytes } from '../src/crypto/encoding';
 
 const bytes = textToBytes('a private photograph');
@@ -73,38 +71,6 @@ describe('encrypted manifest', () => {
 
     await expect(readManifest(stored, setup.vaultKey)).resolves.toEqual(
       manifest,
-    );
-  });
-});
-
-describe('LocalDummyStorage', () => {
-  let storage: StorageProvider;
-
-  beforeEach(() => {
-    storage = new LocalDummyStorage();
-  });
-
-  it('uploads, downloads, lists, updates metadata, and deletes ciphertext', async () => {
-    await storage.upload('object-1', new Uint8Array([1, 2, 3]), {
-      mimeType: 'image/jpeg',
-    });
-    await storage.setMetadata('object-1', {
-      mimeType: 'image/jpeg',
-      size: '3',
-    });
-
-    await expect(storage.list()).resolves.toEqual(['object-1']);
-    await expect(storage.download('object-1')).resolves.toEqual(
-      new Uint8Array([1, 2, 3]),
-    );
-    await expect(storage.getMetadata('object-1')).resolves.toEqual({
-      mimeType: 'image/jpeg',
-      size: '3',
-    });
-
-    await storage.delete('object-1');
-    await expect(storage.download('object-1')).rejects.toThrow(
-      'Object was not found',
     );
   });
 });

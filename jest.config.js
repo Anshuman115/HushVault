@@ -6,6 +6,5 @@ module.exports = {
     '/node_modules/',
     '/\\.superpowers/',
     '/\\.impeccable/',
-    '/dist-web/',
   ],
 };

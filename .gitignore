@@ -61,8 +61,7 @@ yarn-error.log
 **/Pods/
 /vendor/bundle/
 
-# Web build output and local browser evidence
-dist-web/
+# Local browser evidence
 hushvault-guide-*.png
 
 # Impeccable design working directory (briefs, mocks, review captures)
@@ -70,9 +69,6 @@ hushvault-guide-*.png
 
 # Agent scratch directory (plan ledgers, baseline snapshots, review diffs)
 .superpowers/
-
-# Temporary browser inspection script
-tests/web-inspect.mjs
 
 # Temporary files created by Metro to check the health of the file watcher
 .metro-health-check*

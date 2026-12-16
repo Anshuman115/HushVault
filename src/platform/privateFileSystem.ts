@@ -5,7 +5,6 @@ import { secureRandomBytes } from '../crypto/random';
 
 const vaultRoot = `${RNFS.DocumentDirectoryPath}/HushVaultData`;
 const objectRoot = `${vaultRoot}/objects`;
-const backupRoot = `${vaultRoot}/backups`;
 const previewRoot = `${RNFS.CachesDirectoryPath}/hushvault-preview`;
 
 function absolute(relativePath: string): string {
@@ -17,7 +16,6 @@ function absolute(relativePath: string): string {
 export const privateFileSystem: PrivateFileSystem = {
   async ensureVault() {
     await RNFS.mkdir(objectRoot);
-    await RNFS.mkdir(backupRoot);
     const nomedia = `${vaultRoot}/.nomedia`;
     if (!(await RNFS.exists(nomedia)))
       await RNFS.writeFile(nomedia, '', 'utf8');
@@ -38,9 +36,6 @@ export const privateFileSystem: PrivateFileSystem = {
   async delete(relativePath) {
     const path = absolute(relativePath);
     if (await RNFS.exists(path)) await RNFS.unlink(path);
-  },
-  fileUri(relativePath) {
-    return `file://${absolute(relativePath)}`;
   },
 };
 

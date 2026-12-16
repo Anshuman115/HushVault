@@ -1,7 +1,7 @@
 {
   "extends": "@react-native/typescript-config",
   "compilerOptions": {
-    "moduleSuffixes": [".web", ""],
+    "types": ["jest", "node"],
     "lib": ["ES2022", "DOM"]
   },
   "include": ["**/*.ts", "**/*.tsx"],

@@ -22,7 +22,6 @@ import { pickFileBytes, pickMedia } from '../platform/mediaPicker';
 import { getMediaDurationMs } from '../platform/mediaDuration';
 import { bytesToDataUri } from '../platform/privateFileSystem';
 import { VaultItem } from '../repositories/manifestRepository';
-import { queueConfiguredAutomaticPhotoBackup } from '../backup/automaticBackup';
 import {
   GallerySort,
   reorderVisible,
@@ -49,27 +48,6 @@ export function VaultScreen({ session, onLock, onSettings, onOpen }: Props) {
   const [busy, setBusy] = useState(false);
   const [sortMode, setSortMode] = useState<GallerySort>('date-desc');
   const [customOrder, setCustomOrder] = useState<string[]>([]);
-  const [backupNotice, setBackupNotice] = useState<string | null>(null);
-
-  const queueAutomaticBackup = useCallback(async () => {
-    try {
-      const result = await queueConfiguredAutomaticPhotoBackup({
-        repository: session.repository,
-      });
-      if (result.status === 'queued')
-        setBackupNotice(
-          'Photos prepared for encrypted background backup. Android will transfer them when the destination is available.',
-        );
-      else if (result.status === 'unavailable')
-        setBackupNotice(
-          result.message ??
-            'Automatic photo backup is unavailable on this device.',
-        );
-      else setBackupNotice(null);
-    } catch {
-      setBackupNotice('Automatic photo backup is unavailable right now.');
-    }
-  }, [session]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -114,17 +92,12 @@ export function VaultScreen({ session, onLock, onSettings, onOpen }: Props) {
     refresh();
   }, [refresh]);
 
-  useEffect(() => {
-    queueAutomaticBackup().catch(() => undefined);
-  }, [queueAutomaticBackup]);
-
   async function importMedia() {
     setBusy(true);
     try {
       const picked = await pickMedia();
       let imported = 0;
       let duplicates = 0;
-      let importedPhotos = false;
       for (const file of picked) {
         const validation = validateImport(file);
         if (!validation.ok) {
@@ -144,11 +117,9 @@ export function VaultScreen({ session, onLock, onSettings, onOpen }: Props) {
         if (result.duplicate) duplicates += 1;
         else {
           imported += 1;
-          importedPhotos ||= validation.kind === 'image';
         }
       }
       await refresh();
-      if (importedPhotos) await queueAutomaticBackup();
       if (duplicates)
         Alert.alert(
           'Already in your vault',
@@ -280,14 +251,6 @@ export function VaultScreen({ session, onLock, onSettings, onOpen }: Props) {
                   } stored securely on this device.`
                 : 'Your private media, kept safe.'}
             </Text>
-            {backupNotice ? (
-              <Text
-                accessibilityLabel="Automatic backup status"
-                style={styles.backupNotice}
-              >
-                {backupNotice}
-              </Text>
-            ) : null}
             <View style={styles.tabs}>
               <View style={styles.tabsFill}>
                 <PillTabs
@@ -502,12 +465,6 @@ const styles = StyleSheet.create({
   },
   title: { ...type.display, color: colors.textDark, fontSize: 30 },
   subtitle: { ...type.body, color: colors.muted, marginTop: 5 },
-  backupNotice: {
-    ...type.data,
-    color: colors.muted,
-    marginTop: 8,
-    lineHeight: 18,
-  },
   tabs: {
     marginTop: 22,
     marginBottom: 16,

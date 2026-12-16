@@ -2,7 +2,7 @@ import { sha256 } from '@noble/hashes/sha2';
 import { bytesToBase64, textToBytes } from '../crypto/encoding';
 import { RandomBytes, secureRandomBytes } from '../crypto/random';
 
-export type OAuthProviderId = 'google-drive' | 'dropbox' | 'onedrive' | 'box';
+export type OAuthProviderId = 'google-drive' | 'dropbox' | 'onedrive';
 
 export type OAuthClientConfig = {
   providerId: OAuthProviderId;

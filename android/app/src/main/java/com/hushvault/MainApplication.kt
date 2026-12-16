@@ -10,15 +10,6 @@ import com.facebook.react.ReactPackage
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.facebook.react.defaults.DefaultReactNativeHost
 import com.hushvault.providers.GoogleDriveAuthPackage
-import com.hushvault.providers.FolderBackupPackage
-import com.hushvault.providers.DropboxAuthPackage
-import com.hushvault.providers.MicrosoftAuthPackage
-import com.hushvault.backup.BackupConsentRequiredException
-import com.hushvault.backup.BackupQueuePackage
-import com.hushvault.backup.BackupTransportFactory
-import com.hushvault.backup.BackupTransportRegistry
-import com.hushvault.backup.FolderBackupConfig
-import com.hushvault.backup.FolderBackupTransport
 import com.hushvault.media.MediaDurationPackage
 
 class MainApplication : Application(), ReactApplication {
@@ -28,10 +19,6 @@ class MainApplication : Application(), ReactApplication {
         override fun getPackages(): List<ReactPackage> =
             PackageList(this).packages.apply {
               add(GoogleDriveAuthPackage())
-              add(FolderBackupPackage())
-              add(DropboxAuthPackage())
-              add(MicrosoftAuthPackage())
-              add(BackupQueuePackage())
               add(MediaDurationPackage())
             }
 
@@ -48,17 +35,6 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
-    BackupTransportRegistry.install(
-      BackupTransportFactory { context, connectionId ->
-        if (FolderBackupConfig.isConfigured(context, connectionId)) {
-          FolderBackupTransport(context, connectionId)
-        } else {
-          throw BackupConsentRequiredException(
-            "No background provider transport is configured",
-          )
-        }
-      },
-    )
     loadReactNative(this)
   }
 }

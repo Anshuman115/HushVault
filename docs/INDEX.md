@@ -10,4 +10,4 @@
 - [Requirement audit](AUDIT.md)
 - [Changelog](CHANGELOG.md)
 
-HushVault shares its React Native UI between Android and a browser target. Android uses app-private files, Keystore, and biometrics. The browser uses IndexedDB and browser file input. Cloud connector work is deliberately bounded to interfaces and honest configuration errors until provider credentials and integration testing are available.
+HushVault is an Android app. It uses app-private files, Keystore, and biometrics, and keeps media on the device.

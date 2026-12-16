@@ -20,10 +20,7 @@ import { LockedScreen } from './src/screens/LockedScreen';
 import { VaultScreen } from './src/screens/VaultScreen';
 import { MediaDetailScreen } from './src/screens/MediaDetailScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
-import { ProviderSetupScreen } from './src/screens/ProviderSetupScreen';
 import { RecoveryKeyScreen } from './src/screens/RecoveryKeyScreen';
-import { BackupScreen } from './src/screens/BackupScreen';
-import { RestoreScreen } from './src/screens/RestoreScreen';
 import { BrandMark } from './src/components/BrandMark';
 import { colors } from './src/theme';
 import {
@@ -41,7 +38,6 @@ import {
 } from './src/platform/lockPreferences';
 import { DEFAULT_LOCK_TIMEOUT_MS } from './src/domain/lockPreferences';
 import type { RootStackParamList } from './src/navigation/types';
-import { WebVaultApp } from './src/platform/WebVaultApp';
 import { createLockGeneration } from './src/domain/lockGeneration';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -197,13 +193,6 @@ function App() {
           onUnlock={unlock}
           onBiometric={biometric}
         />
-      ) : Platform.OS === 'web' ? (
-        <WebVaultApp
-          session={session}
-          onLock={lock}
-          timeoutMs={lockTimeoutMs}
-          onTimeoutChange={setLockTimeoutMs}
-        />
       ) : (
         <NavigationContainer ref={navigationRef} theme={navigationTheme}>
           <Stack.Navigator
@@ -241,32 +230,9 @@ function App() {
                 />
               )}
             </Stack.Screen>
-            <Stack.Screen name="ProviderSetup">
-              {props => (
-                <ProviderSetupScreen
-                  {...props}
-                  session={session}
-                  onLock={lock}
-                />
-              )}
-            </Stack.Screen>
             <Stack.Screen name="RecoveryKey">
               {props => (
                 <RecoveryKeyScreen {...props} session={session} onLock={lock} />
-              )}
-            </Stack.Screen>
-            <Stack.Screen name="Backup">
-              {props => (
-                <BackupScreen
-                  session={session}
-                  onLock={lock}
-                  onBack={() => props.navigation.goBack()}
-                />
-              )}
-            </Stack.Screen>
-            <Stack.Screen name="Restore">
-              {props => (
-                <RestoreScreen {...props} session={session} onLock={lock} />
               )}
             </Stack.Screen>
           </Stack.Navigator>

@@ -90,10 +90,6 @@ export function WelcomeScreen({
               icon={<Icon name="fingerprint" size={18} color={colors.brand} />}
               label="Unlock with biometrics"
             />
-            <PrivacyFact
-              icon={<Icon name="cloud" size={18} color={colors.brand} />}
-              label="Optional encrypted backup"
-            />
           </View>
           <Text style={styles.quote}>
             Some memories{'\n'}are meant to stay yours.

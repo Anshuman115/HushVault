@@ -7,7 +7,6 @@ import { WelcomeScreen } from '../src/screens/WelcomeScreen';
 import { SettingRow } from '../src/components/SettingRow';
 import { VaultCard } from '../src/components/VaultCard';
 import { Field } from '../src/components/Field';
-import { ProviderMark } from '../src/components/ProviderMark';
 
 async function render(element: React.ReactElement) {
   let tree!: ReactTestRenderer;
@@ -48,7 +47,10 @@ test('welcome and create screens scroll and preserve system bar insets', async (
 
 test('settings rows retain inner padding and shrinkable copy', async () => {
   const tree = await render(
-    <SettingRow title="Cloud Backup" detail="Optional encrypted backup" />,
+    <SettingRow
+      title="Recovery key"
+      detail="Create a one-time offline unlock key"
+    />,
   );
   const styles = tree.root
     .findAllByType(View)
@@ -99,21 +101,6 @@ test.each([2, 3, 4, 5])(
     );
   },
 );
-
-test('provider marks render for all supported remote choices', async () => {
-  for (const name of [
-    'Google Drive',
-    'Dropbox',
-    'WebDAV',
-    'S3 compatible storage',
-  ]) {
-    const tree = await render(<ProviderMark name={name} />);
-    expect(tree.toJSON()).not.toBeNull();
-    expect(
-      tree.root.findByProps({ accessibilityLabel: `${name} provider mark` }),
-    ).toBeTruthy();
-  }
-});
 
 test('connection inputs expose their labels to assistive technology', async () => {
   const tree = await render(

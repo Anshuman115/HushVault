@@ -13,8 +13,6 @@ import {
 import { ScreenProps } from '../navigation/types';
 import { colors, spacing, type } from '../theme';
 import { lockTimeoutLabel, nextLockTimeoutMs } from '../domain/lockPreferences';
-import { syncAllItems } from '../storage/sync';
-import { configuredProviderForSync } from '../storage/providerRuntime';
 
 export function SettingsScreen({
   navigation,
@@ -28,7 +26,6 @@ export function SettingsScreen({
 }) {
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [biometric, setBiometric] = useState(false);
-  const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
     biometricUnlockIsAvailable()
@@ -48,41 +45,6 @@ export function SettingsScreen({
           ? error.message
           : 'Set up a screen lock on this device first.',
       );
-    }
-  }
-
-  async function syncNow() {
-    setSyncing(true);
-    try {
-      const resolved = await configuredProviderForSync();
-      if (!resolved) {
-        Alert.alert('No provider configured', 'Set up cloud backup first.');
-        return;
-      }
-      const summary = await syncAllItems(session.repository, resolved.provider);
-      if (summary.failed === 0)
-        Alert.alert(
-          'Backup complete',
-          `${summary.succeeded} item${
-            summary.succeeded === 1 ? '' : 's'
-          } sent to ${resolved.label}.`,
-        );
-      else
-        Alert.alert(
-          'Backup finished with errors',
-          `${summary.succeeded} succeeded, ${summary.failed} failed. ${
-            summary.firstError ?? ''
-          }`,
-        );
-    } catch (error) {
-      Alert.alert(
-        'Backup failed',
-        error instanceof Error
-          ? error.message
-          : 'Could not reach the provider.',
-      );
-    } finally {
-      setSyncing(false);
     }
   }
 
@@ -133,40 +95,10 @@ export function SettingsScreen({
       <ArchiveLabel>Storage</ArchiveLabel>
       <SurfaceCard padded={false}>
         <SettingRow
-          title="Cloud Backup"
-          detail="Optional encrypted backup"
-          onPress={() => navigation.navigate('ProviderSetup')}
-          control={<Icon name="cloud" size={20} color={colors.brand} />}
-        />
-        <SettingRow
           title="Recovery key"
           detail="Create a one-time offline unlock key"
           onPress={() => navigation.navigate('RecoveryKey')}
           control={<Icon name="key" size={19} color={colors.brand} />}
-        />
-        <SettingRow
-          title="Sync now"
-          detail={
-            syncing
-              ? 'Sending encrypted objects...'
-              : 'Send a fresh encrypted backup.'
-          }
-          onPress={syncNow}
-          control={<Icon name="sync" size={19} color={colors.brand} />}
-          hideDivider
-        />
-        <SettingRow
-          title="Backup controls"
-          detail="Choose photos or videos manually"
-          onPress={() => navigation.navigate('Backup')}
-          control={<Icon name="sync" size={19} color={colors.brand} />}
-          hideDivider
-        />
-        <SettingRow
-          title="Restore history"
-          detail="Inspect an older encrypted snapshot safely"
-          onPress={() => navigation.navigate('Restore')}
-          control={<Icon name="clock" size={19} color={colors.brand} />}
           hideDivider
         />
       </SurfaceCard>

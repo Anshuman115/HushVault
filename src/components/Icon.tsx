@@ -13,10 +13,7 @@ export type IconName =
   | 'settings'
   | 'back'
   | 'trash'
-  | 'cloud'
-  | 'sync'
   | 'fingerprint'
-  | 'clock'
   | 'key'
   | 'shield'
   | 'eye'
@@ -132,20 +129,6 @@ export function Icon({
           <Line x1="13.7" y1="10" x2="13.7" y2="16.8" {...common} />
         </>
       ) : null}
-      {name === 'cloud' ? (
-        <Path
-          d="M7 18.5a4 4 0 0 1-.4-8 5.2 5.2 0 0 1 10.1 1.2A3.5 3.5 0 0 1 16.8 18.5z"
-          {...common}
-        />
-      ) : null}
-      {name === 'sync' ? (
-        <>
-          <Path d="M20 11.5A8 8 0 0 0 6.2 6.3L4 8.4" {...common} />
-          <Path d="M4 4.5v4h4" {...common} />
-          <Path d="M4 12.5a8 8 0 0 0 13.8 5.2l2.2-2.1" {...common} />
-          <Path d="M20 19.5v-4h-4" {...common} />
-        </>
-      ) : null}
       {name === 'fingerprint' ? (
         <>
           <Path d="M12 3.5a8.5 8.5 0 0 0-8.5 8.5" {...common} />
@@ -153,12 +136,6 @@ export function Icon({
           <Path d="M7 12a5 5 0 0 1 10 0v2" {...common} />
           <Path d="M9.8 12a2.2 2.2 0 0 1 4.4 0v4.5" {...common} />
           <Path d="M7 15.5v2.2M17 17.5V20" {...common} />
-        </>
-      ) : null}
-      {name === 'clock' ? (
-        <>
-          <Circle cx="12" cy="12" r="8.5" {...common} />
-          <Path d="M12 7v5.3l3.4 2" {...common} />
         </>
       ) : null}
       {name === 'key' ? (

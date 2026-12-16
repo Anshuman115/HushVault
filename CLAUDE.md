@@ -1,6 +1,6 @@
 # HushVault
 
-Private photo and video vault for Android, built with React Native 0.81 and TypeScript, with Kotlin native modules. Media lives on the phone behind an app lock (password or fingerprint). Copies sent to the user's own cloud accounts (Google Drive, Dropbox, OneDrive) are encrypted on the device first. There is no backend and no HushVault account.
+Private photo and video vault for Android, built with React Native 0.81 and TypeScript, with Kotlin native modules. Media lives on the phone behind an app lock (password or fingerprint). There is no backend and no HushVault account.
 
 ## Commands
 
@@ -19,7 +19,7 @@ Private photo and video vault for Android, built with React Native 0.81 and Type
 - `src/domain`: pure app logic with no React or native imports.
 - `src/crypto`: vault key derivation (scrypt), AES-256-GCM envelopes, recovery key.
 - `src/repositories`: the local vault store.
-- `src/auth`, `src/providers`, `src/storage`: cloud account sign-in and storage adapters.
+- `src/auth`: OAuth PKCE helpers.
 - `src/platform`: thin wrappers over native modules and React Native libraries.
 - `android/app/src/main/java/com/hushvault`: Kotlin native modules, registered in `MainApplication.kt`.
 - `__tests__`: Jest tests, `<area>.test.ts(x)`.
@@ -44,4 +44,3 @@ Private photo and video vault for Android, built with React Native 0.81 and Type
 
 - Test behavior through public surfaces: render screens with `@testing-library/react-native`, call module APIs, assert what the user sees or what lands in storage.
 - Replace native modules with `jest.mock` fakes; see existing tests in `__tests__` for the pattern.
-- Storage adapters are tested against local Node HTTP servers that speak the provider's API, not against mocked fetch calls.

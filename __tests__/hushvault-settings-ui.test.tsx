@@ -12,17 +12,11 @@ function renderWithInsets(element: React.ReactElement) {
   );
 }
 
-jest.mock('../src/platform/providerConfig', () => ({
-  loadProviderConfig: jest.fn(async () => ({ type: 'none' })),
-  saveProviderConfig: jest.fn(),
-}));
 jest.mock('../src/domain/vaultSession', () => ({
   biometricUnlockIsAvailable: jest.fn(async () => false),
   enableBiometricUnlock: jest.fn(),
   disableBiometricUnlock: jest.fn(),
 }));
-jest.mock('../src/storage/connectors', () => ({}));
-jest.mock('../src/storage/sync', () => ({ syncAllItems: jest.fn() }));
 
 import { SettingsScreen } from '../src/screens/SettingsScreen';
 
@@ -45,6 +39,6 @@ test('settings uses HushVault security, storage, and appearance groups', async (
   });
   if (!renderer) throw new Error('Renderer was not created');
   expect(renderer.root.findByProps({ children: 'Security' })).toBeTruthy();
-  expect(renderer.root.findByProps({ children: 'Cloud Backup' })).toBeTruthy();
+  expect(renderer.root.findByProps({ children: 'Recovery key' })).toBeTruthy();
   expect(renderer.root.findByProps({ children: 'Appearance' })).toBeTruthy();
 });

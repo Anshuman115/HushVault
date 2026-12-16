@@ -1,4 +1,4 @@
-import { bytesToBase64, textToBytes } from '../crypto/encoding';
+import { bytesToBase64 } from '../crypto/encoding';
 import {
   createManifest,
   readManifest,
@@ -12,13 +12,10 @@ import {
   digestBytes,
   createObjectEnvelope,
   decryptObject,
-  encryptBytes,
   ObjectEnvelope,
 } from '../crypto/vault';
 import { secureRandomBytes } from '../crypto/random';
 import { ImportValidation, validateImport } from '../domain/importValidation';
-import type { EncryptedFileReference } from '../backup/autoPhotoBackup';
-import type { CiphertextReference } from '../backup/contracts';
 
 export interface PrivateFileSystem {
   ensureVault(): Promise<void>;
@@ -26,7 +23,6 @@ export interface PrivateFileSystem {
   readText(path: string): Promise<string>;
   exists(path: string): Promise<boolean>;
   delete(path: string): Promise<void>;
-  fileUri?(path: string): string;
 }
 
 export type ImportBytes = {
@@ -127,13 +123,6 @@ export class VaultRepository {
     return { duplicate: false, item };
   }
 
-  async readEncryptedObject(id: string): Promise<Uint8Array> {
-    await this.ensureLoaded();
-    if (!this.manifest!.items.some(item => item.id === id))
-      throw new Error('Vault item was not found');
-    return textToBytes(await this.files.readText(this.objectPath(id)));
-  }
-
   async getRevisionSequence(): Promise<number> {
     await this.ensureLoaded();
     return Math.max(
@@ -144,102 +133,6 @@ export class VaultRepository {
           : 0,
       ),
     );
-  }
-
-  async getEncryptedFileReferences(): Promise<EncryptedFileReference[]> {
-    await this.ensureLoaded();
-    return Promise.all(
-      (this.manifest!.items as PersistedVaultItem[]).map(async item => {
-        const revisionId = item.revisionId ?? item.id;
-        const payload = await this.files.readText(this.objectPath(item.id));
-        const bytes = textToBytes(payload);
-        const uri = this.files.fileUri?.(this.objectPath(item.id));
-        if (!uri)
-          throw new Error('Background backup is unavailable on this device');
-        return {
-          sequence: item.revisionSequence ?? 0,
-          itemId: item.id,
-          revisionId,
-          kind: item.mimeType.startsWith('image/') ? 'photo' : 'video',
-          reason: 'import',
-          ciphertext: {
-            key: `objects/${item.id}`,
-            uri,
-            length: bytes.length,
-            ciphertextDigest: digestBytes(bytes),
-          },
-        } as EncryptedFileReference;
-      }),
-    );
-  }
-
-  /**
-   * Stores a destination-specific encrypted recovery snapshot. The native
-   * worker receives only the resulting local ciphertext file reference.
-   */
-  async createEncryptedBackupSnapshot(
-    connectionId: string,
-    generation: number,
-    references: ReadonlyArray<EncryptedFileReference>,
-  ): Promise<CiphertextReference> {
-    await this.ensureLoaded();
-    if (!connectionId || !Number.isInteger(generation) || generation < 0)
-      throw new Error('Background backup configuration is invalid');
-    const snapshotMaterial = [
-      connectionId,
-      String(generation),
-      ...references.map(reference => {
-        const digest =
-          'ciphertext' in reference
-            ? reference.ciphertext.ciphertextDigest
-            : reference.ciphertextDigest;
-        return [
-          reference.itemId,
-          reference.revisionId,
-          String(reference.sequence),
-          digest,
-        ].join(':');
-      }),
-    ].join('|');
-    const snapshotId = digestBytes(textToBytes(snapshotMaterial))
-      .replaceAll('+', '-')
-      .replaceAll('/', '_')
-      .replaceAll('=', '')
-      .slice(0, 96);
-    const snapshot = {
-      version: 1,
-      connectionId,
-      generation,
-      revisions: references.map(reference => ({
-        sequence: reference.sequence,
-        itemId: reference.itemId,
-        revisionId: reference.revisionId,
-        kind: reference.kind,
-        reason: reference.reason,
-        ciphertextDigest:
-          'ciphertext' in reference
-            ? reference.ciphertext.ciphertextDigest
-            : reference.ciphertextDigest,
-      })),
-    };
-    const envelope = await encryptBytes(
-      textToBytes(JSON.stringify(snapshot)),
-      this.vaultKey,
-      `hushvault-backup-snapshot:${connectionId}:${generation}`,
-    );
-    const path = `backups/${snapshotId}.vbx`;
-    const payload = JSON.stringify(envelope);
-    const bytes = textToBytes(payload);
-    await this.files.writeTextAtomic(path, payload);
-    const uri = this.files.fileUri?.(path);
-    if (!uri)
-      throw new Error('Background backup is unavailable on this device');
-    return {
-      key: `snapshots/${snapshotId}`,
-      uri,
-      length: bytes.length,
-      ciphertextDigest: digestBytes(bytes),
-    };
   }
 
   async readBytes(id: string): Promise<Uint8Array> {

@@ -33,15 +33,6 @@ const OAUTH_CLIENTS: Record<OAuthProviderId, OAuthClientConfig> = {
     scopes: ['Files.ReadWrite.AppFolder', 'User.Read', 'offline_access'],
     tokenAuthStyle: 'body',
   },
-  box: {
-    providerId: 'box',
-    authorizationEndpoint: 'https://account.box.com/api/oauth2/authorize',
-    tokenEndpoint: 'https://api.box.com/oauth2/token',
-    clientId: '',
-    redirectUri,
-    scopes: [],
-    tokenAuthStyle: 'body',
-  },
 };
 
 export function getOAuthClient(providerId: OAuthProviderId): OAuthClientConfig {
