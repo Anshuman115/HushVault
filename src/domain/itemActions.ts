@@ -8,7 +8,7 @@ export type ItemAction =
   | 'deleteFromBoth';
 
 /** Why an action does not apply to an item. */
-export type SkipReason =
+type SkipReason =
   | 'uploading'
   | 'uploadRunning'
   | 'alreadyInCloud'
@@ -18,7 +18,7 @@ export type SkipReason =
 
 type ActionItem = Pick<LibraryItem, 'id' | 'state' | 'spaceConnected'>;
 
-export type RunState = {
+type RunState = {
   /** An upload run is active. */
   active: boolean;
   /** The item is in the active run, waiting or being sent. */
@@ -26,7 +26,7 @@ export type RunState = {
 };
 
 /** The one availability rule: null when `action` applies to the item. */
-export function skipReason(
+function skipReason(
   action: ItemAction,
   item: Pick<LibraryItem, 'state' | 'spaceConnected'>,
   run: RunState,
@@ -66,7 +66,7 @@ export function availableActions(
   };
 }
 
-export type Eligibility = {
+type Eligibility = {
   ids: string[];
   skipped: number;
   reasons: Partial<Record<SkipReason, number>>;

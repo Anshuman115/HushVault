@@ -12,7 +12,7 @@ export const GALLERY_SORTS = [
 
 export type GallerySort = (typeof GALLERY_SORTS)[number];
 
-export type GalleryItem = {
+type GalleryItem = {
   id: string;
   name: string;
   size: number;

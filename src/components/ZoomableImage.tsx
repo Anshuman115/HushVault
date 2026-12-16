@@ -168,6 +168,7 @@ export function ZoomableImage({
           <Animated.Image
             accessibilityLabel={label}
             source={{ uri }}
+            resizeMethod="scale"
             style={[{ width: fitWidth, height: fitHeight }, style]}
           />
         ) : null}

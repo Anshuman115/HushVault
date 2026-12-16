@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { BackHandler, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BrandMark } from '../components/BrandMark';
 import { Button } from '../components/Button';
@@ -22,6 +22,19 @@ export function WelcomeScreen({ onOpenExisting, onCreate }: Props) {
   const [busy, setBusy] = useState(false);
   const [passwordError, setPasswordError] = useState('');
   const [confirmationError, setConfirmationError] = useState('');
+
+  // Back leaves the Create form before it leaves the app.
+  useEffect(() => {
+    if (!creating) return undefined;
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        setCreating(false);
+        return true;
+      },
+    );
+    return () => subscription.remove();
+  }, [creating]);
 
   function clearErrors() {
     setPasswordError('');

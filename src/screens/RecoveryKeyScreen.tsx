@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Button } from '../components/Button';
 import { ScrollPage } from '../components/ScrollPage';
 import { TextField } from '../components/TextField';
+import { useToast } from '../components/Toast';
 import { useStyles } from '../components/useTheme';
 import { formatRecoveryKey, parseRecoveryKey } from '../crypto/recovery';
 import { saveRecoveryKeyToFile } from '../platform/recoveryKeyExport';
@@ -17,6 +18,7 @@ export function RecoveryKeyScreen({
   onDone: () => Promise<void>;
 }) {
   const styles = useStyles(makeStyles);
+  const toast = useToast();
   const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -25,16 +27,10 @@ export function RecoveryKeyScreen({
     setSaving(true);
     try {
       if (await saveRecoveryKeyToFile(recoveryKey)) {
-        Alert.alert(
-          'Recovery key saved',
-          'Keep the text file somewhere secure.',
-        );
+        toast('Recovery key saved. Keep the text file somewhere secure.');
       }
     } catch (error) {
-      Alert.alert(
-        'Could not save recovery key',
-        error instanceof Error ? error.message : 'Try again.',
-      );
+      toast(error instanceof Error ? error.message : 'Try again.');
     } finally {
       setSaving(false);
     }
@@ -45,10 +41,7 @@ export function RecoveryKeyScreen({
     try {
       await onDone();
     } catch (error) {
-      Alert.alert(
-        'Could not create vault',
-        error instanceof Error ? error.message : 'Try again.',
-      );
+      toast(error instanceof Error ? error.message : 'Try again.');
       setBusy(false);
     }
   }

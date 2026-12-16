@@ -20,41 +20,22 @@ import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
 import { ZoomableImage } from '../components/ZoomableImage';
 import { markActivity } from '../domain/activity';
-import {
-  availableActions,
-  confirmation,
-  countText,
-  ItemAction,
-  removalMessage,
-} from '../domain/itemActions';
-import { requireRemoved } from '../domain/removalResult';
+import { availableActions, confirmation } from '../domain/itemActions';
 import type { RootStackParamList } from '../navigation/types';
-import {
-  cancelUpload,
-  deleteFromBoth,
-  removeFromCloud,
-  startUpload,
-  UploadStatus,
-  uploadStatus,
-} from '../platform/cloudVault';
-import {
-  LibraryItem,
-  listLibrary,
-  removeFromPhone,
-} from '../platform/localLibrary';
+import { UploadStatus, uploadStatus } from '../platform/cloudVault';
+import { LibraryItem, listLibrary } from '../platform/localLibrary';
+import { RunnableAction, runItemAction } from '../platform/runItemAction';
 import { media, size, space, typography } from '../theme';
 
-type Action = ItemAction | 'cancelUpload';
-
 // Insertion order is the order of the menu.
-const ACTION_LABELS: Record<Action, string> = {
+const ACTION_LABELS: Record<RunnableAction, string> = {
   cancelUpload: 'Cancel upload',
   upload: 'Upload',
   removeFromPhone: 'Remove from phone',
   removeFromCloud: 'Remove from cloud',
   deleteFromBoth: 'Delete from both',
 };
-const actions = Object.keys(ACTION_LABELS) as Action[];
+const actions = Object.keys(ACTION_LABELS) as RunnableAction[];
 
 export function MediaDetailScreen({
   route,
@@ -122,30 +103,18 @@ export function MediaDetailScreen({
     list.current?.scrollToIndex({ index: next, animated: false });
   }
 
-  async function run(action: Action) {
+  async function run(action: RunnableAction) {
     try {
-      if (action === 'upload') {
-        await startUpload([currentId]);
-        toast(`Uploading ${countText(1)}`);
-      } else if (action === 'cancelUpload') {
-        await cancelUpload();
-        toast('Upload cancelled');
-      } else {
-        const remove = { removeFromPhone, removeFromCloud, deleteFromBoth }[
-          action
-        ];
-        const result = await remove([currentId]);
-        requireRemoved(result, 'This item can no longer be changed this way.');
-        toast(removalMessage(action, result));
-        if (action === 'deleteFromBoth') leave(currentId);
-      }
+      const { message, done } = await runItemAction(action, [currentId]);
+      toast(message);
+      if (action === 'deleteFromBoth' && done.length) leave(currentId);
     } catch (error) {
       toast(error instanceof Error ? error.message : 'Try again.');
     }
     await refresh();
   }
 
-  function choose(action: Action) {
+  function choose(action: RunnableAction) {
     setSheet(null);
     if (action === 'deleteFromBoth') setConfirmingDelete(true);
     else run(action);

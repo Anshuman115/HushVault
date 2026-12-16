@@ -1,19 +1,14 @@
 import React from 'react';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
-import { colors } from '../theme';
+import { useTheme } from './useTheme';
+import { size as tokens } from '../theme';
 
 export type IconName =
-  | 'cabinet'
   | 'photo'
   | 'video'
-  | 'lock'
-  | 'unlock'
-  | 'import'
   | 'settings'
   | 'back'
   | 'trash'
-  | 'fingerprint'
-  | 'key'
   | 'eye'
   | 'eyeOff'
   | 'cloudOff'
@@ -43,12 +38,13 @@ type Props = {
 
 export function Icon({
   name,
-  size = 22,
-  color = colors.textDark,
+  size = tokens.icon,
+  color,
   strokeWidth = 1.7,
 }: Props) {
+  const { colors } = useTheme();
   const common = {
-    stroke: color,
+    stroke: color ?? colors.text,
     strokeWidth,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
@@ -61,14 +57,6 @@ export function Icon({
       viewBox="0 0 24 24"
       accessibilityRole="image"
     >
-      {name === 'cabinet' ? (
-        <>
-          <Rect x="5" y="3" width="14" height="18" rx="1.5" {...common} />
-          <Line x1="5" y1="12" x2="19" y2="12" {...common} />
-          <Line x1="10" y1="8" x2="14" y2="8" {...common} />
-          <Line x1="10" y1="16.5" x2="14" y2="16.5" {...common} />
-        </>
-      ) : null}
       {name === 'photo' ? (
         <>
           <Rect x="3.5" y="5" width="17" height="14" rx="1.5" {...common} />
@@ -80,27 +68,6 @@ export function Icon({
         <>
           <Rect x="3" y="6" width="12.5" height="12" rx="1.5" {...common} />
           <Path d="m15.5 10.5 5.5-3v9l-5.5-3" {...common} />
-        </>
-      ) : null}
-      {name === 'lock' ? (
-        <>
-          <Rect x="5" y="10.5" width="14" height="9.5" rx="1.5" {...common} />
-          <Path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" {...common} />
-          <Line x1="12" y1="14.5" x2="12" y2="16.5" {...common} />
-        </>
-      ) : null}
-      {name === 'unlock' ? (
-        <>
-          <Rect x="5" y="10.5" width="14" height="9.5" rx="1.5" {...common} />
-          <Path d="M8 10.5V8a4 4 0 0 1 7.6-1.7" {...common} />
-          <Line x1="12" y1="14.5" x2="12" y2="16.5" {...common} />
-        </>
-      ) : null}
-      {name === 'import' ? (
-        <>
-          <Path d="M12 3.5v11" {...common} />
-          <Path d="m7.5 10 4.5 4.5L16.5 10" {...common} />
-          <Path d="M4.5 18.5h15" {...common} />
         </>
       ) : null}
       {name === 'settings' ? (
@@ -131,22 +98,6 @@ export function Icon({
           />
           <Line x1="10.3" y1="10" x2="10.3" y2="16.8" {...common} />
           <Line x1="13.7" y1="10" x2="13.7" y2="16.8" {...common} />
-        </>
-      ) : null}
-      {name === 'fingerprint' ? (
-        <>
-          <Path d="M12 3.5a8.5 8.5 0 0 0-8.5 8.5" {...common} />
-          <Path d="M20.5 12A8.5 8.5 0 0 0 12 3.5" {...common} />
-          <Path d="M7 12a5 5 0 0 1 10 0v2" {...common} />
-          <Path d="M9.8 12a2.2 2.2 0 0 1 4.4 0v4.5" {...common} />
-          <Path d="M7 15.5v2.2M17 17.5V20" {...common} />
-        </>
-      ) : null}
-      {name === 'key' ? (
-        <>
-          <Circle cx="8" cy="8" r="4" {...common} />
-          <Path d="m11 11 8 8" {...common} />
-          <Path d="m15.5 15.5-2 2 2 2 2-2" {...common} />
         </>
       ) : null}
       {name === 'eye' ? (
@@ -200,9 +151,9 @@ export function Icon({
       {name === 'close' ? <Path d="M6 6l12 12M18 6 6 18" {...common} /> : null}
       {name === 'more' ? (
         <>
-          <Circle cx="12" cy="5.5" r="1.4" {...common} fill={color} />
-          <Circle cx="12" cy="12" r="1.4" {...common} fill={color} />
-          <Circle cx="12" cy="18.5" r="1.4" {...common} fill={color} />
+          <Circle cx="12" cy="5.5" r="1.4" {...common} fill={common.stroke} />
+          <Circle cx="12" cy="12" r="1.4" {...common} fill={common.stroke} />
+          <Circle cx="12" cy="18.5" r="1.4" {...common} fill={common.stroke} />
         </>
       ) : null}
       {name === 'info' ? (

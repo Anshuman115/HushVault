@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert } from 'react-native';
 import { version } from '../../package.json';
 import { ListRow } from '../components/ListRow';
 import { ListSection } from '../components/ListSection';
 import { OptionSheet } from '../components/OptionSheet';
 import { ScrollPage } from '../components/ScrollPage';
+import { useToast } from '../components/Toast';
 import { useTheme } from '../components/useTheme';
 import {
   biometricsAreSupported,
@@ -41,6 +41,7 @@ export function SettingsScreen({
   onTimeoutChange: (timeoutMs: number) => void;
 }) {
   const { mode, setMode } = useTheme();
+  const toast = useToast();
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [biometric, setBiometric] = useState(false);
   const [connected, setConnected] = useState<number | null>(null);
@@ -74,8 +75,7 @@ export function SettingsScreen({
       } else await disableBiometricUnlock();
       setBiometric(value);
     } catch (error) {
-      Alert.alert(
-        'Biometrics unavailable',
+      toast(
         error instanceof Error
           ? error.message
           : 'Set up a screen lock on this device first.',

@@ -1,5 +1,11 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BrandMark } from '../components/BrandMark';
 import { Button } from '../components/Button';
@@ -43,57 +49,58 @@ export function LockedScreen({
   }
 
   return (
-    <ScrollView
-      style={styles.root}
-      contentContainerStyle={[
-        styles.content,
-        { paddingTop: insets.top, paddingBottom: insets.bottom },
-      ]}
-      keyboardShouldPersistTaps="handled"
-    >
-      <View style={styles.column}>
-        <BrandMark />
-        <Text accessibilityRole="header" style={styles.title}>
-          {recovering ? 'Recover vault' : 'Vault locked'}
-        </Text>
-        {recovering ? (
-          <RecoveryForm onSubmit={onRecovery}>
-            <Button
-              label="Use password instead"
-              variant="text"
-              onPress={() => setRecovering(false)}
-            />
-          </RecoveryForm>
-        ) : (
-          <>
-            <PasswordField
-              label="Vault password"
-              value={password}
-              onChangeText={setPassword}
-              placeholder="Enter your password"
-              error={error}
-            />
-            <Button
-              label="Unlock"
-              loading={busy}
-              onPress={() => run(() => onUnlock(password))}
-            />
-            {biometricAvailable ? (
+    <KeyboardAvoidingView behavior="padding" style={styles.root}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: insets.top, paddingBottom: insets.bottom },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.column}>
+          <BrandMark />
+          <Text accessibilityRole="header" style={styles.title}>
+            {recovering ? 'Recover vault' : 'Vault locked'}
+          </Text>
+          {recovering ? (
+            <RecoveryForm onSubmit={onRecovery}>
               <Button
-                label="Use fingerprint"
-                variant="tonal"
-                onPress={() => run(onBiometric)}
+                label="Use password instead"
+                variant="text"
+                onPress={() => setRecovering(false)}
               />
-            ) : null}
-            <Button
-              label="Use recovery key"
-              variant="text"
-              onPress={() => setRecovering(true)}
-            />
-          </>
-        )}
-      </View>
-    </ScrollView>
+            </RecoveryForm>
+          ) : (
+            <>
+              <PasswordField
+                label="Vault password"
+                value={password}
+                onChangeText={setPassword}
+                placeholder="Enter your password"
+                error={error}
+              />
+              <Button
+                label="Unlock"
+                loading={busy}
+                onPress={() => run(() => onUnlock(password))}
+              />
+              {biometricAvailable ? (
+                <Button
+                  label="Use fingerprint"
+                  variant="tonal"
+                  onPress={() => run(onBiometric)}
+                />
+              ) : null}
+              <Button
+                label="Use recovery key"
+                variant="text"
+                onPress={() => setRecovering(true)}
+              />
+            </>
+          )}
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

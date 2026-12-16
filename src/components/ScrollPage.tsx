@@ -1,5 +1,5 @@
 import React, { PropsWithChildren } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, ScrollView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppBar } from './AppBar';
 import { useStyles } from './useTheme';
@@ -16,7 +16,7 @@ export function ScrollPage({ title, onBack, trailing, children }: Props) {
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView behavior="padding" style={styles.root}>
       <AppBar title={title} onBack={onBack} trailing={trailing} />
       <ScrollView
         keyboardShouldPersistTaps="handled"
@@ -24,7 +24,7 @@ export function ScrollPage({ title, onBack, trailing, children }: Props) {
       >
         {children}
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

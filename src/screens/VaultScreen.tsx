@@ -34,23 +34,14 @@ import { useStyles, useTheme } from '../components/useTheme';
 import { GallerySort, reorderVisible, sortItems } from '../domain/galleryOrder';
 import {
   confirmation,
-  countText,
   eligibility,
   ItemAction,
-  removalMessage,
   skippedText,
 } from '../domain/itemActions';
 import { uploadSummary } from '../domain/uploadSummary';
 import {
   acknowledgeUpload,
-  cancelDownload,
   cancelUpload,
-  deleteFromBoth,
-  downloadItem,
-  DownloadStatus,
-  downloadStatus,
-  removeFromCloud,
-  startUpload,
   UploadStatus,
   uploadStatus,
 } from '../platform/cloudVault';
@@ -58,11 +49,11 @@ import {
   importMedia as importLibraryMedia,
   LibraryItem,
   listLibrary,
-  removeFromPhone,
   setLibraryOrder,
 } from '../platform/localLibrary';
 import { pickMedia } from '../platform/mediaPicker';
 import { loadPreferences, savePreferences } from '../platform/preferences';
+import { runItemAction } from '../platform/runItemAction';
 import { Colors, size, space } from '../theme';
 
 type Props = {
@@ -125,25 +116,12 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   const [upload, setUpload] = useState<UploadStatus | null>(null);
-  const [downloading, setDownloading] = useState<LibraryItem | null>(null);
-  const [download, setDownload] = useState<DownloadStatus | null>(null);
-  const activeDownload = useRef<{ cancelled: boolean } | null>(null);
   const uploading = upload?.running ?? false;
   const selecting = selected.size > 0;
 
   useEffect(() => {
     loadPreferences().then(preferences => setSortMode(preferences.gallerySort));
   }, []);
-
-  const stopDownload = useCallback(() => {
-    const run = activeDownload.current;
-    if (!run) return;
-    run.cancelled = true;
-    cancelDownload();
-  }, []);
-
-  // Locking unmounts this screen; the native download must not finish into a vault that is closed.
-  useEffect(() => stopDownload, [stopDownload]);
 
   // Back leaves selection before it leaves the screen.
   useEffect(() => {
@@ -212,24 +190,6 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
     };
   }, [uploading, showFinishedUpload]);
 
-  // Like the upload, the download runs in the native module, so progress is read from it.
-  useEffect(() => {
-    if (!downloading) return undefined;
-    let active = true;
-    const timer = setInterval(async () => {
-      const next = await downloadStatus();
-      if (active) setDownload(next);
-    }, 1000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [downloading]);
-
-  const itemsById = useMemo(
-    () => new Map(items.map(item => [item.id, item])),
-    [items],
-  );
   const filtered = useMemo(
     () =>
       sortItems(items, sortMode, customOrder).filter(
@@ -261,40 +221,6 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
     };
   }, [selectedItems, uploading, runIds]);
 
-  async function openItem(item: LibraryItem) {
-    const ids = filtered.map(shown => shown.id);
-    if (item.state !== 'cloudOnly') {
-      onOpen(item.id, ids);
-      return;
-    }
-    if (downloading) return;
-    if (!item.spaceConnected) {
-      toast(`Connect ${item.spaceLabel} to download`);
-      return;
-    }
-    setDownload(null);
-    setDownloading(item);
-    const run = { cancelled: false };
-    activeDownload.current = run;
-    try {
-      await downloadItem(item.id);
-      if (!run.cancelled) onOpen(item.id, ids);
-    } catch (error) {
-      if (!run.cancelled)
-        setMessage({
-          title: 'Download not finished',
-          message: `${errorText(
-            error,
-            'The download did not finish',
-          )}. Tap the item to try again.`,
-        });
-    } finally {
-      activeDownload.current = null;
-      setDownloading(null);
-      refresh();
-    }
-  }
-
   async function importMedia() {
     if (busy) return;
     setBusy(true);
@@ -313,10 +239,7 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
           .join(', '),
       );
     } catch (error) {
-      setMessage({
-        title: 'Import stopped',
-        message: errorText(error, 'The file could not be imported.'),
-      });
+      toast(errorText(error, 'The file could not be imported.'));
     } finally {
       setBusy(false);
     }
@@ -338,10 +261,7 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
       await setLibraryOrder(nextOrder);
       setCustomOrder(nextOrder);
     } catch (error) {
-      setMessage({
-        title: 'Could not arrange gallery',
-        message: errorText(error, 'Try again.'),
-      });
+      toast(errorText(error, 'Try again.'));
     }
   }
 
@@ -349,23 +269,13 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
     setPending(null);
     setBusy(true);
     try {
-      if (action === 'upload') {
-        await startUpload(ids);
-        setUpload(await uploadStatus());
-        toast(`Uploading ${countText(ids.length)}`);
-      } else {
-        const remove = { removeFromPhone, removeFromCloud, deleteFromBoth }[
-          action
-        ];
-        toast(removalMessage(action, await remove(ids)));
-      }
+      const { message: result } = await runItemAction(action, ids);
+      if (action === 'upload') setUpload(await uploadStatus());
+      toast(result);
       setSelected(new Set());
       await refresh();
     } catch (error) {
-      setMessage({
-        title: action === 'upload' ? 'Upload not started' : 'Not finished',
-        message: errorText(error, 'Try again.'),
-      });
+      toast(errorText(error, 'Try again.'));
     } finally {
       setBusy(false);
     }
@@ -390,7 +300,11 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
   // Tiles are memoized on primitive props, so their handlers keep one identity and read the latest state here.
   const press = useRef<(id: string) => void>(() => undefined);
   press.current = id => {
-    if (!selecting) openItem(itemsById.get(id)!);
+    if (!selecting)
+      onOpen(
+        id,
+        filtered.map(shown => shown.id),
+      );
     else
       setSelected(previous => {
         const next = new Set(previous);
@@ -529,23 +443,6 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
           }
           cancelLabel="Cancel upload"
           onCancel={() => cancelUpload()}
-        />
-      ) : downloading ? (
-        <ProgressStrip
-          label={
-            download && download.totalBytes > 0
-              ? `Downloading, ${Math.floor(
-                  (download.receivedBytes * 100) / download.totalBytes,
-                )}%`
-              : 'Downloading'
-          }
-          value={
-            download && download.totalBytes > 0
-              ? download.receivedBytes / download.totalBytes
-              : undefined
-          }
-          cancelLabel="Cancel download"
-          onCancel={stopDownload}
         />
       ) : null}
       {!loaded ? (

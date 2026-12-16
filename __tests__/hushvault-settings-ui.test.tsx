@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { Alert } from 'react-native';
 import {
   act,
   fireEvent,
@@ -11,6 +10,7 @@ import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { themes } from '../src/theme';
 import { version } from '../package.json';
 import { ThemeProvider } from '../src/components/ThemeProvider';
+import { ToastProvider } from '../src/components/Toast';
 import { SettingsScreen } from '../src/screens/SettingsScreen';
 import {
   biometricsAreSupported,
@@ -59,14 +59,16 @@ function Host({ onLock }: { onLock: () => void }) {
       value={{ top: 24, right: 0, bottom: 24, left: 0 }}
     >
       <ThemeProvider>
-        <SettingsScreen
-          navigation={navigation}
-          route={{ key: 'Settings', name: 'Settings' }}
-          session={session}
-          onLock={onLock}
-          timeoutMs={timeoutMs}
-          onTimeoutChange={setTimeoutMs}
-        />
+        <ToastProvider>
+          <SettingsScreen
+            navigation={navigation}
+            route={{ key: 'Settings', name: 'Settings' }}
+            session={session}
+            onLock={onLock}
+            timeoutMs={timeoutMs}
+            onTimeoutChange={setTimeoutMs}
+          />
+        </ToastProvider>
       </ThemeProvider>
     </SafeAreaInsetsContext.Provider>
   );
@@ -184,19 +186,19 @@ test('turning fingerprint unlock on switches it on once the prompt succeeds', as
   ).toBeChecked();
 });
 
-test('dismissing the turn-on fingerprint prompt keeps the switch off with no alert', async () => {
+test('dismissing the turn-on fingerprint prompt keeps the switch off with no message', async () => {
   jest.mocked(biometricsAreSupported).mockResolvedValueOnce(true);
   jest.mocked(enableBiometricUnlock).mockResolvedValueOnce(false);
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
   await renderSettings();
   await act(async () => {
     fireEvent.press(screen.getByRole('switch', { name: 'Fingerprint unlock' }));
   });
-  expect(alert).not.toHaveBeenCalled();
+  expect(
+    screen.queryByText('Set up a screen lock on this device first.'),
+  ).toBeNull();
   expect(
     screen.getByRole('switch', { name: 'Fingerprint unlock' }),
   ).not.toBeChecked();
-  alert.mockRestore();
 });
 
 test('a fingerprint failure shows its reason and leaves the switch off', async () => {
@@ -204,17 +206,12 @@ test('a fingerprint failure shows its reason and leaves the switch off', async (
   jest
     .mocked(enableBiometricUnlock)
     .mockRejectedValueOnce(new Error('Too many attempts'));
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
   await renderSettings();
   await act(async () => {
     fireEvent.press(screen.getByRole('switch', { name: 'Fingerprint unlock' }));
   });
-  expect(alert).toHaveBeenCalledWith(
-    'Biometrics unavailable',
-    'Too many attempts',
-  );
+  expect(screen.getByText('Too many attempts')).toBeTruthy();
   expect(
     screen.getByRole('switch', { name: 'Fingerprint unlock' }),
   ).not.toBeChecked();
-  alert.mockRestore();
 });

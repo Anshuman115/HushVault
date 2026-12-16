@@ -251,7 +251,9 @@ describe('actions', () => {
     await pressText('Delete from both');
     await pressText('Delete');
 
-    expect(screen.getByText('Drive request failed with 500')).toBeTruthy();
+    expect(
+      screen.getByText('1 failed: Drive request failed with 500'),
+    ).toBeTruthy();
     expect((await listLibrary()).items).toHaveLength(1);
     expect(goBack).not.toHaveBeenCalled();
   });
@@ -348,6 +350,23 @@ describe('Cloud only item', () => {
 
     expect(screen.getByText('Drive request failed with 500')).toBeTruthy();
     expect(screen.getByLabelText('Download')).toBeTruthy();
+  });
+
+  test('Download on an account that is not connected says to connect it', async () => {
+    seedItem({
+      id: 'd',
+      name: 'd.jpg',
+      state: 'cloudOnly',
+      spaceLabel: 'other@example.com',
+    });
+    await renderViewer('d', ['d']);
+
+    await press('Download');
+
+    expect(
+      screen.getByText('Connect other@example.com to download'),
+    ).toBeTruthy();
+    expect(cloud.downloadingId()).toBeNull();
   });
 
   test('leaving the screen cancels the download', async () => {

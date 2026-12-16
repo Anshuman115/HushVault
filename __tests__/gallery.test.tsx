@@ -589,7 +589,6 @@ describe('upload', () => {
 
     await press('Upload all');
 
-    expect(screen.getByText('Upload not started')).toBeTruthy();
     expect(
       screen.getByText('Connect a storage space before uploading.'),
     ).toBeTruthy();
@@ -705,9 +704,8 @@ describe('upload', () => {
   });
 });
 
-describe('download', () => {
-  beforeEach(() => {
-    jest.useFakeTimers();
+describe('Cloud only items', () => {
+  test('tapping a Cloud only tile opens it like any other and starts no download', async () => {
     seedItem({
       id: 'c',
       name: 'c.mp4',
@@ -716,79 +714,12 @@ describe('download', () => {
       spaceLabel: 'me@example.com',
       spaceConnected: true,
     });
-  });
-
-  test('tapping a Cloud only item shows progress and opens it once it is on the phone', async () => {
     const { onOpen } = await renderGallery();
-    expect(screen.getAllByLabelText('Cloud only')).toHaveLength(1);
 
     await press('Video: c.mp4');
-    expect(screen.getByText('Downloading')).toBeTruthy();
-    cloud.setDownloadProgress(50, 200);
-    await act(async () => {
-      jest.advanceTimersByTime(1000);
-      for (let i = 0; i < 5; i += 1) await Promise.resolve();
-    });
-    expect(screen.getByText('Downloading, 25%')).toBeTruthy();
-    expect(onOpen).not.toHaveBeenCalled();
-    await act(async () => cloud.finishDownload());
 
     expect(onOpen).toHaveBeenCalledWith('c', ['c']);
-    expect(screen.queryByLabelText('Cloud only')).toBeNull();
-    expect(screen.queryByText(/Downloading/)).toBeNull();
-  });
-
-  test('a failed download says why and tapping again works; a cancelled one says nothing', async () => {
-    const { onOpen } = await renderGallery();
-
-    await press('Video: c.mp4');
-    await act(async () => cloud.failDownload());
-    expect(
-      screen.getByText(
-        'Drive request failed with 500. Tap the item to try again.',
-      ),
-    ).toBeTruthy();
-    await press('OK');
-
-    await press('Video: c.mp4');
-    await press('Cancel download');
-    expect(screen.queryByText(/Tap the item to try again/)).toBeNull();
-    expect(screen.getAllByLabelText('Cloud only')).toHaveLength(1);
-
-    await press('Video: c.mp4');
-    await act(async () => cloud.finishDownload());
-    expect(onOpen).toHaveBeenCalledWith('c', ['c']);
-  });
-
-  test('a Cloud only item whose account is not connected says to connect it', async () => {
-    seedItem({
-      id: 'd',
-      name: 'd.jpg',
-      state: 'cloudOnly',
-      spaceLabel: 'other@example.com',
-    });
-    const { onOpen } = await renderGallery();
-
-    await press('Photo: d.jpg');
-
-    expect(
-      screen.getByText('Connect other@example.com to download'),
-    ).toBeTruthy();
-    expect(screen.queryByText(/Downloading/)).toBeNull();
-    expect(onOpen).not.toHaveBeenCalled();
-  });
-
-  test('locking while a download runs cancels it and never opens the item', async () => {
-    const { onOpen } = await renderGallery();
-    await press('Video: c.mp4');
-    expect(cloud.downloadingId()).toBe('c');
-
-    screen.unmount();
-    await act(async () => {
-      await Promise.resolve();
-    });
-
     expect(cloud.downloadingId()).toBeNull();
-    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Downloading/)).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { Alert, BackHandler } from 'react-native';
+import { BackHandler } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { OpenVaultScreen } from '../src/screens/OpenVaultScreen';
 import { createVault, unlockVault } from '../src/crypto/vault';
@@ -239,18 +239,17 @@ test('hardware Back goes back and disconnects the account', async () => {
   expect(onBack).toHaveBeenCalledTimes(1);
 });
 
-test('a Google authorization error is shown in an alert and nothing is connected', async () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+test('a Google authorization error is shown on the screen and nothing is connected', async () => {
   setNextConnectError(
     'Google did not allow HushVault to use this account. 403 access_denied',
   );
 
   await connect();
 
-  expect(alert).toHaveBeenCalledWith(
-    'Could not connect',
-    'Google did not allow HushVault to use this account. 403 access_denied',
-  );
+  expect(
+    has(
+      'Google did not allow HushVault to use this account. 403 access_denied',
+    ),
+  ).toBe(true);
   expect(has('Connect Google Drive')).toBe(true);
-  alert.mockRestore();
 });
