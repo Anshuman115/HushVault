@@ -1,9 +1,8 @@
 import React from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 import { act, create, ReactTestRenderer } from 'react-test-renderer';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { WelcomeScreen } from '../src/screens/WelcomeScreen';
-import { VaultCard } from '../src/components/VaultCard';
 import { space } from '../src/theme';
 
 async function render(element: React.ReactElement) {
@@ -37,35 +36,3 @@ test('welcome and create screens scroll and preserve system bar insets', async (
     'handled',
   );
 });
-
-test.each([2, 3, 4, 5])(
-  'partial grid rows preserve %i-column card width',
-  async columns => {
-    const tree = await render(
-      <VaultCard
-        item={{
-          id: 'test',
-          name: 'Test photo.png',
-          kind: 'photo',
-          mimeType: 'image/png',
-          size: 128,
-          takenAt: '2024-01-01T00:00:00.000Z',
-          fileUri: 'file:///library/media/test.png',
-          thumbUri: null,
-          state: 'onPhone',
-          spaceLabel: null,
-          spaceConnected: false,
-        }}
-        index={0}
-        columns={columns}
-        onPress={jest.fn()}
-      />,
-    );
-    const styles = tree.root
-      .findAllByType(View)
-      .map(node => StyleSheet.flatten(node.props.style));
-    expect(styles).toContainEqual(
-      expect.objectContaining({ width: `${100 / columns}%` }),
-    );
-  },
-);

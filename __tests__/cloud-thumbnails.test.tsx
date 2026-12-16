@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { Image, NativeModules } from 'react-native';
-import { VaultCard } from '../src/components/VaultCard';
+import { GalleryTile } from '../src/components/GalleryTile';
 import type { LibraryItem } from '../src/platform/localLibrary';
 import { requestedThumbnails, resetCloud } from './support/fakeCloudVault';
 
@@ -27,7 +27,23 @@ async function render(next: LibraryItem) {
   let renderer!: ReactTestRenderer.ReactTestRenderer;
   await act(async () => {
     renderer = ReactTestRenderer.create(
-      <VaultCard item={next} index={0} onPress={jest.fn()} />,
+      <GalleryTile
+        id={next.id}
+        label={next.name}
+        kind={next.kind}
+        thumbUri={next.thumbUri}
+        fetchThumb={
+          !next.thumbUri && next.state === 'cloudOnly' && next.spaceConnected
+        }
+        durationMs={null}
+        status={null}
+        percent={null}
+        selecting={false}
+        selected={false}
+        edge={100}
+        onPress={jest.fn()}
+        onLongPress={jest.fn()}
+      />,
     );
   });
   return renderer;

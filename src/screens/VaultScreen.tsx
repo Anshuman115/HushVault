@@ -1,82 +1,135 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
-  Alert,
+  BackHandler,
   FlatList,
-  Pressable,
   RefreshControl,
   StyleSheet,
-  Text,
   View,
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LegacyEmptyState as EmptyState } from '../components/LegacyEmptyState';
-import { BrandMark } from '../components/BrandMark';
-import { Icon } from '../components/Icon';
-import { LegacyButton as Button } from '../components/LegacyButton';
-import { PillTabs } from '../components/PillTabs';
-import { VaultCard } from '../components/VaultCard';
-import { colors, type } from '../theme';
+import { ActionBar } from '../components/ActionBar';
+import { AppBar } from '../components/AppBar';
+import { CustomOrderPanel } from '../components/CustomOrderPanel';
+import { Dialog } from '../components/Dialog';
+import { EmptyState } from '../components/EmptyState';
+import { ErrorState } from '../components/ErrorState';
+import { GalleryTile } from '../components/GalleryTile';
+import { IconButton } from '../components/IconButton';
+import { LoadingState } from '../components/LoadingState';
+import { OptionSheet } from '../components/OptionSheet';
+import { ProgressStrip } from '../components/ProgressStrip';
+import { SegmentedControl } from '../components/SegmentedControl';
+import { SelectionBar } from '../components/SelectionBar';
+import { ItemStatus } from '../components/StatusMark';
+import { useToast } from '../components/Toast';
+import { useStyles, useTheme } from '../components/useTheme';
+import { GallerySort, reorderVisible, sortItems } from '../domain/galleryOrder';
 import {
-  importMedia as importLibraryMedia,
-  LibraryItem,
-  listLibrary,
-  setLibraryOrder,
-} from '../platform/localLibrary';
-import { pickMedia } from '../platform/mediaPicker';
+  confirmation,
+  countText,
+  eligibility,
+  ItemAction,
+  removalMessage,
+  skippedText,
+} from '../domain/itemActions';
+import { uploadSummary } from '../domain/uploadSummary';
 import {
   acknowledgeUpload,
   cancelDownload,
   cancelUpload,
+  deleteFromBoth,
   downloadItem,
   DownloadStatus,
   downloadStatus,
+  removeFromCloud,
   startUpload,
   UploadStatus,
   uploadStatus,
 } from '../platform/cloudVault';
-import { uploadSummary } from '../domain/uploadSummary';
-import { GallerySort, reorderVisible, sortItems } from '../domain/galleryOrder';
+import {
+  importMedia as importLibraryMedia,
+  LibraryItem,
+  listLibrary,
+  removeFromPhone,
+  setLibraryOrder,
+} from '../platform/localLibrary';
+import { pickMedia } from '../platform/mediaPicker';
 import { loadPreferences, savePreferences } from '../platform/preferences';
+import { Colors, size, space } from '../theme';
 
 type Props = {
-  onLock: () => void;
   onSettings: () => void;
   onOpen: (id: string) => void;
 };
 type Filter = 'all' | 'photo' | 'video';
+type Message = { title: string; message: string };
+type Pending = Message & {
+  action: Exclude<ItemAction, 'upload'>;
+  ids: string[];
+  confirmLabel: string;
+};
 
-const sortOptions: Array<{ text: string; value: GallerySort }> = [
-  { text: 'Newest first', value: 'date-desc' },
-  { text: 'Oldest first', value: 'date-asc' },
-  { text: 'Name A to Z', value: 'name-asc' },
-  { text: 'Name Z to A', value: 'name-desc' },
-  { text: 'Largest first', value: 'size-desc' },
-  { text: 'Smallest first', value: 'size-asc' },
-  { text: 'Longest video first', value: 'duration-desc' },
-  { text: 'Shortest video first', value: 'duration-asc' },
-  { text: 'Custom order', value: 'custom' },
+const TILE_GAP = 2;
+const WIDE_SCREEN_DP = 600;
+
+const filterOptions: Array<{ label: string; value: Filter }> = [
+  { label: 'All', value: 'all' },
+  { label: 'Photos', value: 'photo' },
+  { label: 'Videos', value: 'video' },
 ];
 
-export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
-  const { width, height } = useWindowDimensions();
+const sortOptions: Array<{ label: string; value: GallerySort }> = [
+  { label: 'Newest first', value: 'date-desc' },
+  { label: 'Oldest first', value: 'date-asc' },
+  { label: 'Name A to Z', value: 'name-asc' },
+  { label: 'Name Z to A', value: 'name-desc' },
+  { label: 'Largest first', value: 'size-desc' },
+  { label: 'Smallest first', value: 'size-asc' },
+  { label: 'Longest first', value: 'duration-desc' },
+  { label: 'Shortest first', value: 'duration-asc' },
+  { label: 'Custom', value: 'custom' },
+];
+
+const noRunIds: ReadonlySet<string> = new Set();
+
+function errorText(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback;
+}
+
+export function VaultScreen({ onSettings, onOpen }: Props) {
+  const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const isLandscape = width > height;
-  const columns = width >= 1100 ? 5 : width >= 800 ? 4 : width >= 520 ? 3 : 2;
+  const { colors } = useTheme();
+  const styles = useStyles(makeStyles);
+  const toast = useToast();
+  const columns = width >= WIDE_SCREEN_DP ? 5 : 3;
+  const edge = Math.floor((width - TILE_GAP * (columns - 1)) / columns);
   const [items, setItems] = useState<LibraryItem[]>([]);
-  const [notice, setNotice] = useState('');
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
-  const [refreshing, setRefreshing] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sortMode, setSortMode] = useState<GallerySort>('date-desc');
   const [sortOpen, setSortOpen] = useState(false);
   const [customOrder, setCustomOrder] = useState<string[]>([]);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
   const [upload, setUpload] = useState<UploadStatus | null>(null);
-  const uploading = upload?.running ?? false;
   const [downloading, setDownloading] = useState<LibraryItem | null>(null);
   const [download, setDownload] = useState<DownloadStatus | null>(null);
   const activeDownload = useRef<{ cancelled: boolean } | null>(null);
+  const uploading = upload?.running ?? false;
+  const selecting = selected.size > 0;
 
   useEffect(() => {
     loadPreferences().then(preferences => setSortMode(preferences.gallerySort));
@@ -92,14 +145,31 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
   // Locking unmounts this screen; the native download must not finish into a vault that is closed.
   useEffect(() => stopDownload, [stopDownload]);
 
+  // Back leaves selection before it leaves the screen.
+  useEffect(() => {
+    if (!selecting) return undefined;
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        setSelected(new Set());
+        return true;
+      },
+    );
+    return () => subscription.remove();
+  }, [selecting]);
+
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
       const library = await listLibrary();
       setItems(library.items);
       setCustomOrder(library.order);
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(errorText(error, 'The gallery could not be read.'));
     } finally {
       setRefreshing(false);
+      setLoaded(true);
     }
   }, []);
 
@@ -107,15 +177,17 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
   const showFinishedUpload = useCallback(
     async (finished: UploadStatus) => {
       await refresh();
-      setNotice(uploadSummary(finished));
+      const summary = uploadSummary(finished);
+      if (finished.error || finished.noRoom.length)
+        setMessage({ title: 'Upload not finished', message: summary });
+      else toast(summary);
       await acknowledgeUpload();
     },
-    [refresh],
+    [refresh, toast],
   );
 
   useFocusEffect(
     useCallback(() => {
-      setNotice('');
       refresh();
       uploadStatus().then(next => {
         setUpload(next);
@@ -154,6 +226,41 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
     };
   }, [downloading]);
 
+  const itemsById = useMemo(
+    () => new Map(items.map(item => [item.id, item])),
+    [items],
+  );
+  const filtered = useMemo(
+    () =>
+      sortItems(items, sortMode, customOrder).filter(
+        item => filter === 'all' || item.kind === filter,
+      ),
+    [items, sortMode, customOrder, filter],
+  );
+  const runIds = useMemo(
+    () => (uploading ? new Set(upload!.runIds) : noRunIds),
+    [uploading, upload],
+  );
+  const currentId = uploading ? upload!.currentId : null;
+  const percent =
+    uploading && upload!.itemTotalBytes > 0
+      ? Math.floor((upload!.itemSentBytes * 100) / upload!.itemTotalBytes)
+      : 0;
+  const selectedItems = useMemo(
+    () => items.filter(item => selected.has(item.id)),
+    [items, selected],
+  );
+  const enabled = useMemo(() => {
+    const applies = (action: ItemAction) =>
+      eligibility(selectedItems, action, uploading, runIds).ids.length > 0;
+    return {
+      upload: applies('upload'),
+      removeFromPhone: applies('removeFromPhone'),
+      removeFromCloud: applies('removeFromCloud'),
+      deleteFromBoth: applies('deleteFromBoth'),
+    };
+  }, [selectedItems, uploading, runIds]);
+
   async function openItem(item: LibraryItem) {
     if (item.state !== 'cloudOnly') {
       onOpen(item.id);
@@ -161,10 +268,9 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
     }
     if (downloading) return;
     if (!item.spaceConnected) {
-      setNotice(`Connect ${item.spaceLabel} to download`);
+      toast(`Connect ${item.spaceLabel} to download`);
       return;
     }
-    setNotice('');
     setDownload(null);
     setDownloading(item);
     const run = { cancelled: false };
@@ -174,13 +280,13 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
       if (!run.cancelled) onOpen(item.id);
     } catch (error) {
       if (!run.cancelled)
-        setNotice(
-          `${
-            error instanceof Error
-              ? error.message
-              : 'The download did not finish'
-          }. Tap the item to try again.`,
-        );
+        setMessage({
+          title: 'Download not finished',
+          message: `${errorText(
+            error,
+            'The download did not finish',
+          )}. Tap the item to try again.`,
+        });
     } finally {
       activeDownload.current = null;
       setDownloading(null);
@@ -188,30 +294,15 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
     }
   }
 
-  async function startUploadRun() {
-    setNotice('');
-    try {
-      await startUpload(
-        items.filter(item => item.state === 'onPhone').map(item => item.id),
-      );
-      setUpload(await uploadStatus());
-    } catch (error) {
-      Alert.alert(
-        'Upload not started',
-        error instanceof Error ? error.message : 'Try again.',
-      );
-    }
-  }
-
   async function importMedia() {
+    if (busy) return;
     setBusy(true);
-    setNotice('');
     try {
       const uris = await pickMedia();
       if (!uris.length) return;
       const { added, skipped, failed } = await importLibraryMedia(uris);
       await refresh();
-      setNotice(
+      toast(
         [
           `${added.length} added`,
           skipped && `${skipped} skipped`,
@@ -221,12 +312,10 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
           .join(', '),
       );
     } catch (error) {
-      Alert.alert(
-        'Import stopped',
-        error instanceof Error
-          ? error.message
-          : 'The file could not be imported.',
-      );
+      setMessage({
+        title: 'Import stopped',
+        message: errorText(error, 'The file could not be imported.'),
+      });
     } finally {
       setBusy(false);
     }
@@ -248,448 +337,315 @@ export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
       await setLibraryOrder(nextOrder);
       setCustomOrder(nextOrder);
     } catch (error) {
-      Alert.alert(
-        'Could not arrange gallery',
-        error instanceof Error ? error.message : 'Try again.',
-      );
+      setMessage({
+        title: 'Could not arrange gallery',
+        message: errorText(error, 'Try again.'),
+      });
     }
   }
 
-  const filtered = sortItems(items, sortMode, customOrder).filter(
-    item => filter === 'all' || item.kind === filter,
+  async function runAction(action: ItemAction, ids: string[]) {
+    setPending(null);
+    setBusy(true);
+    try {
+      if (action === 'upload') {
+        await startUpload(ids);
+        setUpload(await uploadStatus());
+        toast(`Uploading ${countText(ids.length)}`);
+      } else {
+        const remove = { removeFromPhone, removeFromCloud, deleteFromBoth }[
+          action
+        ];
+        toast(removalMessage(action, await remove(ids)));
+      }
+      setSelected(new Set());
+      await refresh();
+    } catch (error) {
+      setMessage({
+        title: action === 'upload' ? 'Upload not started' : 'Not finished',
+        message: errorText(error, 'Try again.'),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function requestAction(action: ItemAction) {
+    const result = eligibility(selectedItems, action, uploading, runIds);
+    if (action === 'upload') {
+      runAction(action, result.ids);
+      return;
+    }
+    const skipped = skippedText(result);
+    if (action === 'deleteFromBoth' || skipped)
+      setPending({
+        action,
+        ids: result.ids,
+        ...confirmation(action, result.ids.length, skipped),
+      });
+    else runAction(action, result.ids);
+  }
+
+  // Tiles are memoized on primitive props, so their handlers keep one identity and read the latest state here.
+  const press = useRef<(id: string) => void>(() => undefined);
+  press.current = id => {
+    if (!selecting) openItem(itemsById.get(id)!);
+    else
+      setSelected(previous => {
+        const next = new Set(previous);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      });
+  };
+  const onTilePress = useCallback((id: string) => press.current(id), []);
+  const onTileLongPress = useCallback(
+    (id: string) =>
+      setSelected(previous =>
+        previous.has(id) ? previous : new Set(previous).add(id),
+      ),
+    [],
   );
+
+  const renderItem = useCallback(
+    ({ item }: { item: LibraryItem }) => {
+      let status: ItemStatus | null = null;
+      if (runIds.has(item.id))
+        status = item.id === currentId ? 'uploading' : 'waiting';
+      else if (item.state === 'onPhone') status = 'onPhone';
+      else if (item.state === 'cloudOnly') status = 'cloudOnly';
+      return (
+        <GalleryTile
+          id={item.id}
+          label={`${item.kind === 'video' ? 'Video' : 'Photo'}: ${item.name}`}
+          kind={item.kind}
+          thumbUri={item.thumbUri}
+          fetchThumb={
+            !item.thumbUri && item.state === 'cloudOnly' && item.spaceConnected
+          }
+          durationMs={
+            item.kind === 'video' && item.durationMs !== undefined
+              ? item.durationMs
+              : null
+          }
+          status={status}
+          percent={status === 'uploading' ? percent : null}
+          selecting={selecting}
+          selected={selected.has(item.id)}
+          edge={edge}
+          onPress={onTilePress}
+          onLongPress={onTileLongPress}
+        />
+      );
+    },
+    [
+      runIds,
+      currentId,
+      percent,
+      selecting,
+      selected,
+      edge,
+      onTilePress,
+      onTileLongPress,
+    ],
+  );
+
+  const canUploadAll =
+    !uploading && !selecting && items.some(item => item.state === 'onPhone');
+  const emptyFilter = filter === 'video' ? 'videos' : 'photos';
+
   return (
     <View style={styles.root}>
-      <FlatList
-        key={columns}
-        style={styles.list}
-        data={filtered}
-        keyExtractor={item => item.id}
-        numColumns={columns}
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: 16 + insets.top, paddingBottom: 160 + insets.bottom },
-        ]}
-        columnWrapperStyle={filtered.length ? styles.column : undefined}
-        ListHeaderComponent={
-          <View>
-            <View style={styles.header}>
-              <View style={styles.lockup}>
-                <BrandMark size="compact" />
-                <Text style={styles.wordmark}>
-                  Hush<Text style={styles.brand}>Vault</Text>
-                </Text>
-              </View>
-              <View style={styles.actions}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Settings"
-                  onPress={onSettings}
-                  style={styles.iconButton}
-                >
-                  <Icon name="settings" size={18} color={colors.textDark} />
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Lock vault"
-                  onPress={onLock}
-                  style={styles.iconButton}
-                >
-                  <Icon name="lock" size={18} color={colors.textDark} />
-                </Pressable>
-              </View>
-            </View>
-            <Text style={styles.title}>Your Vault</Text>
-            <Text style={styles.subtitle}>
-              {items.length
-                ? `${items.length} private item${items.length === 1 ? '' : 's'}`
-                : 'Your private media, kept safe.'}
-            </Text>
-            {notice ? (
-              <Text accessibilityLiveRegion="polite" style={styles.notice}>
-                {notice}
-              </Text>
-            ) : null}
-            {uploading ? (
-              <View style={styles.uploadRow}>
-                <Text
-                  accessibilityLiveRegion="polite"
-                  style={styles.uploadText}
-                >
-                  {`Uploading ${Math.min(
-                    upload!.doneItems + 1,
-                    upload!.totalItems,
-                  )} of ${upload!.totalItems}`}
-                </Text>
-                <Button
-                  label="Cancel upload"
-                  variant="secondary"
-                  onPress={() => cancelUpload()}
+      {selecting ? (
+        <SelectionBar
+          count={selected.size}
+          onClear={() => setSelected(new Set())}
+          onSelectAll={() =>
+            setSelected(
+              previous =>
+                new Set([...previous, ...filtered.map(item => item.id)]),
+            )
+          }
+        />
+      ) : (
+        <AppBar
+          title="HushVault"
+          trailing={
+            <>
+              {canUploadAll ? (
+                <IconButton
+                  icon="cloudUpload"
+                  label="Upload all"
+                  disabled={busy}
+                  onPress={() =>
+                    runAction(
+                      'upload',
+                      items
+                        .filter(item => item.state === 'onPhone')
+                        .map(item => item.id),
+                    )
+                  }
                 />
-              </View>
-            ) : downloading ? (
-              <View style={styles.uploadRow}>
-                <Text
-                  accessibilityLiveRegion="polite"
-                  style={styles.uploadText}
-                >
-                  {download && download.totalBytes > 0
-                    ? `Downloading ${downloading.name}, ${Math.floor(
-                        (download.receivedBytes * 100) / download.totalBytes,
-                      )}%`
-                    : `Downloading ${downloading.name}`}
-                </Text>
-                <Button
-                  label="Cancel download"
-                  variant="secondary"
-                  onPress={stopDownload}
-                />
-              </View>
-            ) : items.some(item => item.state === 'onPhone') ? (
-              <View style={styles.uploadRow}>
-                <Button label="Upload" onPress={startUploadRun} />
-              </View>
-            ) : null}
-            <View style={styles.tabs}>
-              <View style={styles.tabsFill}>
-                <PillTabs
-                  tabs={[
-                    { key: 'photo', label: 'Photos' },
-                    { key: 'video', label: 'Videos' },
-                    { key: 'all', label: 'All' },
-                  ]}
-                  selected={filter}
-                  onChange={value => setFilter(value as Filter)}
-                />
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Arrange gallery"
-                accessibilityState={{ expanded: sortOpen }}
-                onPress={() => setSortOpen(open => !open)}
-                style={styles.sortButton}
-              >
-                <Icon name="sort" size={16} color={colors.brand} />
-                <Text style={styles.sortText}>Arrange</Text>
-              </Pressable>
-            </View>
-            {sortOpen ? (
-              <View style={styles.orderPanel}>
-                <Text style={styles.orderTitle}>Arrange your gallery</Text>
-                {sortOptions.map(option => (
-                  <Pressable
-                    key={option.value}
-                    accessibilityRole="button"
-                    accessibilityLabel={option.text}
-                    accessibilityState={{ selected: option.value === sortMode }}
-                    onPress={() => {
-                      setSortMode(option.value);
-                      setSortOpen(false);
-                      savePreferences({ gallerySort: option.value }).catch(
-                        () => undefined,
-                      );
-                    }}
-                    style={styles.orderRow}
-                  >
-                    <Text style={styles.orderName}>{option.text}</Text>
-                    {option.value === sortMode ? (
-                      <Icon name="check" size={18} color={colors.brand} />
-                    ) : null}
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
-            {sortMode === 'custom' && filtered.length ? (
-              <View style={styles.orderPanel}>
-                <Text style={styles.orderTitle}>Custom order</Text>
-                <Text style={styles.orderHint}>
-                  Move items without changing the order of hidden media.
-                </Text>
-                {filtered.map((item, index) => (
-                  <View key={item.id} style={styles.orderRow}>
-                    <Text numberOfLines={1} style={styles.orderName}>
-                      {index + 1}. {item.name}
-                    </Text>
-                    <View style={styles.orderActions}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Move ${item.name} earlier`}
-                        accessibilityState={{ disabled: index === 0 }}
-                        disabled={index === 0}
-                        onPress={() => moveCustomItem(item.id, -1)}
-                        style={styles.moveButton}
-                      >
-                        <Text style={styles.moveText}>Up</Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Move ${item.name} later`}
-                        accessibilityState={{
-                          disabled: index === filtered.length - 1,
-                        }}
-                        disabled={index === filtered.length - 1}
-                        onPress={() => moveCustomItem(item.id, 1)}
-                        style={styles.moveButton}
-                      >
-                        <Text style={styles.moveText}>Down</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-          </View>
-        }
-        ListEmptyComponent={
-          refreshing ? null : items.length ? (
-            <View style={styles.filteredEmpty}>
-              <Text style={styles.subtitle}>
-                No {filter === 'video' ? 'videos' : 'photos'} yet.
-              </Text>
-            </View>
-          ) : (
-            <EmptyState onImport={importMedia} busy={busy} />
-          )
-        }
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={refresh}
-            tintColor={colors.brand}
+              ) : null}
+              <IconButton
+                icon="plus"
+                label="Add media"
+                disabled={busy}
+                onPress={importMedia}
+              />
+              <IconButton
+                icon="settings"
+                label="Settings"
+                onPress={onSettings}
+              />
+            </>
+          }
+        />
+      )}
+      <View style={styles.filters}>
+        <View style={styles.segments}>
+          <SegmentedControl
+            options={filterOptions}
+            value={filter}
+            onChange={setFilter}
           />
-        }
-        renderItem={({ item, index }) => (
-          <VaultCard
-            item={item}
-            index={index}
-            columns={columns}
-            onPress={() => openItem(item)}
-          />
-        )}
-      />
-      {items.length && !sortOpen ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Import Media"
-          accessibilityHint="Choose photos or videos to add to this vault"
-          disabled={busy}
-          onPress={importMedia}
-          style={[
-            styles.fab,
-            isLandscape && styles.fabLandscape,
-            isLandscape
-              ? {
-                  top: 16 + insets.top,
-                  right: Math.max(24, (width - 1100) / 2 + 24),
-                }
-              : {
-                  bottom: 80 + insets.bottom,
-                  right: Math.max(24, (width - 1100) / 2 + 24),
-                },
-            busy && styles.disabled,
-          ]}
-        >
-          <Icon name="plus" size={19} color={colors.white} />
-          {!isLandscape ? (
-            <Text style={styles.fabText}>
-              {busy ? 'Importing...' : 'Import Media'}
-            </Text>
-          ) : null}
-        </Pressable>
-      ) : null}
-      <View
-        style={[
-          styles.bottomNav,
-          { paddingBottom: insets.bottom, minHeight: 64 + insets.bottom },
-        ]}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="All media"
-          accessibilityState={{ selected: filter === 'all' }}
-          onPress={() => setFilter('all')}
-          style={styles.navItem}
-        >
-          <Icon
-            name="cabinet"
-            size={18}
-            color={filter === 'all' ? colors.brand : colors.muted}
-          />
-          <Text style={[styles.navText, filter === 'all' && styles.navActive]}>
-            Vault
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Show photos"
-          accessibilityState={{ selected: filter === 'photo' }}
-          onPress={() => setFilter('photo')}
-          style={styles.navItem}
-        >
-          <Icon
-            name="photo"
-            size={18}
-            color={filter === 'photo' ? colors.brand : colors.muted}
-          />
-          <Text
-            style={[styles.navText, filter === 'photo' && styles.navActive]}
-          >
-            Photos
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Settings"
-          onPress={onSettings}
-          style={styles.navItem}
-        >
-          <Icon name="settings" size={18} color={colors.muted} />
-          <Text style={styles.navText}>Settings</Text>
-        </Pressable>
+        </View>
+        <IconButton
+          icon="sort"
+          label="Arrange"
+          onPress={() => setSortOpen(true)}
+        />
       </View>
+      {uploading ? (
+        <ProgressStrip
+          label={`Uploading ${Math.min(
+            upload!.doneItems + 1,
+            upload!.totalItems,
+          )} of ${upload!.totalItems}`}
+          value={
+            upload!.totalBytes > 0
+              ? upload!.sentBytes / upload!.totalBytes
+              : undefined
+          }
+          cancelLabel="Cancel upload"
+          onCancel={() => cancelUpload()}
+        />
+      ) : downloading ? (
+        <ProgressStrip
+          label={
+            download && download.totalBytes > 0
+              ? `Downloading, ${Math.floor(
+                  (download.receivedBytes * 100) / download.totalBytes,
+                )}%`
+              : 'Downloading'
+          }
+          value={
+            download && download.totalBytes > 0
+              ? download.receivedBytes / download.totalBytes
+              : undefined
+          }
+          cancelLabel="Cancel download"
+          onCancel={stopDownload}
+        />
+      ) : null}
+      {!loaded ? (
+        <LoadingState />
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={refresh} />
+      ) : (
+        <FlatList
+          key={columns}
+          data={filtered}
+          keyExtractor={item => item.id}
+          numColumns={columns}
+          renderItem={renderItem}
+          columnWrapperStyle={styles.column}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: selecting ? space.sm : insets.bottom + space.xl },
+          ]}
+          initialNumToRender={columns * 8}
+          windowSize={7}
+          removeClippedSubviews
+          ListHeaderComponent={
+            sortMode === 'custom' && filtered.length ? (
+              <CustomOrderPanel items={filtered} onMove={moveCustomItem} />
+            ) : null
+          }
+          ListEmptyComponent={
+            items.length ? (
+              <EmptyState
+                icon={filter === 'video' ? 'video' : 'photo'}
+                title={`No ${emptyFilter}`}
+              />
+            ) : (
+              <EmptyState
+                icon="photo"
+                title="No photos or videos yet"
+                action={{
+                  label: 'Add photos and videos',
+                  onPress: importMedia,
+                }}
+              />
+            )
+          }
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={refresh}
+              colors={[colors.accent]}
+              progressBackgroundColor={colors.surfaceRaised}
+            />
+          }
+        />
+      )}
+      {selecting ? (
+        <ActionBar enabled={enabled} busy={busy} onAction={requestAction} />
+      ) : null}
+      <OptionSheet
+        visible={sortOpen}
+        title="Arrange"
+        options={sortOptions}
+        value={sortMode}
+        onSelect={value => {
+          setSortMode(value);
+          savePreferences({ gallerySort: value }).catch(() => undefined);
+        }}
+        onClose={() => setSortOpen(false)}
+      />
+      <Dialog
+        visible={pending !== null}
+        title={pending?.title ?? ''}
+        message={pending?.message}
+        confirmLabel={pending?.confirmLabel ?? ''}
+        cancelLabel="Cancel"
+        destructive={pending?.action === 'deleteFromBoth'}
+        onConfirm={() => runAction(pending!.action, pending!.ids)}
+        onClose={() => setPending(null)}
+      />
+      <Dialog
+        visible={message !== null}
+        title={message?.title ?? ''}
+        message={message?.message}
+        confirmLabel="OK"
+        onConfirm={() => setMessage(null)}
+        onClose={() => setMessage(null)}
+      />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.ivory },
-  list: { flex: 1, width: '100%', maxWidth: 1100, alignSelf: 'center' },
-  filteredEmpty: { paddingVertical: 64, alignItems: 'center' },
-  content: {
-    flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingTop: 24,
-    paddingBottom: 116,
-  },
-  column: { gap: 0 },
-  header: {
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 28,
-  },
-  lockup: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  wordmark: {
-    ...type.title,
-    fontFamily: type.bodyBold.fontFamily,
-    color: colors.textDark,
-    fontSize: 18,
-  },
-  brand: { color: colors.brand },
-  actions: { flexDirection: 'row', gap: 8 },
-  iconButton: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 21,
-    backgroundColor: colors.paper,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  title: { ...type.display, color: colors.textDark, fontSize: 30 },
-  subtitle: { ...type.body, color: colors.muted, marginTop: 5 },
-  notice: { ...type.dataBold, color: colors.brand, marginTop: 10 },
-  uploadRow: { marginTop: 14, gap: 8 },
-  uploadText: { ...type.dataBold, color: colors.textDark },
-  tabs: {
-    marginTop: 22,
-    marginBottom: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  tabsFill: { flex: 1, minWidth: 0 },
-  sortButton: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.paper,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  sortText: { ...type.dataBold, color: colors.brand },
-  orderPanel: {
-    marginBottom: 16,
-    padding: 14,
-    borderRadius: 18,
-    backgroundColor: colors.paper,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  orderTitle: { ...type.bodyBold, color: colors.textDark },
-  orderHint: {
-    ...type.data,
-    color: colors.muted,
-    marginTop: 3,
-    marginBottom: 8,
-  },
-  orderRow: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  orderName: { ...type.dataBold, color: colors.textDark, flex: 1 },
-  orderActions: { flexDirection: 'row', gap: 6 },
-  moveButton: {
-    minWidth: 48,
-    minHeight: 40,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.ivory,
-  },
-  moveText: { ...type.dataBold, color: colors.brand },
-  fab: {
-    position: 'absolute',
-    paddingHorizontal: 20,
-    bottom: 66,
-    height: 54,
-    borderRadius: 27,
-    backgroundColor: colors.brand,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    gap: 8,
-  },
-  fabLandscape: {
-    width: 48,
-    height: 48,
-    paddingHorizontal: 0,
-    borderRadius: 24,
-  },
-  fabText: { ...type.bodyBold, color: colors.white },
-  disabled: { opacity: 0.6 },
-  bottomNav: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    minHeight: 64,
-    backgroundColor: colors.paper,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    alignItems: 'center',
-  },
-  navItem: {
-    minWidth: 64,
-    minHeight: 50,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  navText: { ...type.data, color: colors.muted, fontSize: 11 },
-  navActive: { color: colors.brand, fontFamily: type.bodyBold.fontFamily },
-});
+const makeStyles = (c: Colors) =>
+  StyleSheet.create({
+    root: { flex: 1, backgroundColor: c.background },
+    filters: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.sm,
+      paddingLeft: space.lg,
+      paddingRight: space.xs,
+      height: size.touchTarget + space.sm,
+    },
+    segments: { flex: 1 },
+    content: { flexGrow: 1 },
+    column: { gap: TILE_GAP, marginBottom: TILE_GAP },
+  });

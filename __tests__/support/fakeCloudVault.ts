@@ -124,6 +124,15 @@ export function failRemoval(id: string, reason: string) {
   removalFailures.set(id, reason);
 }
 
+/** Sets the item the running upload is sending and how far it got. */
+export function setItemProgress(
+  currentId: string,
+  itemSentBytes: number,
+  itemTotalBytes: number,
+) {
+  status = { ...status, currentId, itemSentBytes, itemTotalBytes };
+}
+
 /** Uploads every queued item, or only `count` of them, as the native job would. */
 export function finishUploads(
   count = queue.length,

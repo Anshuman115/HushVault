@@ -28,7 +28,9 @@ export type IconName =
   | 'cloudCheck'
   | 'upload'
   | 'clock'
-  | 'alert';
+  | 'alert'
+  | 'cloudUpload'
+  | 'phoneOff';
 
 type Props = {
   name: IconName;
@@ -233,6 +235,23 @@ export function Icon({
         <>
           <Circle cx="12" cy="12" r="8.5" {...common} />
           <Path d="M12 7.5v5.5M12 16.2v.1" {...common} />
+        </>
+      ) : null}
+      {name === 'cloudUpload' ? (
+        <>
+          <Path
+            d="M7.5 18.5a4.2 4.2 0 0 1-.6-8.4 5.6 5.6 0 0 1 10.7 1.3 3.6 3.6 0 0 1-.6 7.1"
+            {...common}
+          />
+          <Path d="M12 18v-6.5" {...common} />
+          <Path d="m9.2 14 2.8-2.8 2.8 2.8" {...common} />
+        </>
+      ) : null}
+      {name === 'phoneOff' ? (
+        <>
+          <Rect x="7" y="3" width="10" height="18" rx="2" {...common} />
+          <Line x1="10.5" y1="18" x2="13.5" y2="18" {...common} />
+          <Path d="M3 3 21 21" {...common} />
         </>
       ) : null}
     </Svg>

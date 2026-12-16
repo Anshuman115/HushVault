@@ -258,7 +258,6 @@ function App() {
                   {props => (
                     <VaultScreen
                       {...props}
-                      onLock={lock}
                       onSettings={() => props.navigation.navigate('Settings')}
                       onOpen={id =>
                         props.navigation.navigate('MediaDetail', { id })
