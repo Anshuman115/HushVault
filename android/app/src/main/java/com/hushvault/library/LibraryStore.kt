@@ -1,5 +1,6 @@
 package com.hushvault.library
 
+import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.ExifInterface
@@ -9,6 +10,13 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Size
 import android.webkit.MimeTypeMap
+import com.hushvault.cloud.CatalogItem
+import com.hushvault.cloud.CloudCatalog
+import com.hushvault.cloud.CloudLibrary
+import com.hushvault.cloud.CloudState
+import com.hushvault.cloud.Pending
+import com.hushvault.cloud.SpaceInfo
+import com.hushvault.cloud.UploadSession
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -45,6 +53,9 @@ data class StoredItem(
   val durationMs: Long?,
   val digest: String,
   val ext: String,
+  val hasLocalCopy: Boolean = true,
+  val spaceKey: String? = null,
+  val pending: Pending? = null,
 ) {
   fun toJson(): JSONObject = JSONObject()
     .put("id", id)
@@ -57,6 +68,11 @@ data class StoredItem(
     .put("durationMs", durationMs ?: JSONObject.NULL)
     .put("digest", digest)
     .put("ext", ext)
+    .put("hasLocalCopy", hasLocalCopy)
+    .put("spaceKey", spaceKey ?: JSONObject.NULL)
+    .put("pendingSpaceKey", pending?.spaceKey ?: JSONObject.NULL)
+    .put("pendingSessionUrl", pending?.session?.url ?: JSONObject.NULL)
+    .put("pendingOffset", pending?.session?.offset ?: JSONObject.NULL)
 
   companion object {
     fun fromJson(json: JSONObject) = StoredItem(
@@ -70,24 +86,39 @@ data class StoredItem(
       durationMs = if (json.isNull("durationMs")) null else json.getLong("durationMs"),
       digest = json.getString("digest"),
       ext = json.getString("ext"),
+      hasLocalCopy = json.optBoolean("hasLocalCopy", true),
+      spaceKey = json.stringOrNull("spaceKey"),
+      pending = json.stringOrNull("pendingSpaceKey")?.let { key ->
+        Pending(key, json.stringOrNull("pendingSessionUrl")?.let { UploadSession(it, json.getLong("pendingOffset")) })
+      },
     )
+
+    private fun JSONObject.stringOrNull(name: String) = if (isNull(name)) null else getString(name)
   }
 }
 
-data class StoredCatalog(val items: List<StoredItem>, val order: List<String>)
+/** [rev] and [spaces] are those of the last cloud catalog made on this phone; [publishedRev] is the last one every space received. */
+data class StoredCatalog(
+  val items: List<StoredItem>,
+  val order: List<String>,
+  val rev: Long = 0,
+  val spaces: List<SpaceInfo> = emptyList(),
+  val publishedRev: Long = 0,
+)
 
 /**
- * Owns the library folder. Not thread safe: callers serialize every call.
+ * Owns the library folder and is the phone side of the cloud engine. Public calls are synchronized
+ * because the upload job and the React module share one instance.
  * catalog.json is the commit point: an item exists only once it is in the catalog.
  */
-class LibraryStore(private val context: Context) {
-  private val root = File(context.filesDir, "library")
+class LibraryStore(private val root: File) : CloudLibrary {
   private val mediaDir = File(root, "media")
   private val thumbsDir = File(root, "thumbs")
   private val tmpDir = File(root, "tmp")
   private val catalogFile = File(root, "catalog.json")
   private val random = SecureRandom()
 
+  @Volatile
   var catalog: StoredCatalog
     private set
 
@@ -106,19 +137,59 @@ class LibraryStore(private val context: Context) {
 
   fun thumbFile(item: StoredItem) = File(thumbsDir, "${item.id}.jpg")
 
+  override fun mediaFile(id: String) = mediaFile(find(id))
+
+  override fun thumbFile(id: String) = thumbFile(find(id))
+
+  @Synchronized
+  override fun state() = CloudState(
+    catalog.rev,
+    catalog.spaces,
+    catalog.items.map {
+      CatalogItem(it.id, it.name, it.kind, it.mimeType, it.size, it.takenAt, it.durationMs, it.spaceKey)
+    },
+    catalog.order,
+    catalog.items.mapNotNull { item -> item.pending?.let { item.id to it } }.toMap(),
+    publishedRev = catalog.publishedRev,
+  )
+
+  @Synchronized
+  override fun savePublishedRev(rev: Long) = save(catalog.copy(publishedRev = rev))
+
+  @Synchronized
+  override fun savePending(id: String, pending: Pending) = update(id) { it.copy(pending = pending) }
+
+  @Synchronized
+  override fun saveCatalog(catalog: CloudCatalog) {
+    val inCloud = catalog.items.associateBy { it.id }
+    save(
+      this.catalog.copy(
+        items = this.catalog.items.map {
+          val remote = inCloud[it.id]
+          it.copy(spaceKey = remote?.spaceKey, pending = if (remote != null) null else it.pending)
+        },
+        rev = catalog.rev,
+        spaces = catalog.spaces,
+      ),
+    )
+  }
+
+  @Synchronized
+  override fun markDownloaded(id: String) = update(id) { it.copy(hasLocalCopy = true) }
+
   /** Returns the new item, or null when the file is skipped (unsupported or already stored). */
-  fun importUri(uri: Uri): StoredItem? {
-    val resolver = context.contentResolver
+  @Synchronized
+  fun importUri(resolver: ContentResolver, uri: Uri): StoredItem? {
     val mimeType = resolver.getType(uri) ?: return null
     val kind = when {
       mimeType.startsWith("image/") -> "photo"
       mimeType.startsWith("video/") -> "video"
       else -> return null
     }
-    val name = displayName(uri)
+    val name = displayName(resolver, uri)
     val temp = File(tmpDir, newId())
     try {
-      val (digest, size) = copyWithDigest(uri, temp)
+      val (digest, size) = copyWithDigest(resolver, uri, temp)
       if (catalog.items.any { it.digest == digest }) return null
 
       val now = Instant.now().toString()
@@ -138,7 +209,7 @@ class LibraryStore(private val context: Context) {
       try {
         makeThumbnail(temp, kind)?.let { writeJpeg(it, thumbFile(item)) }
         Files.move(temp.toPath(), mediaFile(item).toPath(), StandardCopyOption.ATOMIC_MOVE)
-        save(StoredCatalog(catalog.items + item, catalog.order + item.id))
+        save(catalog.copy(items = catalog.items + item, order = catalog.order + item.id))
       } catch (e: Exception) {
         mediaFile(item).delete()
         thumbFile(item).delete()
@@ -150,14 +221,16 @@ class LibraryStore(private val context: Context) {
     }
   }
 
+  @Synchronized
   fun setOrder(ids: List<String>) {
     val known = catalog.items.map { it.id }.toSet()
     save(catalog.copy(order = ids.filter { it in known }.distinct()))
   }
 
-  fun deleteItem(id: String) {
+  @Synchronized
+  override fun deleteItem(id: String) {
     val item = find(id)
-    save(StoredCatalog(catalog.items.filter { it.id != id }, catalog.order.filter { it != id }))
+    save(catalog.copy(items = catalog.items.filter { it.id != id }, order = catalog.order.filter { it != id }))
     mediaFile(item).delete()
     thumbFile(item).delete()
   }
@@ -165,14 +238,25 @@ class LibraryStore(private val context: Context) {
   private fun find(id: String): StoredItem =
     catalog.items.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown item $id")
 
+  private fun update(id: String, change: (StoredItem) -> StoredItem) {
+    find(id)
+    save(catalog.copy(items = catalog.items.map { if (it.id == id) change(it) else it }))
+  }
+
   private fun load(): StoredCatalog {
     if (!catalogFile.exists()) return StoredCatalog(emptyList(), emptyList())
     val json = JSONObject(catalogFile.readText())
     val items = json.getJSONArray("items")
     val order = json.getJSONArray("order")
+    val spaces = json.optJSONArray("spaces") ?: JSONArray()
     return StoredCatalog(
       List(items.length()) { StoredItem.fromJson(items.getJSONObject(it)) },
       List(order.length()) { order.getString(it) },
+      json.optLong("rev"),
+      List(spaces.length()) {
+        spaces.getJSONObject(it).let { space -> SpaceInfo(space.getString("key"), space.getString("type"), space.getString("label")) }
+      },
+      json.optLong("publishedRev"),
     )
   }
 
@@ -181,6 +265,12 @@ class LibraryStore(private val context: Context) {
       .put("version", 1)
       .put("items", JSONArray(next.items.map { it.toJson() }))
       .put("order", JSONArray(next.order))
+      .put("rev", next.rev)
+      .put("publishedRev", next.publishedRev)
+      .put(
+        "spaces",
+        JSONArray(next.spaces.map { JSONObject().put("key", it.key).put("type", it.type).put("label", it.label) }),
+      )
     val temp = File(root, "catalog.json.tmp")
     FileOutputStream(temp).use {
       it.write(json.toString().toByteArray())
@@ -201,12 +291,21 @@ class LibraryStore(private val context: Context) {
     return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
   }
 
-  private fun displayName(uri: Uri): String =
-    context.contentResolver
+  private fun displayName(resolver: ContentResolver, uri: Uri): String =
+    resolver
       .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
       ?.use { if (it.moveToFirst()) it.getString(0) else null }
       ?: uri.lastPathSegment
       ?: "Untitled"
+
+  companion object {
+    @Volatile
+    private var instance: LibraryStore? = null
+
+    fun of(context: Context): LibraryStore = instance ?: synchronized(this) {
+      instance ?: LibraryStore(File(context.applicationContext.filesDir, "library")).also { instance = it }
+    }
+  }
 
   private fun extensionFor(name: String, mimeType: String): String {
     val fromName = name.substringAfterLast('.', "").lowercase()
@@ -214,10 +313,10 @@ class LibraryStore(private val context: Context) {
     return MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: "bin"
   }
 
-  private fun copyWithDigest(uri: Uri, dest: File): Pair<String, Long> {
+  private fun copyWithDigest(resolver: ContentResolver, uri: Uri, dest: File): Pair<String, Long> {
     val sha = MessageDigest.getInstance("SHA-256")
     var size = 0L
-    val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Cannot read $uri")
+    val input = resolver.openInputStream(uri) ?: throw IOException("Cannot read $uri")
     input.use { source ->
       FileOutputStream(dest).use { out ->
         val buffer = ByteArray(64 * 1024)

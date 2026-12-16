@@ -1,0 +1,260 @@
+package com.hushvault.cloud
+
+import android.accounts.AccountManager
+import android.app.Activity
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
+import android.content.ComponentName
+import android.content.Intent
+import com.facebook.react.ReactPackage
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.BaseActivityEventListener
+import com.facebook.react.bridge.NativeModule
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.uimanager.ViewManager
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.AccountPicker
+import com.hushvault.library.LibraryStore
+import org.json.JSONObject
+import java.util.Base64
+import java.util.concurrent.Executors
+
+private const val PICK_ACCOUNT = 7101
+private const val AUTHORIZE = 7102
+
+class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
+  // One thread runs every call that blocks, in the order JS made them.
+  private val executor = Executors.newSingleThreadExecutor()
+
+  @Volatile
+  private var connecting: Promise? = null
+
+  @Volatile
+  private var connectingAccount = ""
+
+  private val activityListener = object : BaseActivityEventListener() {
+    override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+      if (connecting == null) return
+      try {
+        when (requestCode) {
+          PICK_ACCOUNT -> {
+            val account = data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+            if (resultCode == Activity.RESULT_OK && account != null) authorize(activity, account) else finishConnect(null)
+          }
+          AUTHORIZE ->
+            if (resultCode == Activity.RESULT_OK) {
+              saveAccount(Identity.getAuthorizationClient(activity).getAuthorizationResultFromIntent(data).accessToken!!)
+            } else {
+              finishConnect(null)
+            }
+        }
+      } catch (e: Exception) {
+        failConnect(e)
+      }
+    }
+  }
+
+  init {
+    context.addActivityEventListener(activityListener)
+  }
+
+  override fun getName(): String = "CloudVault"
+
+  override fun invalidate() {
+    reactApplicationContext.removeActivityEventListener(activityListener)
+    executor.shutdown()
+  }
+
+  /** [vaultConfigJson] is the stored vault config, which carries the vaultId; it becomes `vault.json`. */
+  @ReactMethod
+  fun setSession(vaultKeyBase64: String, vaultConfigJson: String, promise: Promise) {
+    run(promise) {
+      CloudSession.current = CloudSession.Session(
+        JSONObject(vaultConfigJson).getString("vaultId"),
+        Base64.getDecoder().decode(vaultKeyBase64),
+        vaultConfigJson.toByteArray(),
+      )
+      null
+    }
+  }
+
+  @ReactMethod
+  fun clearSession(promise: Promise) {
+    run(promise) {
+      CloudSession.current = null
+      null
+    }
+  }
+
+  @ReactMethod
+  fun listSpaces(promise: Promise) {
+    run(promise) {
+      val vaultId = unlockedSession().vaultId
+      val spaces = Arguments.createArray()
+      for (record in SpaceStore.of(reactApplicationContext).list()) {
+        // A space that cannot be reached still shows, so it can be disconnected offline.
+        val free = try {
+          openSpace(reactApplicationContext, record, vaultId).freeBytes()
+        } catch (_: Exception) {
+          null
+        }
+        spaces.pushMap(
+          Arguments.createMap().apply {
+            putString("key", record.info.key)
+            putString("type", record.info.type)
+            putString("label", record.info.label)
+            if (free == null) putNull("freeBytes") else putDouble("freeBytes", free.toDouble())
+          },
+        )
+      }
+      spaces
+    }
+  }
+
+  /** Resolves the connected space, or null when the user cancelled Google sign-in. */
+  @ReactMethod
+  fun connectGoogleDrive(promise: Promise) {
+    val activity = reactApplicationContext.currentActivity
+    if (activity == null || connecting != null) {
+      promise.reject("E_CLOUD", "Google sign-in is not available right now.")
+      return
+    }
+    connecting = promise
+    // The chooser is shown every time so a second account can be picked.
+    val chooser = AccountPicker.newChooseAccountIntent(
+      AccountPicker.AccountChooserOptions.Builder()
+        .setAllowableAccountsTypes(listOf("com.google"))
+        .setAlwaysShowAccountPicker(true)
+        .build(),
+    )
+    activity.startActivityForResult(chooser, PICK_ACCOUNT)
+  }
+
+  @ReactMethod
+  fun disconnectSpace(spaceKey: String, promise: Promise) {
+    run(promise) {
+      SpaceStore.of(reactApplicationContext).remove(spaceKey)
+      null
+    }
+  }
+
+  @ReactMethod
+  fun startUpload(promise: Promise) {
+    run(promise) {
+      unlockedSession()
+      check(SpaceStore.of(reactApplicationContext).list().isNotEmpty()) { "Connect a storage space before uploading." }
+      val items = LibraryStore.of(reactApplicationContext).state().items.filter { it.spaceKey == null }
+      if (items.isEmpty() || UploadState.status.running) return@run null
+      val bytes = items.sumOf { it.size }
+      UploadState.begin(items.size, bytes)
+      val job = JobInfo.Builder(UPLOAD_JOB_ID, ComponentName(reactApplicationContext, UploadJobService::class.java))
+        .setUserInitiated(true)
+        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+        .setEstimatedNetworkBytes(0, bytes)
+        .build()
+      if (reactApplicationContext.getSystemService(JobScheduler::class.java).schedule(job) != JobScheduler.RESULT_SUCCESS) {
+        UploadState.status = UploadStatus()
+        error("The upload could not be started.")
+      }
+      null
+    }
+  }
+
+  @ReactMethod
+  fun cancelUpload(promise: Promise) {
+    UploadState.cancelRequested = true
+    promise.resolve(null)
+  }
+
+  @ReactMethod
+  fun uploadStatus(promise: Promise) {
+    val status = UploadState.status
+    promise.resolve(
+      Arguments.createMap().apply {
+        putBoolean("running", status.running)
+        putInt("doneItems", status.doneItems)
+        putInt("totalItems", status.totalItems)
+        putDouble("sentBytes", status.sentBytes.toDouble())
+        putDouble("totalBytes", status.totalBytes.toDouble())
+        putArray("noRoom", Arguments.fromList(status.noRoom))
+        putBoolean("stopped", status.stopped)
+        putString("error", status.error)
+      },
+    )
+  }
+
+  private fun unlockedSession() = checkNotNull(CloudSession.current) { "Unlock HushVault first." }
+
+  private fun authorize(activity: Activity, account: String) {
+    connectingAccount = account
+    Identity.getAuthorizationClient(activity).authorize(GoogleAuth.request(account))
+      .addOnSuccessListener { result ->
+        try {
+          if (result.hasResolution()) {
+            activity.startIntentSenderForResult(result.pendingIntent!!.intentSender, AUTHORIZE, null, 0, 0, 0)
+          } else {
+            saveAccount(result.accessToken!!)
+          }
+        } catch (e: Exception) {
+          failConnect(e)
+        }
+      }
+      .addOnFailureListener { failConnect(it) }
+  }
+
+  private fun saveAccount(accessToken: String) {
+    val account = connectingAccount
+    executor.execute {
+      try {
+        val info = fetchGoogleAccount(accessToken)
+        SpaceStore.of(reactApplicationContext).add(SpaceRecord(info, account))
+        finishConnect(
+          Arguments.createMap().apply {
+            putString("key", info.key)
+            putString("type", info.type)
+            putString("label", info.label)
+            putNull("freeBytes")
+          },
+        )
+      } catch (e: Exception) {
+        failConnect(e)
+      }
+    }
+  }
+
+  private fun finishConnect(space: Any?) {
+    val promise = connecting ?: return
+    connecting = null
+    promise.resolve(space)
+  }
+
+  private fun failConnect(error: Exception) {
+    val promise = connecting ?: return
+    connecting = null
+    promise.reject("E_CLOUD", error)
+  }
+
+  // Blocks must return null, not Unit: the bridge cannot convert kotlin.Unit and the promise would never settle.
+  private fun run(promise: Promise, block: () -> Any?) {
+    executor.execute {
+      try {
+        promise.resolve(block())
+      } catch (e: Exception) {
+        promise.reject("E_CLOUD", e)
+      }
+    }
+  }
+}
+
+class CloudVaultPackage : ReactPackage {
+  override fun createNativeModules(
+    reactContext: ReactApplicationContext,
+  ): List<NativeModule> = listOf(CloudVaultModule(reactContext))
+
+  override fun createViewManagers(
+    reactContext: ReactApplicationContext,
+  ): List<ViewManager<*, *>> = emptyList()
+}

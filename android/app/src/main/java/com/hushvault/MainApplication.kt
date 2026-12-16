@@ -9,6 +9,7 @@ import com.facebook.react.ReactNativeHost
 import com.facebook.react.ReactPackage
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.facebook.react.defaults.DefaultReactNativeHost
+import com.hushvault.cloud.CloudVaultPackage
 import com.hushvault.crypto.VaultKdfPackage
 import com.hushvault.library.LocalLibraryPackage
 
@@ -19,6 +20,7 @@ class MainApplication : Application(), ReactApplication {
         override fun getPackages(): List<ReactPackage> =
             PackageList(this).packages.apply {
               add(LocalLibraryPackage())
+              add(CloudVaultPackage())
               add(VaultKdfPackage())
             }
 

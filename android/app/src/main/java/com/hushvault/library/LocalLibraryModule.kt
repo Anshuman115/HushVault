@@ -16,9 +16,9 @@ import java.util.concurrent.Executors
 class LocalLibraryModule(
   context: ReactApplicationContext,
 ) : ReactContextBaseJavaModule(context) {
-  // One thread runs every store call, so catalog.json has a single writer.
+  // Store calls block on file work, so they stay off the bridge thread.
   private val executor = Executors.newSingleThreadExecutor()
-  private val store by lazy { LibraryStore(context) }
+  private val store by lazy { LibraryStore.of(context) }
 
   override fun getName(): String = "LocalLibrary"
 
@@ -35,7 +35,7 @@ class LocalLibraryModule(
       var failed = 0
       for (uri in list) {
         try {
-          val item = store.importUri(Uri.parse(uri))
+          val item = store.importUri(reactApplicationContext.contentResolver, Uri.parse(uri))
           if (item == null) skipped += 1 else added.pushMap(item.toMap())
         } catch (_: Exception) {
           failed += 1
@@ -103,6 +103,8 @@ class LocalLibraryModule(
     if (durationMs != null) putDouble("durationMs", durationMs.toDouble())
     putString("fileUri", "file://${media.absolutePath}")
     putString("thumbUri", if (thumb.exists()) "file://${thumb.absolutePath}" else null)
+    putString("state", if (spaceKey == null) "onPhone" else "uploaded")
+    putString("spaceLabel", store.catalog.spaces.firstOrNull { it.key == spaceKey }?.label)
   }
 }
 
