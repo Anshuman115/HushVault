@@ -46,7 +46,14 @@ class LibraryStoreCloudTest {
       StoredItem(id, "$id.jpg", "photo", "image/jpeg", bytes.size.toLong(), "2024-05-01T10:00:00Z", "2024-05-02T10:00:00Z", null, "digest-$id", "jpg")
     }
     File(root, "catalog.json").writeText(
-      JSONObject().put("version", 1).put("items", JSONArray(items.map { it.toJson() })).put("order", JSONArray(ids)).toString(),
+      JSONObject()
+        .put("version", 1)
+        .put("items", JSONArray(items.map { it.toJson() }))
+        .put("order", JSONArray(ids))
+        .put("rev", 0)
+        .put("publishedRev", 0)
+        .put("spaces", JSONArray())
+        .toString(),
     )
   }
 

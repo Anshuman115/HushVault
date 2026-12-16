@@ -86,7 +86,7 @@ data class StoredItem(
       durationMs = if (json.isNull("durationMs")) null else json.getLong("durationMs"),
       digest = json.getString("digest"),
       ext = json.getString("ext"),
-      hasLocalCopy = json.optBoolean("hasLocalCopy", true),
+      hasLocalCopy = json.getBoolean("hasLocalCopy"),
       spaceKey = json.stringOrNull("spaceKey"),
       pending = json.stringOrNull("pendingSpaceKey")?.let { key ->
         Pending(key, json.stringOrNull("pendingSessionUrl")?.let { UploadSession(it, json.getLong("pendingOffset")) })
@@ -248,15 +248,15 @@ class LibraryStore(private val root: File) : CloudLibrary {
     val json = JSONObject(catalogFile.readText())
     val items = json.getJSONArray("items")
     val order = json.getJSONArray("order")
-    val spaces = json.optJSONArray("spaces") ?: JSONArray()
+    val spaces = json.getJSONArray("spaces")
     return StoredCatalog(
       List(items.length()) { StoredItem.fromJson(items.getJSONObject(it)) },
       List(order.length()) { order.getString(it) },
-      json.optLong("rev"),
+      json.getLong("rev"),
       List(spaces.length()) {
         spaces.getJSONObject(it).let { space -> SpaceInfo(space.getString("key"), space.getString("type"), space.getString("label")) }
       },
-      json.optLong("publishedRev"),
+      json.getLong("publishedRev"),
     )
   }
 
