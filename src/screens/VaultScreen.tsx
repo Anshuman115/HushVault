@@ -16,12 +16,13 @@ import { Icon } from '../components/Icon';
 import { PillTabs } from '../components/PillTabs';
 import { VaultCard } from '../components/VaultCard';
 import { colors, type } from '../theme';
-import { VaultSession } from '../domain/vaultSession';
-import { validateImport } from '../domain/importValidation';
-import { pickFileBytes, pickMedia } from '../platform/mediaPicker';
-import { getMediaDurationMs } from '../platform/mediaDuration';
-import { bytesToDataUri } from '../platform/privateFileSystem';
-import { VaultItem } from '../repositories/manifestRepository';
+import {
+  importMedia as importLibraryMedia,
+  LibraryItem,
+  listLibrary,
+  setLibraryOrder,
+} from '../platform/localLibrary';
+import { pickMedia } from '../platform/mediaPicker';
 import {
   GallerySort,
   reorderVisible,
@@ -29,20 +30,19 @@ import {
 } from '../domain/galleryOrder';
 
 type Props = {
-  session: VaultSession;
   onLock: () => void;
   onSettings: () => void;
   onOpen: (id: string) => void;
 };
 type Filter = 'all' | 'photo' | 'video';
 
-export function VaultScreen({ session, onLock, onSettings, onOpen }: Props) {
+export function VaultScreen({ onLock, onSettings, onOpen }: Props) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const isLandscape = width > height;
   const columns = width >= 1100 ? 5 : width >= 800 ? 4 : width >= 520 ? 3 : 2;
-  const [items, setItems] = useState<VaultItem[]>([]);
-  const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [items, setItems] = useState<LibraryItem[]>([]);
+  const [notice, setNotice] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [refreshing, setRefreshing] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -52,41 +52,13 @@ export function VaultScreen({ session, onLock, onSettings, onOpen }: Props) {
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [next, nextCustomOrder] = await Promise.all([
-        session.repository.listItems(),
-        session.repository.getCustomOrder(),
-      ]);
-      setItems(next);
-      setCustomOrder(nextCustomOrder);
-      const imageItems = next
-        .filter(item => item.mimeType.startsWith('image/'))
-        .slice(0, 12);
-      const loaded = await Promise.all(
-        imageItems.map(async item => {
-          try {
-            return [
-              item.id,
-              bytesToDataUri(
-                await session.repository.readBytes(item.id),
-                item.mimeType,
-              ),
-            ] as const;
-          } catch {
-            return null;
-          }
-        }),
-      );
-      setPreviews(
-        Object.fromEntries(
-          loaded.filter((entry): entry is readonly [string, string] =>
-            Boolean(entry),
-          ),
-        ),
-      );
+      const library = await listLibrary();
+      setItems(library.items);
+      setCustomOrder(library.order);
     } finally {
       setRefreshing(false);
     }
-  }, [session]);
+  }, []);
 
   useEffect(() => {
     refresh();
@@ -95,51 +67,22 @@ export function VaultScreen({ session, onLock, onSettings, onOpen }: Props) {
   async function importMedia() {
     setBusy(true);
     try {
-      const picked = await pickMedia();
-      let imported = 0;
-      let duplicates = 0;
-      for (const file of picked) {
-        const validation = validateImport(file);
-        if (!validation.ok) {
-          Alert.alert('Unsupported file', validation.reason);
-          continue;
-        }
-        const durationMs =
-          validation.kind === 'video'
-            ? await getMediaDurationMs(file.uri)
-            : null;
-        const result = await session.repository.importBytes({
-          name: file.name || 'Untitled media',
-          mimeType: file.type || `${validation.kind}/*`,
-          bytes: await pickFileBytes(file),
-          ...(durationMs === null ? {} : { durationMs }),
-        });
-        if (result.duplicate) duplicates += 1;
-        else {
-          imported += 1;
-        }
-      }
+      const uris = await pickMedia();
+      if (!uris.length) return;
+      const { added, skipped } = await importLibraryMedia(uris);
       await refresh();
-      if (duplicates)
-        Alert.alert(
-          'Already in your vault',
-          `${duplicates} item${duplicates === 1 ? '' : 's'} already existed.`,
-        );
-      else if (imported)
-        Alert.alert(
-          'Imported',
-          `${imported} item${
-            imported === 1 ? '' : 's'
-          } encrypted and stored locally.`,
-        );
+      setNotice(
+        skipped
+          ? `${added.length} added, ${skipped} skipped`
+          : `${added.length} added`,
+      );
     } catch (error) {
-      if (!(error as { code?: string })?.code?.includes('OPERATION_CANCELED'))
-        Alert.alert(
-          'Import stopped',
-          error instanceof Error
-            ? error.message
-            : 'The file could not be imported.',
-        );
+      Alert.alert(
+        'Import stopped',
+        error instanceof Error
+          ? error.message
+          : 'The file could not be imported.',
+      );
     } finally {
       setBusy(false);
     }
@@ -162,12 +105,7 @@ export function VaultScreen({ session, onLock, onSettings, onOpen }: Props) {
       'Choose how HushVault displays your private media.',
       options.map(option => ({
         text: option.text,
-        onPress: async () => {
-          setSortMode(option.value);
-          if (option.value === 'custom') {
-            await session.repository.setCustomOrder(customOrder);
-          }
-        },
+        onPress: () => setSortMode(option.value),
       })),
     );
   }
@@ -185,7 +123,7 @@ export function VaultScreen({ session, onLock, onSettings, onOpen }: Props) {
     ];
     const nextOrder = reorderVisible(customOrder, nextVisibleOrder);
     try {
-      await session.repository.setCustomOrder(nextOrder);
+      await setLibraryOrder(nextOrder);
       setCustomOrder(nextOrder);
     } catch (error) {
       Alert.alert(
@@ -196,11 +134,7 @@ export function VaultScreen({ session, onLock, onSettings, onOpen }: Props) {
   }
 
   const filtered = sortGalleryItems(items, sortMode, customOrder).filter(
-    item =>
-      filter === 'all' ||
-      (filter === 'photo'
-        ? item.mimeType.startsWith('image/')
-        : item.mimeType.startsWith('video/')),
+    item => filter === 'all' || item.kind === filter,
   );
   return (
     <View style={styles.root}>
@@ -248,9 +182,14 @@ export function VaultScreen({ session, onLock, onSettings, onOpen }: Props) {
               {items.length
                 ? `${items.length} private item${
                     items.length === 1 ? '' : 's'
-                  } stored securely on this device.`
+                  } kept private on this device.`
                 : 'Your private media, kept safe.'}
             </Text>
+            {notice ? (
+              <Text accessibilityLiveRegion="polite" style={styles.notice}>
+                {notice}
+              </Text>
+            ) : null}
             <View style={styles.tabs}>
               <View style={styles.tabsFill}>
                 <PillTabs
@@ -337,7 +276,6 @@ export function VaultScreen({ session, onLock, onSettings, onOpen }: Props) {
             item={item}
             index={index}
             columns={columns}
-            previewUri={previews[item.id]}
             onPress={() => onOpen(item.id)}
           />
         )}
@@ -346,7 +284,7 @@ export function VaultScreen({ session, onLock, onSettings, onOpen }: Props) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Import Media"
-          accessibilityHint="Choose a photo or video to encrypt into this vault"
+          accessibilityHint="Choose photos or videos to add to this vault"
           disabled={busy}
           onPress={importMedia}
           style={[
@@ -465,6 +403,7 @@ const styles = StyleSheet.create({
   },
   title: { ...type.display, color: colors.textDark, fontSize: 30 },
   subtitle: { ...type.body, color: colors.muted, marginTop: 5 },
+  notice: { ...type.dataBold, color: colors.brand, marginTop: 10 },
   tabs: {
     marginTop: 22,
     marginBottom: 16,

@@ -6,5 +6,6 @@ module.exports = {
     '/node_modules/',
     '/\\.superpowers/',
     '/\\.impeccable/',
+    '/__tests__/support/',
   ],
 };

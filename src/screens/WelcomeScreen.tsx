@@ -76,7 +76,7 @@ export function WelcomeScreen({
           <View style={styles.facts}>
             <PrivacyFact
               icon={<Icon name="lock" size={18} color={colors.brand} />}
-              label="Encrypted on your device"
+              label="Locked on your device"
             />
             <PrivacyFact
               icon={<Icon name="eyeOff" size={18} color={colors.brand} />}

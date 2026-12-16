@@ -117,7 +117,7 @@ export function SettingsScreen({
       <SurfaceCard padded={false}>
         <SettingRow
           title="Privacy by default"
-          detail="Media is encrypted before it is saved."
+          detail="Media stays in app-private storage behind your app lock."
         />
         <SettingRow
           title="HushVault"

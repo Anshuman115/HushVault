@@ -31,13 +31,6 @@ export type VaultSetup = {
   vaultKey: Uint8Array;
 };
 
-export type ObjectEnvelope = {
-  version: 1;
-  id: string;
-  wrappedKey: EncryptedEnvelope;
-  content: EncryptedEnvelope;
-};
-
 const KDF_OPTIONS = {
   N: 16_384,
   r: 8,
@@ -173,40 +166,6 @@ export async function decryptBytes(
   } catch {
     throw new Error('Ciphertext could not be verified');
   }
-}
-
-export async function createObjectEnvelope(
-  plaintext: Uint8Array,
-  vaultKey: Uint8Array,
-  id: string,
-): Promise<ObjectEnvelope> {
-  const objectKey = secureRandomBytes(32);
-  return {
-    version: 1,
-    id,
-    wrappedKey: await encryptBytes(
-      objectKey,
-      vaultKey,
-      `hushvault-object-key:${id}`,
-    ),
-    content: await encryptBytes(plaintext, objectKey, `hushvault-object:${id}`),
-  };
-}
-
-export async function decryptObject(
-  envelope: ObjectEnvelope,
-  vaultKey: Uint8Array,
-  id: string,
-): Promise<Uint8Array> {
-  if (envelope.version !== 1 || envelope.id !== id) {
-    throw new Error('Object envelope was not recognised');
-  }
-  const objectKey = await decryptBytes(
-    envelope.wrappedKey,
-    vaultKey,
-    `hushvault-object-key:${id}`,
-  );
-  return decryptBytes(envelope.content, objectKey, `hushvault-object:${id}`);
 }
 
 export function digestBytes(bytes: Uint8Array): string {

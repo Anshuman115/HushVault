@@ -1,0 +1,317 @@
+package com.hushvault.library
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
+import android.media.ThumbnailUtils
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Size
+import android.webkit.MimeTypeMap
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Base64
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+private const val MAX_THUMB_PX = 512
+private val EXIF_DATE = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
+private val VIDEO_DATE = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")
+private val EXTENSION = Regex("[a-z0-9]{1,8}")
+// Video containers without a real creation date report 1904 or 1970.
+private val EARLIEST_DATE: Instant = Instant.parse("1990-01-01T00:00:00Z")
+
+data class StoredItem(
+  val id: String,
+  val name: String,
+  val kind: String,
+  val mimeType: String,
+  val size: Long,
+  val takenAt: String,
+  val importedAt: String,
+  val durationMs: Long?,
+  val digest: String,
+  val ext: String,
+  val hasLocalCopy: Boolean,
+  val spaceKey: String?,
+  val pendingSpaceKey: String?,
+) {
+  fun toJson(): JSONObject = JSONObject()
+    .put("id", id)
+    .put("name", name)
+    .put("kind", kind)
+    .put("mimeType", mimeType)
+    .put("size", size)
+    .put("takenAt", takenAt)
+    .put("importedAt", importedAt)
+    .put("durationMs", durationMs ?: JSONObject.NULL)
+    .put("digest", digest)
+    .put("ext", ext)
+    .put("hasLocalCopy", hasLocalCopy)
+    .put("spaceKey", spaceKey ?: JSONObject.NULL)
+    .put("pendingSpaceKey", pendingSpaceKey ?: JSONObject.NULL)
+
+  companion object {
+    fun fromJson(json: JSONObject) = StoredItem(
+      id = json.getString("id"),
+      name = json.getString("name"),
+      kind = json.getString("kind"),
+      mimeType = json.getString("mimeType"),
+      size = json.getLong("size"),
+      takenAt = json.getString("takenAt"),
+      importedAt = json.getString("importedAt"),
+      durationMs = if (json.isNull("durationMs")) null else json.getLong("durationMs"),
+      digest = json.getString("digest"),
+      ext = json.getString("ext"),
+      hasLocalCopy = json.getBoolean("hasLocalCopy"),
+      spaceKey = if (json.isNull("spaceKey")) null else json.getString("spaceKey"),
+      pendingSpaceKey =
+        if (json.isNull("pendingSpaceKey")) null else json.getString("pendingSpaceKey"),
+    )
+  }
+}
+
+data class StoredCatalog(val items: List<StoredItem>, val order: List<String>)
+
+/**
+ * Owns the library folder. Not thread safe: callers serialize every call.
+ * catalog.json is the commit point: an item exists only once it is in the catalog.
+ */
+class LibraryStore(private val context: Context) {
+  private val root = File(context.filesDir, "library")
+  private val mediaDir = File(root, "media")
+  private val thumbsDir = File(root, "thumbs")
+  private val tmpDir = File(root, "tmp")
+  private val catalogFile = File(root, "catalog.json")
+  private val random = SecureRandom()
+
+  var catalog: StoredCatalog
+    private set
+
+  init {
+    listOf(mediaDir, thumbsDir, tmpDir).forEach { it.mkdirs() }
+    File(root, ".nomedia").createNewFile()
+    tmpDir.listFiles()?.forEach { it.delete() }
+    catalog = load()
+    // A crash between moving files and writing the catalog leaves files without an item.
+    val known = catalog.items.map { it.id }.toSet()
+    listOf(mediaDir, thumbsDir).forEach { dir ->
+      dir.listFiles()?.filter { it.nameWithoutExtension !in known }?.forEach { it.delete() }
+    }
+  }
+
+  fun mediaFile(item: StoredItem) = File(mediaDir, "${item.id}.${item.ext}")
+
+  fun thumbFile(item: StoredItem) = File(thumbsDir, "${item.id}.jpg")
+
+  /** Returns the new item, or null when the file is skipped (unsupported or already stored). */
+  fun importUri(uri: Uri): StoredItem? {
+    val resolver = context.contentResolver
+    val mimeType = resolver.getType(uri) ?: return null
+    val kind = when {
+      mimeType.startsWith("image/") -> "photo"
+      mimeType.startsWith("video/") -> "video"
+      else -> return null
+    }
+    val name = displayName(uri)
+    val temp = File(tmpDir, newId())
+    try {
+      val (digest, size) = copyWithDigest(uri, temp)
+      if (catalog.items.any { it.digest == digest }) return null
+
+      val now = Instant.now().toString()
+      val video = if (kind == "video") readVideoMetadata(temp) else null
+      val item = StoredItem(
+        id = newId(),
+        name = name,
+        kind = kind,
+        mimeType = mimeType,
+        size = size,
+        takenAt = (if (video != null) video.second else readPhotoDate(temp)) ?: now,
+        importedAt = now,
+        durationMs = video?.first,
+        digest = digest,
+        ext = extensionFor(name, mimeType),
+        hasLocalCopy = true,
+        spaceKey = null,
+        pendingSpaceKey = null,
+      )
+      try {
+        makeThumbnail(temp, kind)?.let { writeJpeg(it, thumbFile(item)) }
+        Files.move(temp.toPath(), mediaFile(item).toPath(), StandardCopyOption.ATOMIC_MOVE)
+        save(StoredCatalog(catalog.items + item, catalog.order + item.id))
+      } catch (e: Exception) {
+        mediaFile(item).delete()
+        thumbFile(item).delete()
+        throw e
+      }
+      return item
+    } finally {
+      temp.delete()
+    }
+  }
+
+  fun setOrder(ids: List<String>) {
+    val known = catalog.items.map { it.id }.toSet()
+    save(catalog.copy(order = ids.filter { it in known }.distinct()))
+  }
+
+  fun removeLocalCopy(id: String) {
+    val item = find(id)
+    save(
+      catalog.copy(items = catalog.items.map { if (it.id == id) it.copy(hasLocalCopy = false) else it }),
+    )
+    mediaFile(item).delete()
+  }
+
+  fun deleteItem(id: String) {
+    val item = find(id)
+    save(StoredCatalog(catalog.items.filter { it.id != id }, catalog.order.filter { it != id }))
+    mediaFile(item).delete()
+    thumbFile(item).delete()
+  }
+
+  private fun find(id: String): StoredItem =
+    catalog.items.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown item $id")
+
+  private fun load(): StoredCatalog {
+    if (!catalogFile.exists()) return StoredCatalog(emptyList(), emptyList())
+    val json = JSONObject(catalogFile.readText())
+    val items = json.getJSONArray("items")
+    val order = json.getJSONArray("order")
+    return StoredCatalog(
+      List(items.length()) { StoredItem.fromJson(items.getJSONObject(it)) },
+      List(order.length()) { order.getString(it) },
+    )
+  }
+
+  private fun save(next: StoredCatalog) {
+    val json = JSONObject()
+      .put("version", 1)
+      .put("items", JSONArray(next.items.map { it.toJson() }))
+      .put("order", JSONArray(next.order))
+    val temp = File(root, "catalog.json.tmp")
+    FileOutputStream(temp).use {
+      it.write(json.toString().toByteArray())
+      it.fd.sync()
+    }
+    Files.move(
+      temp.toPath(),
+      catalogFile.toPath(),
+      StandardCopyOption.ATOMIC_MOVE,
+      StandardCopyOption.REPLACE_EXISTING,
+    )
+    catalog = next
+  }
+
+  private fun newId(): String {
+    val bytes = ByteArray(16)
+    random.nextBytes(bytes)
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+  }
+
+  private fun displayName(uri: Uri): String =
+    context.contentResolver
+      .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+      ?.use { if (it.moveToFirst()) it.getString(0) else null }
+      ?: uri.lastPathSegment
+      ?: "Untitled"
+
+  private fun extensionFor(name: String, mimeType: String): String {
+    val fromName = name.substringAfterLast('.', "").lowercase()
+    if (EXTENSION.matches(fromName)) return fromName
+    return MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: "bin"
+  }
+
+  private fun copyWithDigest(uri: Uri, dest: File): Pair<String, Long> {
+    val sha = MessageDigest.getInstance("SHA-256")
+    var size = 0L
+    val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Cannot read $uri")
+    input.use { source ->
+      FileOutputStream(dest).use { out ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+          val read = source.read(buffer)
+          if (read < 0) break
+          sha.update(buffer, 0, read)
+          out.write(buffer, 0, read)
+          size += read
+        }
+      }
+    }
+    return sha.digest().joinToString("") { "%02x".format(it) } to size
+  }
+
+  private fun makeThumbnail(file: File, kind: String): Bitmap? {
+    try {
+      val size = Size(MAX_THUMB_PX, MAX_THUMB_PX)
+      val bitmap = if (kind == "photo") {
+        ThumbnailUtils.createImageThumbnail(file, size, null)
+      } else {
+        ThumbnailUtils.createVideoThumbnail(file, size, null)
+      }
+      // The platform may return a larger bitmap than requested.
+      val scale = MAX_THUMB_PX / max(bitmap.width, bitmap.height).toFloat()
+      if (scale >= 1f) return bitmap
+      return Bitmap.createScaledBitmap(
+        bitmap,
+        (bitmap.width * scale).roundToInt().coerceAtLeast(1),
+        (bitmap.height * scale).roundToInt().coerceAtLeast(1),
+        true,
+      )
+    } catch (_: IOException) {
+      return null
+    }
+  }
+
+  private fun writeJpeg(bitmap: Bitmap, dest: File) {
+    FileOutputStream(dest).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+  }
+
+  private fun readPhotoDate(file: File): String? {
+    try {
+      val exif = ExifInterface(file)
+      val raw = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: return null
+      val offset = exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL)
+      val zone: ZoneId = if (offset != null) ZoneOffset.of(offset) else ZoneId.systemDefault()
+      return LocalDateTime.parse(raw, EXIF_DATE).atZone(zone).toInstant().toString()
+    } catch (_: Exception) {
+      return null
+    }
+  }
+
+  /** Returns (durationMs, takenAt); either may be null. */
+  private fun readVideoMetadata(file: File): Pair<Long?, String?> {
+    val retriever = MediaMetadataRetriever()
+    try {
+      retriever.setDataSource(file.absolutePath)
+      val duration = retriever
+        .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+        ?.toLongOrNull()
+        ?.takeIf { it >= 0 }
+      val date = retriever
+        .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)
+        ?.let { runCatching { LocalDateTime.parse(it.take(15), VIDEO_DATE).toInstant(ZoneOffset.UTC) }.getOrNull() }
+        ?.takeIf { it.isAfter(EARLIEST_DATE) }
+        ?.toString()
+      return duration to date
+    } catch (_: Exception) {
+      return null to null
+    } finally {
+      retriever.release()
+    }
+  }
+}

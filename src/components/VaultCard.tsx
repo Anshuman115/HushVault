@@ -1,32 +1,23 @@
 import React from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { VaultItem } from '../repositories/manifestRepository';
+import { LibraryItem } from '../platform/localLibrary';
 import { colors, radius, type } from '../theme';
 import { Icon } from './Icon';
 
 type Props = {
-  item: VaultItem;
+  item: LibraryItem;
   onPress: () => void;
   index: number;
-  previewUri?: string;
   columns?: number;
 };
 
-export function VaultCard({
-  item,
-  onPress,
-  index,
-  previewUri,
-  columns = 3,
-}: Props) {
-  const isVideo = item.mimeType.startsWith('video/');
+export function VaultCard({ item, onPress, index, columns = 3 }: Props) {
+  const isVideo = item.kind === 'video';
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${isVideo ? 'Video' : 'Photo'}: ${item.name}`}
-      accessibilityHint={`${formatBytes(
-        item.size,
-      )}. Opens the encrypted preview.`}
+      accessibilityHint={`${formatBytes(item.size)}. Opens the preview.`}
       onPress={onPress}
       style={({ pressed }) => [
         styles.wrap,
@@ -35,9 +26,9 @@ export function VaultCard({
       ]}
     >
       <View style={styles.media}>
-        {previewUri ? (
+        {item.thumbUri ? (
           <Image
-            source={{ uri: previewUri }}
+            source={{ uri: item.thumbUri }}
             resizeMode="cover"
             style={styles.image}
           />

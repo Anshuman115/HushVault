@@ -4,11 +4,6 @@ import {
   encryptBytes,
   unlockVault,
 } from '../src/crypto/vault';
-import {
-  createManifest,
-  readManifest,
-  writeManifest,
-} from '../src/repositories/manifestRepository';
 import { textToBytes } from '../src/crypto/encoding';
 
 const bytes = textToBytes('a private photograph');
@@ -52,25 +47,5 @@ describe('vault encryption', () => {
     await expect(
       unlockVault('valid parameter password', malformed),
     ).rejects.toThrow('Vault password was not accepted');
-  });
-});
-
-describe('encrypted manifest', () => {
-  it('recovers the manifest with the vault key', async () => {
-    const setup = await createVault('manifest password');
-    const manifest = createManifest();
-    manifest.items.push({
-      id: 'object-1',
-      name: 'holiday.jpg',
-      mimeType: 'image/jpeg',
-      size: 20,
-      importedAt: '2026-08-30T00:00:00.000Z',
-      digest: 'digest',
-    });
-    const stored = await writeManifest(manifest, setup.vaultKey);
-
-    await expect(readManifest(stored, setup.vaultKey)).resolves.toEqual(
-      manifest,
-    );
   });
 });

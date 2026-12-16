@@ -13,7 +13,7 @@ export type GalleryItem = {
   id: string;
   name: string;
   size: number;
-  importedAt: string;
+  takenAt: string;
   durationMs?: number | null;
 };
 
@@ -56,7 +56,7 @@ export function sortItems<T extends GalleryItem>(
           (order.get(left.item.id) ?? Number.MAX_SAFE_INTEGER) -
           (order.get(right.item.id) ?? Number.MAX_SAFE_INTEGER);
       } else if (mode.startsWith('date-')) {
-        comparison = compareDates(left.item.importedAt, right.item.importedAt);
+        comparison = compareDates(left.item.takenAt, right.item.takenAt);
       } else if (mode.startsWith('name-')) {
         comparison = compareText(left.item.name, right.item.name);
       } else if (mode.startsWith('size-')) {

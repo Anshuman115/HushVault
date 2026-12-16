@@ -2,7 +2,7 @@
 
 ## Encryption
 
-HushVault uses AES-256-GCM from `@noble/ciphers`. Every envelope has a 12-byte random nonce, authenticated associated data, an algorithm version, and base64 encoded ciphertext. Media gets a random per-object 32-byte key. The object key is wrapped by the vault key with authenticated encryption. The manifest is encrypted with the vault key.
+HushVault uses AES-256-GCM from `@noble/ciphers` for the vault key. Every envelope has a 12-byte random nonce, authenticated associated data, an algorithm version, and base64 encoded ciphertext. A random vault key is wrapped by a password-derived key, and again by the recovery key. Media files and the library catalog are not encrypted.
 
 The password is never stored. A random 16-byte salt and explicit scrypt parameters are stored with the wrapped key:
 
@@ -15,7 +15,7 @@ These parameters are an MVP baseline and must be benchmarked on low-RAM target d
 
 ## Local isolation
 
-Encrypted objects and the manifest live below the app documents directory in `HushVaultData`. The directory contains `.nomedia` so Android gallery indexers do not treat the encrypted files as user media. A picker temporary copy is removed after import where the platform permits it.
+Media lives as plain files below `filesDir/library` in app-private storage, which other apps cannot read on a normal device. The folder holds `media/`, `thumbs/`, `tmp/` and `catalog.json`, and contains `.nomedia` so Android gallery indexers do not treat the files as user media. Files are named by random ids. The app lock gates access inside the app only: it does not stop a rooted device, a backup extraction or malware from reading the files.
 
 `FLAG_SECURE` is set on the Android activity. This helps prevent screenshots and recent-task previews. It is not a guarantee against a compromised operating system or cameras pointed at the screen.
 
@@ -28,13 +28,13 @@ The password-derived key exists only during unlock. The vault key exists in memo
 - Wrong passwords fail with a generic rejection.
 - GCM authentication failures fail closed with no plaintext return.
 - Unsupported envelopes and mismatched associated data fail closed.
-- Writes use a temporary path and rename to reduce interrupted-write damage.
-- Duplicate content is detected by a SHA-256 digest before a new object is written.
-- Delete removes the manifest entry and attempts to remove the object file. Flash storage remnants cannot be guaranteed to be unrecoverable.
+- The catalog is written to a temporary file and renamed, and an item exists only once it is in the catalog. Imports stream into `tmp/` first; `tmp/` is emptied and files without a catalog entry are removed when the library starts, so an interrupted import leaves no partial item.
+- Duplicate content is detected by a SHA-256 digest computed while the file is copied, before it joins the library.
+- Delete removes the catalog entry, the media file and the thumbnail. Flash storage remnants cannot be guaranteed to be unrecoverable.
 
-## Video playback and temporary plaintext
+## Video playback
 
-Video is decrypted to a temporary plaintext file under the app cache directory (`platform/writeTempPlaintext`) so the native player can stream it instead of holding a full base64 copy in JS memory. The file is deleted when the detail screen unmounts. This means decrypted video plaintext exists on disk, outside the encrypted vault, for the duration of playback. It is not written to the `.nomedia`-protected vault directory and is deleted immediately after, but a device compromise or crash during playback could leave it recoverable until the OS reclaims cache space. The web build uses an in-memory Blob URL instead, which never touches disk.
+Photos and videos open directly from their stored file, so playback needs no temporary copy.
 
 ## Residual leakage and limits
 

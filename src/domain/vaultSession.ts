@@ -4,8 +4,6 @@ import {
   unlockVault,
   VaultConfig,
 } from '../crypto/vault';
-import { VaultRepository } from '../repositories/VaultRepository';
-import { privateFileSystem } from '../platform/privateFileSystem';
 import {
   loadRecoveryEnvelope,
   loadVaultConfig,
@@ -20,7 +18,6 @@ import {
 } from '../platform/biometrics';
 
 export type VaultSession = {
-  repository: VaultRepository;
   vaultKey: Uint8Array;
   config: VaultConfig;
 };
@@ -33,9 +30,7 @@ export async function createVaultSession(
   }
   const setup = await createVault(password);
   await saveVaultConfig(setup.config);
-  const repository = new VaultRepository(privateFileSystem, setup.vaultKey);
-  await repository.initialise();
-  return { repository, vaultKey: setup.vaultKey, config: setup.config };
+  return { vaultKey: setup.vaultKey, config: setup.config };
 }
 
 export async function unlockVaultSession(
@@ -44,9 +39,7 @@ export async function unlockVaultSession(
   const config = await loadVaultConfig();
   if (!config) throw new Error('No vault has been created yet');
   const vaultKey = await unlockVault(password, config);
-  const repository = new VaultRepository(privateFileSystem, vaultKey);
-  await repository.initialise();
-  return { repository, vaultKey, config };
+  return { vaultKey, config };
 }
 
 export async function unlockVaultSessionWithRecovery(
@@ -64,9 +57,7 @@ export async function unlockVaultSessionWithRecovery(
   await saveVaultConfig(nextConfig);
   if (await platformBiometricUnlockIsAvailable())
     await platformEnableBiometricUnlock(vaultKey);
-  const repository = new VaultRepository(privateFileSystem, vaultKey);
-  await repository.initialise();
-  return { repository, vaultKey, config: nextConfig };
+  return { vaultKey, config: nextConfig };
 }
 
 export async function enableBiometricUnlock(
@@ -83,9 +74,7 @@ export async function unlockWithBiometrics(): Promise<VaultSession> {
   const vaultKey = await platformUnlockWithBiometrics();
   const config = await loadVaultConfig();
   if (!config) throw new Error('No vault has been created yet');
-  const repository = new VaultRepository(privateFileSystem, vaultKey);
-  await repository.initialise();
-  return { repository, vaultKey, config };
+  return { vaultKey, config };
 }
 
 export async function biometricUnlockIsAvailable(): Promise<boolean> {

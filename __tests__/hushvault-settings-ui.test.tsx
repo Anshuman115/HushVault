@@ -20,7 +20,7 @@ jest.mock('../src/domain/vaultSession', () => ({
 
 import { SettingsScreen } from '../src/screens/SettingsScreen';
 
-const session = { vaultKey: new Uint8Array(32), repository: {} } as never;
+const session = { vaultKey: new Uint8Array(32) } as never;
 const navigation = { goBack: jest.fn(), navigate: jest.fn() } as never;
 
 test('settings uses HushVault security, storage, and appearance groups', async () => {

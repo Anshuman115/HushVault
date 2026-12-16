@@ -205,7 +205,6 @@ function App() {
               {props => (
                 <VaultScreen
                   {...props}
-                  session={session}
                   onLock={lock}
                   onSettings={() => props.navigation.navigate('Settings')}
                   onOpen={id =>
