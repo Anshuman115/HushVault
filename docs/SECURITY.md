@@ -6,7 +6,7 @@ HushVault uses AES-256-GCM from `@noble/ciphers` for the vault key. Every envelo
 
 The password is never stored. A random 16-byte salt and explicit scrypt parameters are stored with the wrapped key:
 
-- N: 16384
+- N: 65536 for new vaults; unlock reads N from the stored config
 - r: 8
 - p: 1
 - derived key length: 32 bytes

@@ -32,7 +32,7 @@ export type VaultSetup = {
 };
 
 const KDF_OPTIONS = {
-  N: 16_384,
+  N: 65_536,
   r: 8,
   p: 1,
   dkLen: 32 as const,
