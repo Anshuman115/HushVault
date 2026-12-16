@@ -75,10 +75,12 @@ test('creating a vault ends on the recovery key, which is saved only after it is
   await press('Create vault');
   await enter('Password', 'a long enough password');
   await enter('Confirm password', 'a long enough password');
-  await press('Create Vault');
+  await press('Create vault');
 
-  const key = renderer.root.findByProps({ accessibilityLabel: 'Recovery key' })
-    .props.children as string;
+  const key = (
+    renderer.root.findByProps({ accessibilityLabel: 'Recovery key' }).props
+      .children as string
+  ).replace(/\s/g, '');
   expect(texts()).not.toContain('vault open');
   expect(saveVaultConfig).not.toHaveBeenCalled();
   expect(
@@ -94,4 +96,24 @@ test('creating a vault ends on the recovery key, which is saved only after it is
   expect(
     await unlockRecovery(parseRecoveryKey(key), saved.recovery),
   ).toHaveLength(32);
+});
+
+test('a short or mismatched password is explained and nothing is created', async () => {
+  await act(async () => {
+    renderer = ReactTestRenderer.create(<App />);
+  });
+  await press('Create vault');
+
+  await enter('Password', 'short');
+  await press('Create vault');
+  expect(texts()).toContain('Use at least 10 characters.');
+
+  await enter('Password', 'a long enough password');
+  await enter('Confirm password', 'another long password');
+  await press('Create vault');
+  expect(texts()).toContain('Passwords do not match.');
+  expect(texts()).not.toContain('Use at least 10 characters.');
+  expect(
+    renderer.root.findAllByProps({ accessibilityLabel: 'Recovery key' }),
+  ).toHaveLength(0);
 });

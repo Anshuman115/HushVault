@@ -39,7 +39,7 @@ const makeStyles = (c: Colors) =>
       paddingHorizontal: space.xs,
       backgroundColor: c.background,
     },
-    noBack: { paddingLeft: space.lg },
+    noBack: { paddingLeft: space.md },
     title: {
       ...typography.title,
       color: c.text,

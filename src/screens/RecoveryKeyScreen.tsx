@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { Alert, StyleSheet, Text } from 'react-native';
-import { LegacyButton as Button } from '../components/LegacyButton';
-import { Field } from '../components/Field';
-import { ArchiveLabel, Screen } from '../components/Screen';
-import { SurfaceCard } from '../components/SurfaceCard';
+import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Button } from '../components/Button';
+import { ScrollPage } from '../components/ScrollPage';
+import { TextField } from '../components/TextField';
+import { useStyles } from '../components/useTheme';
 import { formatRecoveryKey, parseRecoveryKey } from '../crypto/recovery';
 import { saveRecoveryKeyToFile } from '../platform/recoveryKeyExport';
-import { colors, spacing, type } from '../theme';
+import { Colors, radii, space, typography } from '../theme';
 
 /** The last step of creating a vault. The key is shown here once. */
 export function RecoveryKeyScreen({
@@ -16,6 +16,7 @@ export function RecoveryKeyScreen({
   recoveryKey: string;
   onDone: () => Promise<void>;
 }) {
+  const styles = useStyles(makeStyles);
   const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -53,54 +54,58 @@ export function RecoveryKeyScreen({
   }
 
   return (
-    <Screen
-      scroll
-      title="Recovery key"
-      subtitle="A last-resort way back into your vault."
-    >
-      <SurfaceCard>
-        <ArchiveLabel>Keep it offline</ArchiveLabel>
+    <ScrollPage title="Save your recovery key">
+      <View style={styles.body}>
         <Text style={styles.copy}>
-          This key can unlock your vault if you forget the password, on this
-          phone or a new one. HushVault cannot recover it for you.
+          If you forget your password, this key is the only way back into your
+          vault.
         </Text>
-      </SurfaceCard>
-
-      <SurfaceCard tone="dark">
-        <ArchiveLabel dark>Save this key now</ArchiveLabel>
-        <Text selectable accessibilityLabel="Recovery key" style={styles.key}>
-          {recoveryKey}
-        </Text>
-        <Text style={styles.keyHint}>
-          Store it in a password manager or write it down. It will not be shown
-          again.
-        </Text>
+        <View style={styles.keyGroup}>
+          <View style={styles.keyBlock}>
+            <Text
+              selectable
+              accessibilityLabel="Recovery key"
+              style={styles.key}
+            >
+              {inRows(recoveryKey)}
+            </Text>
+          </View>
+          <Text style={styles.hint}>
+            HushVault cannot recover it and shows it only once. Keep it in a
+            password manager or write it down.
+          </Text>
+        </View>
         <Button
           label="Save as text file"
-          variant="secondary"
-          tone="dark"
           loading={saving}
           onPress={saveKeyToFile}
         />
-        <Field
+        <TextField
           label="Confirm saved key"
           value={confirmation}
           onChangeText={setConfirmation}
           placeholder="Type the recovery key again"
           multiline
-          tone="dark"
+          numberOfLines={3}
         />
         <Button
           label="Continue"
-          variant="secondary"
-          tone="dark"
           disabled={!matchesKey(recoveryKey, confirmation)}
           loading={busy}
           onPress={finish}
         />
-      </SurfaceCard>
-    </Screen>
+      </View>
+    </ScrollPage>
   );
+}
+
+// Five groups to a line, so a line never breaks inside a group. Spaces are ignored when the key is parsed.
+function inRows(key: string): string {
+  const groups = key.match(/.{1,4}-?/g) ?? [];
+  const rows: string[] = [];
+  for (let i = 0; i < groups.length; i += 5)
+    rows.push(groups.slice(i, i + 5).join(''));
+  return rows.join('\n');
 }
 
 function matchesKey(key: string, confirmation: string): boolean {
@@ -111,14 +116,21 @@ function matchesKey(key: string, confirmation: string): boolean {
   }
 }
 
-const styles = StyleSheet.create({
-  copy: { ...type.body, color: colors.textDark, marginBottom: spacing.md },
-  key: {
-    ...type.data,
-    color: colors.ivory,
-    lineHeight: 24,
-    letterSpacing: 0.7,
-    marginBottom: spacing.md,
-  },
-  keyHint: { ...type.data, color: colors.sage, marginBottom: spacing.lg },
-});
+const makeStyles = (c: Colors) =>
+  StyleSheet.create({
+    body: { padding: space.lg, gap: space.lg },
+    copy: { ...typography.body, color: c.text },
+    keyGroup: { gap: space.sm },
+    keyBlock: {
+      backgroundColor: c.surface,
+      borderRadius: radii.medium,
+      padding: space.lg,
+    },
+    key: {
+      ...typography.bodySmall,
+      lineHeight: typography.body.lineHeight,
+      color: c.text,
+      fontFamily: 'monospace',
+    },
+    hint: { ...typography.bodySmall, color: c.textMuted },
+  });

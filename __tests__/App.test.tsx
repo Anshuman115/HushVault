@@ -19,12 +19,8 @@ test('first run offers to create a vault or open an existing one', async () => {
   await ReactTestRenderer.act(() => {
     renderer = renderWithInsets(
       <WelcomeScreen
-        hasVault={false}
         onOpenExisting={onOpenExisting}
         onCreate={async () => undefined}
-        onUnlock={async () => undefined}
-        onBiometric={async () => undefined}
-        biometricAvailable={false}
       />,
     );
   });
@@ -35,23 +31,4 @@ test('first run offers to create a vault or open an existing one', async () => {
       .props.onPress();
   });
   expect(onOpenExisting).toHaveBeenCalledTimes(1);
-});
-
-test('does not offer to overwrite an existing vault', async () => {
-  let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
-  await ReactTestRenderer.act(() => {
-    renderer = renderWithInsets(
-      <WelcomeScreen
-        hasVault={true}
-        onOpenExisting={jest.fn()}
-        onCreate={async () => undefined}
-        onUnlock={async () => undefined}
-        onBiometric={async () => undefined}
-        biometricAvailable={false}
-      />,
-    );
-  });
-  expect(
-    renderer?.root.findAllByProps({ children: 'Create a new vault' }),
-  ).toHaveLength(0);
 });

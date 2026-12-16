@@ -19,6 +19,7 @@ export function ScrollPage({ title, onBack, trailing, children }: Props) {
     <View style={styles.root}>
       <AppBar title={title} onBack={onBack} trailing={trailing} />
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }}
       >
         {children}

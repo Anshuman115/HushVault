@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, BackHandler, Pressable, StyleSheet, Text } from 'react-native';
-import { BackButton } from '../components/BackButton';
-import { LegacyButton as Button } from '../components/LegacyButton';
-import { Field } from '../components/Field';
-import { Icon } from '../components/Icon';
+import { Alert, BackHandler, StyleSheet, Text, View } from 'react-native';
+import { Button } from '../components/Button';
+import { FormError } from '../components/FormError';
+import { ListRow } from '../components/ListRow';
+import { ListSection } from '../components/ListSection';
+import { PasswordField } from '../components/PasswordField';
 import { RecoveryForm } from '../components/RecoveryForm';
-import { ArchiveLabel, Screen } from '../components/Screen';
-import { SurfaceCard } from '../components/SurfaceCard';
+import { ScrollPage } from '../components/ScrollPage';
+import { SegmentedControl } from '../components/SegmentedControl';
+import { useStyles } from '../components/useTheme';
 import type { VaultConfig } from '../crypto/vault';
 import {
   openExistingVault,
@@ -19,7 +21,12 @@ import {
   findVaults,
   StorageSpace,
 } from '../platform/cloudVault';
-import { colors, spacing, type } from '../theme';
+import { Colors, space, typography } from '../theme';
+
+const unlockMethods = [
+  { value: 'password', label: 'Password' },
+  { value: 'recovery', label: 'Recovery key' },
+] as const;
 
 /** First run on a new phone: connect the account that holds the vault, then unlock it. */
 export function OpenVaultScreen({
@@ -29,9 +36,10 @@ export function OpenVaultScreen({
   onBack: () => void;
   onOpened: (session: VaultSession) => void;
 }) {
-  const [space, setSpace] = useState<StorageSpace | null>(null);
+  const styles = useStyles(makeStyles);
+  const [account, setAccount] = useState<StorageSpace | null>(null);
   const [configs, setConfigs] = useState<VaultConfig[]>([]);
-  const [recovering, setRecovering] = useState(false);
+  const [method, setMethod] = useState<'password' | 'recovery'>('password');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -73,14 +81,14 @@ export function OpenVaultScreen({
         await disconnectSpace(connected.key);
         throw caught;
       }
-      setSpace(connected);
+      setAccount(connected);
       setConfigs(found);
     });
 
   // The account stays connected only while its vault is being opened.
   const back = () =>
     attempt(async () => {
-      if (space) await disconnectSpace(space.key);
+      if (account) await disconnectSpace(account.key);
       onBack();
     });
 
@@ -97,106 +105,76 @@ export function OpenVaultScreen({
   });
 
   return (
-    <Screen
-      scroll
-      title="Open existing vault"
-      subtitle="Get your vault back on this phone."
-      headerRight={<BackButton onPress={back} />}
-    >
-      <SurfaceCard>
-        {!space ? (
-          <>
-            <ArchiveLabel>Storage account</ArchiveLabel>
+    <ScrollPage title="Open existing vault" onBack={back}>
+      <ListSection title="Google account">
+        {account ? (
+          <ListRow title={account.label} secondary="Connected" />
+        ) : (
+          <View style={styles.step}>
             <Text style={styles.copy}>
-              Connect one Google Drive account that holds your vault.
+              Connect the Google account that holds your vault.
             </Text>
-            {error ? <ErrorText text={error} /> : null}
+            {error ? <FormError text={error} /> : null}
             <Button
               label="Connect Google Drive"
               loading={busy}
               onPress={connect}
-              icon={<Icon name="plus" size={18} color={colors.white} />}
             />
-          </>
-        ) : recovering ? (
-          <>
-            <ArchiveLabel>{space.label}</ArchiveLabel>
-            <RecoveryForm
-              tone="paper"
-              onSubmit={async (recoveryKey, newPassword) =>
-                onOpened(
-                  await openExistingVaultWithRecovery(
-                    configs,
-                    recoveryKey,
-                    newPassword,
-                  ),
-                )
-              }
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Use password instead"
-                onPress={() => {
-                  setRecovering(false);
-                  setError('');
-                }}
-              >
-                <Text style={styles.link}>Use password instead</Text>
-              </Pressable>
-            </RecoveryForm>
-          </>
-        ) : (
-          <>
-            <ArchiveLabel>{space.label}</ArchiveLabel>
-            <Field
-              label="Vault password"
-              value={password}
-              onChangeText={setPassword}
-              placeholder="Enter your password"
-              secureTextEntry
-            />
-            {error ? <ErrorText text={error} /> : null}
-            <Button
-              label="Unlock"
-              loading={busy}
-              onPress={() =>
-                attempt(async () =>
-                  onOpened(await openExistingVault(configs, password)),
-                )
-              }
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Use recovery key instead"
-              onPress={() => {
-                setRecovering(true);
+          </View>
+        )}
+      </ListSection>
+      {account ? (
+        <ListSection title="Unlock">
+          <View style={styles.step}>
+            <SegmentedControl
+              options={[...unlockMethods]}
+              value={method}
+              onChange={next => {
+                setMethod(next);
                 setError('');
               }}
-            >
-              <Text style={styles.link}>Use recovery key instead</Text>
-            </Pressable>
-          </>
-        )}
-      </SurfaceCard>
-    </Screen>
+            />
+            {method === 'recovery' ? (
+              <RecoveryForm
+                onSubmit={async (recoveryKey, newPassword) =>
+                  onOpened(
+                    await openExistingVaultWithRecovery(
+                      configs,
+                      recoveryKey,
+                      newPassword,
+                    ),
+                  )
+                }
+              />
+            ) : (
+              <>
+                <PasswordField
+                  label="Vault password"
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="Enter your password"
+                  error={error}
+                />
+                <Button
+                  label="Unlock"
+                  loading={busy}
+                  onPress={() =>
+                    attempt(async () =>
+                      onOpened(await openExistingVault(configs, password)),
+                    )
+                  }
+                />
+              </>
+            )}
+          </View>
+        </ListSection>
+      ) : null}
+    </ScrollPage>
   );
 }
 
-function ErrorText({ text }: { text: string }) {
-  return (
-    <Text accessibilityRole="alert" style={styles.error}>
-      {text}
-    </Text>
-  );
-}
-
-const styles = StyleSheet.create({
-  copy: { ...type.body, color: colors.textDark, marginBottom: spacing.md },
-  error: { ...type.data, color: colors.danger, marginBottom: spacing.sm },
-  link: {
-    ...type.data,
-    color: colors.brand,
-    marginTop: spacing.md,
-    textAlign: 'center',
-  },
-});
+const makeStyles = (c: Colors) =>
+  StyleSheet.create({
+    step: { paddingHorizontal: space.lg, gap: space.lg },
+    copy: { ...typography.body, color: c.text },
+  });

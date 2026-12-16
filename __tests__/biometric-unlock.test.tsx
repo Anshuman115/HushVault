@@ -57,7 +57,7 @@ test('lock screen hides the fingerprint button when biometric unlock is unavaila
   });
   expect(
     renderer.root.findAllByProps({
-      accessibilityLabel: 'Unlock with biometrics',
+      accessibilityLabel: 'Use fingerprint',
     }),
   ).toHaveLength(0);
   expect(renderer.root.findByProps({ children: 'Unlock' })).toBeTruthy();
@@ -72,7 +72,7 @@ test('lock screen shows why a biometric unlock failed', async () => {
   });
   await ReactTestRenderer.act(async () => {
     renderer.root
-      .findByProps({ accessibilityLabel: 'Unlock with biometrics' })
+      .findByProps({ accessibilityLabel: 'Use fingerprint' })
       .props.onPress();
   });
   expect(

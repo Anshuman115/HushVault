@@ -5,7 +5,6 @@ import {
   Platform,
   StatusBar,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
 import {
@@ -26,9 +25,9 @@ import { RecoveryKeyScreen } from './src/screens/RecoveryKeyScreen';
 import { StorageSpacesScreen } from './src/screens/StorageSpacesScreen';
 import { BrandMark } from './src/components/BrandMark';
 import { ThemeProvider } from './src/components/ThemeProvider';
-import { useTheme } from './src/components/useTheme';
+import { useStyles, useTheme } from './src/components/useTheme';
 import { ToastProvider } from './src/components/Toast';
-import { colors } from './src/theme';
+import { Colors } from './src/theme';
 import {
   biometricUnlockIsAvailable,
   createVaultSession,
@@ -67,7 +66,6 @@ function App() {
     };
   }, [scheme, theme]);
   const [ready, setReady] = useState(false);
-  const [hasVault, setHasVault] = useState(false);
   const [session, setSession] = useState<VaultSession | null>(null);
   const [newVault, setNewVault] = useState<{
     session: VaultSession;
@@ -86,12 +84,8 @@ function App() {
   useEffect(() => {
     Promise.all([
       loadVaultConfig()
-        .then(config => {
-          const exists = Boolean(config);
-          setHasVault(exists);
-          setLocked(exists);
-        })
-        .catch(() => setHasVault(false)),
+        .then(config => setLocked(Boolean(config)))
+        .catch(() => undefined),
       loadPreferences()
         .then(preferences => setLockTimeoutMsState(preferences.lockTimeoutMs))
         .catch(() => undefined),
@@ -178,13 +172,11 @@ function App() {
   async function finishCreate(created: VaultSession) {
     await saveNewVault(created);
     setNewVault(null);
-    setHasVault(true);
     setLocked(false);
     setSession(created);
   }
   function opened(next: VaultSession) {
     setOpening(false);
-    setHasVault(true);
     setLocked(false);
     setSession(next);
   }
@@ -232,10 +224,8 @@ function App() {
           }}
         >
           <StatusBar
-            barStyle={
-              locked || scheme === 'dark' ? 'light-content' : 'dark-content'
-            }
-            backgroundColor={locked ? colors.forest : theme.background}
+            barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'}
+            backgroundColor={theme.background}
           />
           {!ready ? (
             <Loading />
@@ -258,12 +248,8 @@ function App() {
             />
           ) : !session ? (
             <WelcomeScreen
-              hasVault={hasVault}
               onOpenExisting={() => setOpening(true)}
               onCreate={create}
-              onUnlock={unlock}
-              onBiometric={biometric}
-              biometricAvailable={biometricAvailable}
             />
           ) : (
             <NavigationContainer ref={navigationRef} theme={navigationTheme}>
@@ -307,30 +293,25 @@ function App() {
 }
 
 function Loading() {
+  const styles = useStyles(makeLoadingStyles);
   return (
     <View style={styles.loading}>
-      <BrandMark size="standard" />
-      <Text style={styles.text}>Opening HushVault</Text>
+      <BrandMark />
     </View>
   );
 }
-const styles = StyleSheet.create({
-  root: { flex: 1 },
-  loading: {
-    flex: 1,
-    backgroundColor: colors.ivory,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-  },
-  text: {
-    color: colors.muted,
-    marginTop: 18,
-    fontFamily: 'sans-serif',
-    fontSize: 13,
-    letterSpacing: 1,
-  },
-});
+
+const makeLoadingStyles = (c: Colors) =>
+  StyleSheet.create({
+    loading: {
+      flex: 1,
+      backgroundColor: c.background,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+  });
+
+const styles = StyleSheet.create({ root: { flex: 1 } });
 
 export default function Root() {
   return (

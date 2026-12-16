@@ -32,7 +32,7 @@ export function Screen({
     >
       <View style={styles.masthead}>
         <View style={styles.lockup}>
-          <BrandMark size="compact" tone={dark ? 'dark' : 'light'} />
+          <BrandMark size="compact" />
           <Text
             style={[
               styles.wordmark,

@@ -4,7 +4,7 @@ import { act, create, ReactTestRenderer } from 'react-test-renderer';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { WelcomeScreen } from '../src/screens/WelcomeScreen';
 import { VaultCard } from '../src/components/VaultCard';
-import { Field } from '../src/components/Field';
+import { space } from '../src/theme';
 
 async function render(element: React.ReactElement) {
   let tree!: ReactTestRenderer;
@@ -22,20 +22,13 @@ async function render(element: React.ReactElement) {
 
 test('welcome and create screens scroll and preserve system bar insets', async () => {
   const tree = await render(
-    <WelcomeScreen
-      hasVault={false}
-      onOpenExisting={jest.fn()}
-      onCreate={jest.fn()}
-      onUnlock={jest.fn()}
-      onBiometric={jest.fn()}
-      biometricAvailable={false}
-    />,
+    <WelcomeScreen onOpenExisting={jest.fn()} onCreate={jest.fn()} />,
   );
   const scroll = tree.root.findByType(ScrollView);
   expect(StyleSheet.flatten(scroll.props.contentContainerStyle)).toMatchObject({
     flexGrow: 1,
     paddingTop: 24,
-    paddingBottom: 32,
+    paddingBottom: 32 + space.xl,
   });
   await act(async () => {
     tree.root.findByProps({ label: 'Create vault' }).props.onPress();
@@ -76,12 +69,3 @@ test.each([2, 3, 4, 5])(
     );
   },
 );
-
-test('password field exposes its label to assistive technology', async () => {
-  const tree = await render(
-    <Field label="Password" value="" onChangeText={jest.fn()} />,
-  );
-  expect(
-    tree.root.findAllByProps({ accessibilityLabel: 'Password' }).length,
-  ).toBeGreaterThan(0);
-});

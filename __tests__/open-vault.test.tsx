@@ -90,7 +90,15 @@ async function connect() {
 }
 
 async function useRecoveryKey() {
-  await press('Use recovery key instead');
+  await act(async () => {
+    renderer.root
+      .findAll(
+        node =>
+          node.props.accessibilityRole === 'radio' &&
+          node.findAllByProps({ children: 'Recovery key' }).length > 0,
+      )[0]
+      .props.onPress();
+  });
 }
 
 test('connecting an account that holds a vault asks for the password', async () => {
