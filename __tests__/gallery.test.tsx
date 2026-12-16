@@ -354,7 +354,7 @@ describe('selection', () => {
     await press('Photo: p2.jpg');
     expect(screen.queryByText(/selected/)).toBeNull();
     await press('Photo: p2.jpg');
-    expect(onOpen).toHaveBeenCalledWith('p2');
+    expect(onOpen).toHaveBeenCalledWith('p2', ['p1', 'p2', 'v1']);
   });
 
   test('the close button and hardware Back clear the selection', async () => {
@@ -733,7 +733,7 @@ describe('download', () => {
     expect(onOpen).not.toHaveBeenCalled();
     await act(async () => cloud.finishDownload());
 
-    expect(onOpen).toHaveBeenCalledWith('c');
+    expect(onOpen).toHaveBeenCalledWith('c', ['c']);
     expect(screen.queryByLabelText('Cloud only')).toBeNull();
     expect(screen.queryByText(/Downloading/)).toBeNull();
   });
@@ -757,7 +757,7 @@ describe('download', () => {
 
     await press('Video: c.mp4');
     await act(async () => cloud.finishDownload());
-    expect(onOpen).toHaveBeenCalledWith('c');
+    expect(onOpen).toHaveBeenCalledWith('c', ['c']);
   });
 
   test('a Cloud only item whose account is not connected says to connect it', async () => {

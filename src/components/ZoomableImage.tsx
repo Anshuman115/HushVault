@@ -1,0 +1,181 @@
+import React, { useEffect, useState } from 'react';
+import { Image, StyleSheet, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+
+const MAX_SCALE = 4;
+const DOUBLE_TAP_SCALE = 2.5;
+const DOUBLE_TAP_MS = 250;
+
+type Props = {
+  uri: string;
+  label: string;
+  /** Size of the area the photo fits into. */
+  width: number;
+  height: number;
+  onTap: () => void;
+  /** Reports whether the photo is zoomed in, so the pager can stop swiping. */
+  onZoomChange: (zoomed: boolean) => void;
+};
+
+/** Keeps a pan offset inside the zoomed content: no pan on an axis where the content fits. */
+function limit(offset: number, scale: number, content: number, view: number) {
+  'worklet';
+  const max = Math.max(0, (content * scale - view) / 2);
+  return Math.min(Math.max(offset, -max), max);
+}
+
+/** A photo fitted to its area (1x) with pinch zoom up to 4x, pan while zoomed and double-tap zoom. */
+export function ZoomableImage({
+  uri,
+  label,
+  width,
+  height,
+  onTap,
+  onZoomChange,
+}: Props) {
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+  const [zoomed, setZoomed] = useState(false);
+  const scale = useSharedValue(1);
+  const x = useSharedValue(0);
+  const y = useSharedValue(0);
+  // Where the running gesture began: the transform and the image point under its focal point.
+  const start = useSharedValue({ scale: 1, x: 0, y: 0, pointX: 0, pointY: 0 });
+
+  useEffect(() => {
+    Image.getSize(uri, (w, h) => setNatural({ w, h }));
+  }, [uri]);
+  const changeZoom = (next: boolean) => {
+    setZoomed(next);
+    onZoomChange(next);
+  };
+
+  const fit = natural ? Math.min(width / natural.w, height / natural.h) : 0;
+  const fitWidth = natural ? natural.w * fit : 0;
+  const fitHeight = natural ? natural.h * fit : 0;
+
+  const style = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: x.value },
+      { translateY: y.value },
+      { scale: scale.value },
+    ],
+  }));
+
+  /** The image point under (focalX, focalY) stays there when the scale becomes `next`. */
+  const anchor = (
+    focalX: number,
+    focalY: number,
+    pointX: number,
+    pointY: number,
+    next: number,
+  ) => {
+    'worklet';
+    return {
+      x: limit(focalX - width / 2 - pointX * next, next, fitWidth, width),
+      y: limit(focalY - height / 2 - pointY * next, next, fitHeight, height),
+    };
+  };
+
+  const pinch = Gesture.Pinch()
+    .onStart(event => {
+      const from = { scale: scale.value, x: x.value, y: y.value };
+      start.value = {
+        ...from,
+        pointX: (event.focalX - width / 2 - from.x) / from.scale,
+        pointY: (event.focalY - height / 2 - from.y) / from.scale,
+      };
+    })
+    .onUpdate(event => {
+      const from = start.value;
+      const next = Math.min(Math.max(from.scale * event.scale, 1), MAX_SCALE);
+      const offset = anchor(
+        event.focalX,
+        event.focalY,
+        from.pointX,
+        from.pointY,
+        next,
+      );
+      scale.value = next;
+      x.value = offset.x;
+      y.value = offset.y;
+    })
+    .onFinalize(() => {
+      runOnJS(changeZoom)(scale.value > 1);
+    });
+
+  // Only enabled while zoomed, so a pan at 1x reaches the pager's swipe.
+  const pan = Gesture.Pan()
+    .enabled(zoomed)
+    .maxPointers(1)
+    .onStart(() => {
+      start.value = { ...start.value, x: x.value, y: y.value };
+    })
+    .onUpdate(event => {
+      x.value = limit(
+        start.value.x + event.translationX,
+        scale.value,
+        fitWidth,
+        width,
+      );
+      y.value = limit(
+        start.value.y + event.translationY,
+        scale.value,
+        fitHeight,
+        height,
+      );
+    });
+
+  const doubleTap = Gesture.Tap()
+    .numberOfTaps(2)
+    .maxDuration(DOUBLE_TAP_MS)
+    .onEnd((event, success) => {
+      if (!success) return;
+      const next = scale.value > 1 ? 1 : DOUBLE_TAP_SCALE;
+      const point = {
+        x: (event.x - width / 2 - x.value) / scale.value,
+        y: (event.y - height / 2 - y.value) / scale.value,
+      };
+      const offset =
+        next === 1
+          ? { x: 0, y: 0 }
+          : anchor(event.x, event.y, point.x, point.y, next);
+      scale.value = withTiming(next);
+      x.value = withTiming(offset.x);
+      y.value = withTiming(offset.y);
+      runOnJS(changeZoom)(next > 1);
+    });
+
+  const singleTap = Gesture.Tap().onEnd((_event, success) => {
+    if (success) runOnJS(onTap)();
+  });
+
+  return (
+    <GestureDetector
+      gesture={Gesture.Simultaneous(
+        pinch,
+        pan,
+        Gesture.Exclusive(doubleTap, singleTap),
+      )}
+    >
+      <View style={[styles.area, { width, height }]}>
+        {natural ? (
+          <Animated.Image
+            accessibilityLabel={label}
+            source={{ uri }}
+            style={[{ width: fitWidth, height: fitHeight }, style]}
+          />
+        ) : null}
+      </View>
+    </GestureDetector>
+  );
+}
+
+const styles = StyleSheet.create({
+  area: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+});

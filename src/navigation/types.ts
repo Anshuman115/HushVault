@@ -3,7 +3,8 @@ import { VaultSession } from '../domain/vaultSession';
 
 export type RootStackParamList = {
   Vault: undefined;
-  MediaDetail: { id: string };
+  /** `ids` is the gallery's filtered and sorted order the viewer pages through. */
+  MediaDetail: { id: string; ids: string[] };
   Settings: undefined;
   StorageSpaces: undefined;
 };

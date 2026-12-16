@@ -14,6 +14,7 @@ import {
   useNavigationContainerRef,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { WelcomeScreen } from './src/screens/WelcomeScreen';
 import { LockedScreen } from './src/screens/LockedScreen';
@@ -216,7 +217,7 @@ function App() {
   return (
     <SafeAreaProvider>
       <ToastProvider>
-        <View
+        <GestureHandlerRootView
           style={styles.root}
           onStartShouldSetResponderCapture={() => {
             markActivity();
@@ -259,8 +260,8 @@ function App() {
                     <VaultScreen
                       {...props}
                       onSettings={() => props.navigation.navigate('Settings')}
-                      onOpen={id =>
-                        props.navigation.navigate('MediaDetail', { id })
+                      onOpen={(id, ids) =>
+                        props.navigation.navigate('MediaDetail', { id, ids })
                       }
                     />
                   )}
@@ -285,7 +286,7 @@ function App() {
               </Stack.Navigator>
             </NavigationContainer>
           )}
-        </View>
+        </GestureHandlerRootView>
       </ToastProvider>
     </SafeAreaProvider>
   );

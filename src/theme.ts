@@ -154,4 +154,8 @@ export const overlayShadow = {
 };
 
 /** Marks drawn over photos and videos look the same in both themes. */
-export const media = { foreground: '#ffffff', shade: 'rgba(0, 0, 0, 0.45)' };
+export const media = {
+  background: '#000000',
+  foreground: '#ffffff',
+  shade: 'rgba(0, 0, 0, 0.45)',
+};

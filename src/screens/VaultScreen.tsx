@@ -67,7 +67,7 @@ import { Colors, size, space } from '../theme';
 
 type Props = {
   onSettings: () => void;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, ids: string[]) => void;
 };
 type Filter = 'all' | 'photo' | 'video';
 type Message = { title: string; message: string };
@@ -262,8 +262,9 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
   }, [selectedItems, uploading, runIds]);
 
   async function openItem(item: LibraryItem) {
+    const ids = filtered.map(shown => shown.id);
     if (item.state !== 'cloudOnly') {
-      onOpen(item.id);
+      onOpen(item.id, ids);
       return;
     }
     if (downloading) return;
@@ -277,7 +278,7 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
     activeDownload.current = run;
     try {
       await downloadItem(item.id);
-      if (!run.cancelled) onOpen(item.id);
+      if (!run.cancelled) onOpen(item.id, ids);
     } catch (error) {
       if (!run.cancelled)
         setMessage({

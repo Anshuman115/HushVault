@@ -1,0 +1,375 @@
+import React from 'react';
+import { FlatList, Image } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { MediaDetailScreen } from '../src/screens/MediaDetailScreen';
+import { ToastProvider } from '../src/components/Toast';
+import * as cloud from './support/fakeCloudVault';
+import {
+  listLibrary,
+  resetLibrary,
+  seedItem,
+} from './support/fakeLocalLibrary';
+
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
+);
+jest.mock('../src/platform/localLibrary', () =>
+  require('./support/fakeLocalLibrary'),
+);
+jest.mock('../src/platform/cloudVault', () =>
+  require('./support/fakeCloudVault'),
+);
+jest.mock('react-native-video', () => 'Video');
+
+const WIDTH = 400;
+const uploaded = {
+  state: 'uploaded',
+  spaceLabel: 'me',
+  spaceConnected: true,
+} as const;
+const ACTIONS = [
+  'Cancel upload',
+  'Upload',
+  'Remove from phone',
+  'Remove from cloud',
+  'Delete from both',
+];
+
+beforeEach(() => {
+  resetLibrary();
+  cloud.resetCloud();
+  jest
+    .spyOn(Image, 'getSize')
+    .mockImplementation(((
+      _uri: string,
+      success: (w: number, h: number) => void,
+    ) => success(400, 300)) as never);
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+});
+
+async function settle() {
+  await act(async () => {
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  });
+}
+
+async function renderViewer(id: string, ids: string[]) {
+  const goBack = jest.fn();
+  render(
+    <ToastProvider>
+      <MediaDetailScreen
+        route={{ params: { id, ids } } as never}
+        navigation={{ goBack } as never}
+      />
+    </ToastProvider>,
+  );
+  await settle();
+  act(() => {
+    fireEvent(screen.root!, 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: WIDTH, height: 800 } },
+    });
+  });
+  await settle();
+  return { goBack };
+}
+
+async function press(label: string) {
+  await act(async () => {
+    fireEvent.press(screen.getByLabelText(label));
+  });
+  await settle();
+}
+
+async function pressText(text: string) {
+  await act(async () => {
+    fireEvent.press(screen.getByText(text));
+  });
+  await settle();
+}
+
+async function swipeTo(position: number) {
+  await act(async () => {
+    fireEvent(screen.UNSAFE_getByType(FlatList), 'momentumScrollEnd', {
+      nativeEvent: { contentOffset: { x: WIDTH * position, y: 0 } },
+    });
+  });
+}
+
+function offered() {
+  return ACTIONS.filter(label => screen.queryByText(label));
+}
+
+describe('paging', () => {
+  test('opens on the tapped item and swipes through the given order', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedItem({ id: 'b', name: 'b.jpg' });
+    seedItem({ id: 'c', name: 'c.jpg' });
+    await renderViewer('b', ['c', 'b', 'a']);
+
+    expect(screen.getByLabelText('Photo: b.jpg').props.source).toEqual({
+      uri: 'file:///library/media/b.jpg',
+    });
+    await press('Details');
+    expect(screen.getByText('b.jpg')).toBeTruthy();
+    await press('Close');
+
+    await swipeTo(2);
+    await press('Details');
+    expect(screen.getByText('a.jpg')).toBeTruthy();
+  });
+
+  test('a video plays from its stored file', async () => {
+    seedItem({
+      id: 'v',
+      name: 'v.mp4',
+      kind: 'video',
+      mimeType: 'video/mp4',
+      fileUri: 'file:///library/media/v.mp4',
+    });
+    await renderViewer('v', ['v']);
+
+    expect(screen.UNSAFE_getByType('Video' as never).props.source).toEqual({
+      uri: 'file:///library/media/v.mp4',
+    });
+  });
+});
+
+describe('actions', () => {
+  test('the More sheet lists only the actions that apply to the item', async () => {
+    seedItem({ id: 'p', name: 'p.jpg' });
+    seedItem({ id: 'u', name: 'u.jpg', ...uploaded });
+    seedItem({
+      id: 'c',
+      name: 'c.jpg',
+      ...uploaded,
+      state: 'cloudOnly',
+    });
+    await renderViewer('p', ['p', 'u', 'c']);
+
+    await press('More');
+    expect(offered()).toEqual(['Upload', 'Delete from both']);
+    await press('Close');
+
+    await swipeTo(1);
+    await press('More');
+    expect(offered()).toEqual([
+      'Remove from phone',
+      'Remove from cloud',
+      'Delete from both',
+    ]);
+    await press('Close');
+
+    await swipeTo(2);
+    await press('More');
+    expect(offered()).toEqual(['Delete from both']);
+  });
+
+  test('an item in the running upload offers only Cancel upload', async () => {
+    cloud.seedSpace({ label: 'me' });
+    seedItem({ id: 'p', name: 'p.jpg' });
+    await renderViewer('p', ['p']);
+
+    await press('More');
+    await pressText('Upload');
+    expect(screen.getByText('Uploading 1 item')).toBeTruthy();
+
+    await press('More');
+    expect(offered()).toEqual(['Cancel upload']);
+    await pressText('Cancel upload');
+    expect(screen.getByText('Upload cancelled')).toBeTruthy();
+  });
+
+  test('Delete asks first, then removes the item and moves to the next one', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedItem({ id: 'b', name: 'b.jpg', ...uploaded });
+    seedItem({ id: 'c', name: 'c.jpg' });
+    const { goBack } = await renderViewer('b', ['a', 'b', 'c']);
+
+    await press('More');
+    await pressText('Delete from both');
+    expect(screen.getByText('Delete this item?')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'It is removed from this phone and the cloud. This cannot be undone.',
+      ),
+    ).toBeTruthy();
+    expect((await listLibrary()).items).toHaveLength(3);
+    await pressText('Delete');
+
+    expect((await listLibrary()).items.map(item => item.id)).toEqual([
+      'a',
+      'c',
+    ]);
+    expect(screen.getByText('Deleted 1 item')).toBeTruthy();
+    await press('Details');
+    expect(screen.getByText('c.jpg')).toBeTruthy();
+    expect(goBack).not.toHaveBeenCalled();
+  });
+
+  test('deleting the last item shows the previous one, deleting the only item leaves', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedItem({ id: 'b', name: 'b.jpg' });
+    const { goBack } = await renderViewer('b', ['a', 'b']);
+
+    await press('More');
+    await pressText('Delete from both');
+    await pressText('Delete');
+    await press('Details');
+    expect(screen.getByText('a.jpg')).toBeTruthy();
+    await press('Close');
+
+    await press('More');
+    await pressText('Delete from both');
+    await pressText('Delete');
+    expect(goBack).toHaveBeenCalled();
+    expect((await listLibrary()).items).toEqual([]);
+  });
+
+  test('Cancel on the dialog keeps the item', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    await renderViewer('a', ['a']);
+
+    await press('More');
+    await pressText('Delete from both');
+    await pressText('Cancel');
+
+    expect((await listLibrary()).items).toHaveLength(1);
+    expect(screen.queryByText('Delete this item?')).toBeNull();
+  });
+
+  test('a failed delete says why and keeps the item', async () => {
+    seedItem({ id: 'a', name: 'a.jpg', ...uploaded });
+    cloud.failRemoval('a', 'Drive request failed with 500');
+    const { goBack } = await renderViewer('a', ['a']);
+
+    await press('More');
+    await pressText('Delete from both');
+    await pressText('Delete');
+
+    expect(screen.getByText('Drive request failed with 500')).toBeTruthy();
+    expect((await listLibrary()).items).toHaveLength(1);
+    expect(goBack).not.toHaveBeenCalled();
+  });
+
+  test('Remove from phone turns the item Cloud only', async () => {
+    seedItem({ id: 'u', name: 'u.jpg', ...uploaded });
+    await renderViewer('u', ['u']);
+
+    await press('More');
+    await pressText('Remove from phone');
+
+    expect((await listLibrary()).items[0].state).toBe('cloudOnly');
+    expect(screen.getByText('1 removed from phone')).toBeTruthy();
+    expect(screen.getByLabelText('Download')).toBeTruthy();
+  });
+});
+
+describe('details', () => {
+  test('show name, date, size, type and state', async () => {
+    seedItem({
+      id: 'u',
+      name: 'u.jpg',
+      size: 2 * 1024 * 1024,
+      takenAt: '2024-03-05T10:30:00.000Z',
+      ...uploaded,
+    });
+    await renderViewer('u', ['u']);
+
+    await press('Details');
+
+    expect(screen.getByText('u.jpg')).toBeTruthy();
+    expect(screen.getByText('2.0 MB')).toBeTruthy();
+    expect(screen.getByText('image/jpeg')).toBeTruthy();
+    expect(screen.getByText('Uploaded')).toBeTruthy();
+    expect(screen.getByText('me')).toBeTruthy();
+    expect(screen.getByText(/2024/)).toBeTruthy();
+    expect(screen.queryByText('Duration')).toBeNull();
+  });
+
+  test('show the duration of a video', async () => {
+    seedItem({
+      id: 'v',
+      name: 'v.mp4',
+      kind: 'video',
+      mimeType: 'video/mp4',
+      durationMs: 83_000,
+    });
+    await renderViewer('v', ['v']);
+
+    await press('Details');
+
+    expect(screen.getByText('1:23')).toBeTruthy();
+    expect(screen.getByText('On phone')).toBeTruthy();
+  });
+});
+
+describe('Cloud only item', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    seedItem({
+      id: 'c',
+      name: 'c.jpg',
+      ...uploaded,
+      state: 'cloudOnly',
+    });
+  });
+
+  test('Download shows progress, then the media like a local item', async () => {
+    await renderViewer('c', ['c']);
+    expect(screen.queryByLabelText('Photo: c.jpg')).toBeNull();
+
+    await press('Download');
+    expect(screen.getByText('Downloading')).toBeTruthy();
+    cloud.setDownloadProgress(50, 200);
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    });
+    expect(screen.getByText('Downloading, 25%')).toBeTruthy();
+
+    await act(async () => cloud.finishDownload());
+    await settle();
+
+    expect(screen.getByLabelText('Photo: c.jpg')).toBeTruthy();
+    expect(screen.queryByLabelText('Download')).toBeNull();
+  });
+
+  test('a failed download shows the error and Download tries again', async () => {
+    await renderViewer('c', ['c']);
+
+    await press('Download');
+    await act(async () => cloud.failDownload());
+    await settle();
+
+    expect(screen.getByText('Drive request failed with 500')).toBeTruthy();
+    expect(screen.getByLabelText('Download')).toBeTruthy();
+  });
+
+  test('leaving the screen cancels the download', async () => {
+    await renderViewer('c', ['c']);
+    await press('Download');
+    expect(cloud.downloadingId()).toBe('c');
+
+    screen.unmount();
+    await settle();
+
+    expect(cloud.downloadingId()).toBeNull();
+  });
+
+  test('swiping to another item cancels the download', async () => {
+    seedItem({ id: 'p', name: 'p.jpg' });
+    await renderViewer('c', ['c', 'p']);
+    await press('Download');
+
+    await swipeTo(1);
+    await settle();
+
+    expect(cloud.downloadingId()).toBeNull();
+    expect(screen.queryByText(/Drive request|cancelled/)).toBeNull();
+  });
+});

@@ -23,6 +23,7 @@ export type IconName =
   | 'sort'
   | 'close'
   | 'more'
+  | 'info'
   | 'phone'
   | 'cloud'
   | 'cloudCheck'
@@ -202,6 +203,12 @@ export function Icon({
           <Circle cx="12" cy="5.5" r="1.4" {...common} fill={color} />
           <Circle cx="12" cy="12" r="1.4" {...common} fill={color} />
           <Circle cx="12" cy="18.5" r="1.4" {...common} fill={color} />
+        </>
+      ) : null}
+      {name === 'info' ? (
+        <>
+          <Circle cx="12" cy="12" r="8.5" {...common} />
+          <Path d="M12 11v5.5M12 7.8v.1" {...common} />
         </>
       ) : null}
       {name === 'phone' ? (
