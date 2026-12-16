@@ -31,7 +31,7 @@ npm run web
 # Open http://127.0.0.1:4173
 ```
 
-The Android build needs Java, the Android SDK, Gradle wrapper access, and a connected device or emulator. See `BUILD_STATUS.md` for the exact result from this run.
+The Android build needs Java, the Android SDK, Gradle wrapper access, and a connected device or emulator.
 
 ## Quality checks
 
