@@ -8,31 +8,29 @@ android
 
 ## Users
 
-Everyday privacy-minded Android users who keep personal photos and videos on their phone and want them out of the cloud and out of the system gallery. They are not security professionals. They use the app in short, private moments: adding something they do not want surfaced, checking that it is safe, and moving on. The browser target exists for development and UI verification, not as the primary audience.
+Everyday privacy-minded Android users who keep personal photos and videos on their phone and want them out of the system gallery. They are not security professionals. They use the app in short, private moments: adding something they do not want surfaced, checking that it is safe, and moving on.
 
 ## Product Purpose
 
-HushVault is a local-first private vault for photos and videos. It encrypts media on the device before anything else happens, stores it in app-private storage the system gallery does not index, and treats cloud sync as optional. Success means a user trusts that their private media is genuinely private without having to become an expert.
+HushVault is a private vault for photos and videos. It keeps media in app-private storage the system gallery does not index, behind a password or fingerprint lock, and opens it instantly. Success means a user trusts that their private media stays private without having to become an expert.
 
 ## Positioning
 
-Local-first encryption with no account required. Media is encrypted on the device first; remote providers are optional and receive ciphertext only. No hosted zero-knowledge backend, no sign-up, no plaintext server.
+No account, no backend, no sign-up. Media stays on the phone behind the app lock.
 
 ## Operating Context
 
-- Android document picker imports photos and videos; files are encrypted and written to app-private storage with a `.nomedia` marker.
-- A password creates or unlocks the vault. Password loss means data loss; there is no reset.
-- Optional biometric unlock sits behind Android device authentication, with password as the fallback.
-- Optional sync to WebDAV, Google Drive, S3-compatible storage, or Dropbox. Each receives encrypted objects only.
+- Android 14 and later.
+- The Android document picker imports photos and videos into app-private storage with a `.nomedia` marker.
+- A password creates or unlocks the vault. The recovery key is the only way back if the password is lost.
+- Optional fingerprint unlock sits behind Android Keystore, with the password always available.
 - The app auto-locks after a timeout and when it leaves the foreground; `FLAG_SECURE` blocks screenshots and recent-task previews.
-- The low-RAM Android MVP is the performance target.
+- Low-RAM Android phones are the performance target.
 
 ## Capabilities and Constraints
 
-- Confirmed: vault create/unlock, biometric unlock, encrypted import, duplicate detection, browse, photo preview, video playback, remove local copy, lock timeout, optional provider sync.
-- Confirmed limits: no password reset; flash deletion cannot be guaranteed; providers can observe object size, timing, and account metadata; video playback writes a temporary plaintext file during playback.
-- The cloud connectors are real protocol implementations but are not yet production-hardened.
-- The UI is React Native shared between Android and a browser target.
+- Vault create and unlock, fingerprint unlock, recovery key, import with duplicate detection, thumbnails, gallery sorting, instant photo view and video playback, delete, lock timeout.
+- Media files are not encrypted by HushVault; a rooted or compromised phone can read them. Flash deletion cannot be guaranteed.
 
 ## Brand Commitments
 
@@ -42,8 +40,8 @@ Local-first encryption with no account required. Media is encrypted on the devic
 
 ## Evidence on Hand
 
-- Working Android + browser app with real crypto, repository, and provider boundaries.
-- Documentation set under `docs/`, including security model, architecture, and an audit.
+- Working Android app with the app lock and local library.
+- Documentation under `docs/`: architecture, security model, testing.
 - Existing theme tokens in `src/theme.ts`; one icon asset.
 - No testimonials, customers, benchmarks, or press. Future work must not fabricate them.
 
@@ -53,7 +51,6 @@ Local-first encryption with no account required. Media is encrypted on the devic
 2. Say the honest thing, including the limits.
 3. The vault should feel quiet and trustworthy, never clinical or loud.
 4. Fewer, clearer actions beat dense control surfaces.
-5. Local-first always works; the network is optional.
 
 ## Accessibility & Inclusion
 

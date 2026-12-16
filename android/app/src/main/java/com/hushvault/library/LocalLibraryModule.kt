@@ -68,11 +68,6 @@ class LocalLibraryModule(
   }
 
   @ReactMethod
-  fun removeLocalCopy(id: String, promise: Promise) {
-    run(promise) { store.removeLocalCopy(id) }
-  }
-
-  @ReactMethod
   fun deleteItem(id: String, promise: Promise) {
     run(promise) { store.deleteItem(id) }
   }
@@ -99,10 +94,7 @@ class LocalLibraryModule(
     putString("importedAt", importedAt)
     if (durationMs != null) putDouble("durationMs", durationMs.toDouble())
     putString("digest", digest)
-    putBoolean("hasLocalCopy", hasLocalCopy)
-    putString("spaceKey", spaceKey)
-    putString("pendingSpaceKey", pendingSpaceKey)
-    putString("fileUri", if (hasLocalCopy) "file://${media.absolutePath}" else null)
+    putString("fileUri", "file://${media.absolutePath}")
     putString("thumbUri", if (thumb.exists()) "file://${thumb.absolutePath}" else null)
   }
 }

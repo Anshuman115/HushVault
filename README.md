@@ -31,15 +31,10 @@ npm run typecheck
 npm run lint
 npm run format:check
 npm test
-npm run guide:smoke
-npx playwright install chromium
-npm run guide:browser
 npm run scan:secrets
 npm run scan:em-dash
 ```
 
 ## Important limits
 
-A compromised or rooted device can defeat local protections. Secure deletion of flash storage cannot be guaranteed. Password loss means data loss unless you saved the recovery key. Media files are not encrypted: they are plain files in app-private storage that only HushVault can read on a normal device, and the app lock controls access inside the app. Only the vault key (wrapped by your password) and the recovery key are encrypted. Playback uses the stored file directly, with no temporary copy. See `docs/SECURITY.md` for the detail.
-
-Read the documentation index at `docs/INDEX.md` or open `docs/guide.html` for the guided overview.
+Media files are not encrypted by HushVault: they are plain files in app-private storage that only HushVault can read on a normal device, and the app lock controls access inside the app. A rooted or compromised device can read them. Secure deletion of flash storage cannot be guaranteed. Password loss means data loss unless you saved the recovery key. See `docs/SECURITY.md` for the detail and `docs/INDEX.md` for the other docs.

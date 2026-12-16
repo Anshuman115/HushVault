@@ -3,12 +3,6 @@ import { base64ToBytes, bytesToBase64 } from '../crypto/encoding';
 
 const BIOMETRIC_SERVICE = 'com.hushvault.biometric-key';
 
-export function classifyBiometricFailure(
-  code: string,
-): 'password' | 'cancelled' {
-  return code === 'user-cancel' ? 'cancelled' : 'password';
-}
-
 export async function enableBiometricUnlock(
   vaultKey: Uint8Array,
 ): Promise<void> {

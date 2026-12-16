@@ -62,7 +62,6 @@ yarn-error.log
 /vendor/bundle/
 
 # Local browser evidence
-hushvault-guide-*.png
 
 # Impeccable design working directory (briefs, mocks, review captures)
 .impeccable/

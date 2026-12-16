@@ -15,8 +15,8 @@ export function EmptyState({ onImport }: { onImport: () => void }) {
       <BrandMark size="standard" />
       <Text style={styles.title}>Your private space is ready.</Text>
       <Text style={styles.body}>
-        Add your first photo or video. HushVault encrypts it on this device
-        before saving it here.
+        Add your first photo or video. It stays on this phone, hidden from your
+        gallery and behind your lock.
       </Text>
       <View style={styles.action}>
         <Button

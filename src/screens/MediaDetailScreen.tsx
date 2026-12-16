@@ -101,7 +101,7 @@ export function MediaDetailScreen({
       subtitle={isVideo ? 'Video' : 'Photo'}
     >
       <View style={styles.frame}>
-        {selected.fileUri && !isVideo ? (
+        {!isVideo ? (
           <Animated.Image
             accessibilityLabel="Private preview"
             resizeMode="contain"
@@ -121,7 +121,7 @@ export function MediaDetailScreen({
               },
             ]}
           />
-        ) : selected.fileUri && !videoError ? (
+        ) : !videoError ? (
           <Video
             source={{ uri: selected.fileUri }}
             style={styles.preview}
@@ -134,7 +134,7 @@ export function MediaDetailScreen({
             <Icon
               name={isVideo ? 'video' : 'photo'}
               size={44}
-              color={colors.folderDeep}
+              color={colors.sage}
             />
             <Text style={styles.placeholderText}>
               {isVideo

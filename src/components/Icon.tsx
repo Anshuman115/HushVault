@@ -4,7 +4,6 @@ import { colors } from '../theme';
 
 export type IconName =
   | 'cabinet'
-  | 'folder'
   | 'photo'
   | 'video'
   | 'lock'
@@ -15,7 +14,6 @@ export type IconName =
   | 'trash'
   | 'fingerprint'
   | 'key'
-  | 'shield'
   | 'eye'
   | 'eyeOff'
   | 'cloudOff'
@@ -34,7 +32,7 @@ type Props = {
 export function Icon({
   name,
   size = 22,
-  color = colors.text,
+  color = colors.textDark,
   strokeWidth = 1.7,
 }: Props) {
   const common = {
@@ -58,12 +56,6 @@ export function Icon({
           <Line x1="10" y1="8" x2="14" y2="8" {...common} />
           <Line x1="10" y1="16.5" x2="14" y2="16.5" {...common} />
         </>
-      ) : null}
-      {name === 'folder' ? (
-        <Path
-          d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l1.6 1.8h9A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"
-          {...common}
-        />
       ) : null}
       {name === 'photo' ? (
         <>
@@ -143,15 +135,6 @@ export function Icon({
           <Circle cx="8" cy="8" r="4" {...common} />
           <Path d="m11 11 8 8" {...common} />
           <Path d="m15.5 15.5-2 2 2 2 2-2" {...common} />
-        </>
-      ) : null}
-      {name === 'shield' ? (
-        <>
-          <Path
-            d="M12 3.5 19 6v6c0 4.3-3 7.3-7 8.5-4-1.2-7-4.2-7-8.5V6z"
-            {...common}
-          />
-          <Path d="m9 12 2.2 2.2L15.5 10" {...common} />
         </>
       ) : null}
       {name === 'eye' ? (

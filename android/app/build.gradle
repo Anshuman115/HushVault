@@ -113,7 +113,7 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            // Release signing comes from android/keystore.properties (gitignored, never
+            // Release signing comes from android/app/keystore.properties (gitignored, never
             // committed). This project never uses the public debug key for a release
             // artifact: if keystore.properties is absent, the release build is left
             // unsigned rather than silently falling back to the debug key.
@@ -129,7 +129,6 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
-    implementation("com.google.android.gms:play-services-auth:21.6.0")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

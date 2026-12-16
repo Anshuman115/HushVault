@@ -45,9 +45,9 @@ const navigationTheme = {
   ...DarkTheme,
   colors: {
     ...DarkTheme.colors,
-    background: colors.ground,
-    card: colors.ground,
-    text: colors.text,
+    background: colors.ivory,
+    card: colors.ivory,
+    text: colors.textDark,
     primary: colors.brand,
     border: colors.border,
   },
@@ -198,7 +198,7 @@ function App() {
           <Stack.Navigator
             screenOptions={{
               headerShown: false,
-              contentStyle: { backgroundColor: colors.ground },
+              contentStyle: { backgroundColor: colors.ivory },
             }}
           >
             <Stack.Screen name="Vault">
@@ -252,7 +252,7 @@ function Loading() {
 const styles = StyleSheet.create({
   loading: {
     flex: 1,
-    backgroundColor: colors.ground,
+    backgroundColor: colors.ivory,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,

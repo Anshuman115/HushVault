@@ -172,8 +172,7 @@ export function RecoveryKeyScreen({
         />
       )}
       <Text style={styles.footer}>
-        Recovery unlock always returns to your local vault. Cloud providers are
-        not needed.
+        Use it on the lock screen if you forget your password.
       </Text>
     </Screen>
   );

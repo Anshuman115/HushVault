@@ -37,9 +37,6 @@ export function seedItem(
     takenAt: '2024-01-01T00:00:00.000Z',
     importedAt: '2024-01-01T00:00:00.000Z',
     digest: `digest-${partial.id}`,
-    hasLocalCopy: true,
-    spaceKey: null,
-    pendingSpaceKey: null,
     fileUri: `file:///library/media/${partial.id}.jpg`,
     thumbUri: `file:///library/thumbs/${partial.id}.jpg`,
     ...partial,
@@ -76,12 +73,6 @@ export async function listLibrary() {
 
 export async function setLibraryOrder(ids: string[]) {
   order = ids.slice();
-}
-
-export async function removeLocalCopy(id: string) {
-  items = items.map(item =>
-    item.id === id ? { ...item, hasLocalCopy: false, fileUri: null } : item,
-  );
 }
 
 export async function deleteLibraryItem(id: string) {

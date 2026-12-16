@@ -88,7 +88,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
     marginBottom: 7,
   },
-  labelInk: { color: colors.inkSoft },
+  labelInk: { color: colors.muted },
   labelDark: { color: colors.sage },
   input: {
     minHeight: 50,
@@ -102,8 +102,8 @@ const styles = StyleSheet.create({
   inputPaper: {
     backgroundColor: colors.paper,
     borderWidth: 1,
-    borderColor: colors.folderDeep,
-    color: colors.ink,
+    borderColor: colors.sage,
+    color: colors.textDark,
   },
   inputDark: {
     backgroundColor: colors.forestSoft,
@@ -127,6 +127,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginTop: 8,
   },
-  hintInk: { color: colors.inkSoft },
+  hintInk: { color: colors.muted },
   hintDark: { color: colors.sage },
 });

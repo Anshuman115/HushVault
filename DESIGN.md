@@ -108,8 +108,8 @@ as `HushVault`, with `Vault` highlighted in brand green when space allows.
 - Security states use a deep forest background with ivory type and sage accents.
 - Cards are generous, rounded, and lightly elevated. Avoid dense panels and
   decorative gradients.
-- Copy is plain and reassuring: state where media is stored, how it is protected,
-  and what cloud backup means.
+- Copy is plain and reassuring: state where media is stored and how it is
+  protected.
 - Use system sans-serif typography throughout. Do not load the retired Oswald or
   Courier Prime pairing.
 
@@ -141,7 +141,7 @@ Keep one dominant action per screen.
 
 ### Cards and rows
 
-Use `SurfaceCard` for forms, provider choices, and explanatory panels. Use
+Use `SurfaceCard` for forms and explanatory panels. Use
 `SettingRow` for grouped settings with clear labels, values, switches, or a
 disclosure affordance. Keep row spacing consistent and let section labels carry
 the hierarchy.
@@ -150,8 +150,7 @@ the hierarchy.
 
 Fields use warm paper-gray surfaces, green focus borders, rounded 10px corners,
 and a visible show or hide control for secure input. Error and status messages
-should be inline and actionable. Never imply that a cloud provider is connected
-unless a real configuration exists.
+should be inline and actionable.
 
 ### Locked and detail states
 

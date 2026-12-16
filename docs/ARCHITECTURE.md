@@ -1,45 +1,39 @@
 # Architecture
 
-## Runtime shape
+HushVault is a React Native 0.81 TypeScript app for Android 14 and later, with Kotlin native modules. There is no backend.
 
-The app is a React Native 0.81.4 TypeScript project with Android and browser targets. Android uses React Navigation native stack. The browser uses a small platform navigator because native-stack is not a reliable web boundary. The JavaScript layer owns product state, crypto orchestration, repositories, and provider selection. Kotlin is kept to the Android activity boundary where `FLAG_SECURE` prevents screenshots and recent-task previews from exposing the vault.
-
-## Folder structure
+## Layers
 
 ```text
-src/
-  components/       Reusable controls and vault cards
-  crypto/           AES-GCM envelopes, scrypt, encoding, randomness
-  domain/           Import validation, lock rules, session lifecycle
-  navigation/       Typed stack route definitions
-  platform/         Android and browser filesystem, picker, secure config, and navigation adapters
-  repositories/     Encrypted manifest and local vault object repository
-  screens/          Welcome, vault, detail, settings, provider setup
-  storage/          StorageProvider, local dummy provider, cloud boundaries
-  theme.ts          HushVault visual tokens (colors, type, spacing, radius)
-__tests__/          Unit, integration, contract, and UI smoke tests
-docs/               Product, security, release, and plan documents
-DESIGN.md           The HushVault design system (tokens plus rules)
-PRODUCT.md          Durable product truth
-android/            Android application and native boundary
-assets/             Original icon source and self-hosted fonts
+App.tsx              app lock state, navigation stack, background lock
+src/screens          Welcome, Locked, Vault (gallery), MediaDetail, Settings, RecoveryKey
+src/components       shared UI built on the tokens in src/theme.ts
+src/domain           pure logic: vault session, gallery order, lock preferences, lock generation
+src/crypto           scrypt key derivation, AES-256-GCM envelopes, recovery key
+src/platform         thin wrappers over native modules and React Native libraries
+android/.../library  LocalLibrary native module: import, thumbnails, catalog, delete
 ```
 
-## Import flow
+## App lock
 
-1. The document picker returns a content URI and metadata.
-2. `validateImport` checks the URI scheme, media type, extension, and 512 MB size limit.
-3. Android `keepLocalCopy` makes a temporary app-readable copy when needed.
-4. The source bytes are read, digested, and checked against the encrypted manifest.
-5. A random object ID and per-object key are generated.
-6. AES-256-GCM encrypts the bytes. The object key is wrapped by the vault key.
-7. The ciphertext is written to the private vault directory using a temporary file and rename.
-8. The manifest is updated and encrypted.
+Creating a vault draws a random 32-byte vault key and wraps it with a key derived from the password by scrypt. The wrapped key and its parameters are saved through `react-native-keychain` (`src/platform/secureConfig.ts`). Unlocking derives the key again and unwraps the vault key into memory. The recovery key wraps the same vault key. Biometric unlock stores the vault key behind Android Keystore biometric access control. The app locks after the chosen timeout and whenever it leaves the foreground.
 
-## Unlock flow
+## Local library
 
-The password derives a wrapping key through scrypt. That key unwraps the 32-byte vault key. The vault key never appears in logs or the manifest. If biometric unlock is enabled, a Keystore-backed Keychain item protects a base64 representation of the vault key behind Android device authentication. Password unlock remains the fallback.
+`LocalLibrary` (Kotlin) owns `filesDir/library/`:
 
-## Dependency injection
+```text
+.nomedia
+catalog.json     items and custom order; written to a temp file, then renamed
+media/<id>.<ext> the photo or video as a normal file
+thumbs/<id>.jpg  thumbnail, at most 512 px on the long side
+tmp/             import staging, emptied on start
+```
 
-`VaultRepository` receives a `PrivateFileSystem`. `StorageProvider` is an interface. Tests replace both with in-memory implementations, which keeps the security and data paths runnable without Android.
+Import streams each picked content URI into `tmp/` while computing SHA-256, skips content already in the catalog, makes the thumbnail, reads the photo or video date and video duration, moves the files into place and then writes the catalog. The catalog write is the commit point; files without a catalog entry are removed on start. One thread runs every library call, so `catalog.json` has a single writer.
+
+`src/platform/localLibrary.ts` is the only TypeScript code that calls the module. Screens show thumbnails and media straight from their `file://` URIs, so photos open and videos play and seek without a copy.
+
+## Tests
+
+Jest replaces native modules with fakes. `__tests__/support/fakeLocalLibrary.ts` is an in-memory stand-in for the library facade used by the screen tests.

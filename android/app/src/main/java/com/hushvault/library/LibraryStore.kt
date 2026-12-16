@@ -45,9 +45,6 @@ data class StoredItem(
   val durationMs: Long?,
   val digest: String,
   val ext: String,
-  val hasLocalCopy: Boolean,
-  val spaceKey: String?,
-  val pendingSpaceKey: String?,
 ) {
   fun toJson(): JSONObject = JSONObject()
     .put("id", id)
@@ -60,9 +57,6 @@ data class StoredItem(
     .put("durationMs", durationMs ?: JSONObject.NULL)
     .put("digest", digest)
     .put("ext", ext)
-    .put("hasLocalCopy", hasLocalCopy)
-    .put("spaceKey", spaceKey ?: JSONObject.NULL)
-    .put("pendingSpaceKey", pendingSpaceKey ?: JSONObject.NULL)
 
   companion object {
     fun fromJson(json: JSONObject) = StoredItem(
@@ -76,10 +70,6 @@ data class StoredItem(
       durationMs = if (json.isNull("durationMs")) null else json.getLong("durationMs"),
       digest = json.getString("digest"),
       ext = json.getString("ext"),
-      hasLocalCopy = json.getBoolean("hasLocalCopy"),
-      spaceKey = if (json.isNull("spaceKey")) null else json.getString("spaceKey"),
-      pendingSpaceKey =
-        if (json.isNull("pendingSpaceKey")) null else json.getString("pendingSpaceKey"),
     )
   }
 }
@@ -145,9 +135,6 @@ class LibraryStore(private val context: Context) {
         durationMs = video?.first,
         digest = digest,
         ext = extensionFor(name, mimeType),
-        hasLocalCopy = true,
-        spaceKey = null,
-        pendingSpaceKey = null,
       )
       try {
         makeThumbnail(temp, kind)?.let { writeJpeg(it, thumbFile(item)) }
@@ -167,14 +154,6 @@ class LibraryStore(private val context: Context) {
   fun setOrder(ids: List<String>) {
     val known = catalog.items.map { it.id }.toSet()
     save(catalog.copy(order = ids.filter { it in known }.distinct()))
-  }
-
-  fun removeLocalCopy(id: String) {
-    val item = find(id)
-    save(
-      catalog.copy(items = catalog.items.map { if (it.id == id) it.copy(hasLocalCopy = false) else it }),
-    )
-    mediaFile(item).delete()
   }
 
   fun deleteItem(id: String) {

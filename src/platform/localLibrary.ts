@@ -10,10 +10,7 @@ export type LibraryItem = {
   importedAt: string;
   durationMs?: number;
   digest: string;
-  hasLocalCopy: boolean;
-  spaceKey: string | null;
-  pendingSpaceKey: string | null;
-  fileUri: string | null;
+  fileUri: string;
   thumbUri: string | null;
 };
 
@@ -23,7 +20,6 @@ type NativeLocalLibrary = {
   ): Promise<{ added: LibraryItem[]; skipped: number }>;
   list(): Promise<{ items: LibraryItem[]; order: string[] }>;
   setOrder(ids: string[]): Promise<void>;
-  removeLocalCopy(id: string): Promise<void>;
   deleteItem(id: string): Promise<void>;
 };
 
@@ -39,10 +35,6 @@ export function listLibrary() {
 
 export function setLibraryOrder(ids: string[]) {
   return native.setOrder(ids);
-}
-
-export function removeLocalCopy(id: string) {
-  return native.removeLocalCopy(id);
 }
 
 export function deleteLibraryItem(id: string) {
