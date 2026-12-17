@@ -44,7 +44,7 @@ The cloud package (Kotlin) keeps encrypted copies of items in connected storage 
 
 - `CloudVaultModule` is the React-facing module. `src/platform/cloudVault.ts` is the only TypeScript code that calls it.
 - `CloudSession` holds the vault key and the `vault.json` text in memory while the vault is unlocked. The app sets it after unlock and clears it on lock.
-- `CloudEngine` uploads, downloads, removes and deletes items across the connected spaces and writes the encrypted catalog.
+- `CloudEngine` uploads, downloads, removes and deletes items across the connected spaces and writes the encrypted catalog. An upload goes to the space with the most free space, or to the space the user chose; an item that does not fit the chosen space is reported as having no room and never goes elsewhere.
 - `GoogleDriveSpace`, `GoogleAuth` and `GoogleAccount` implement the `StorageSpace` interface for Drive. `SpaceStore` keeps the connected accounts in an encrypted file.
 - `UploadJobService` runs the upload as a user-initiated data transfer job with a notification. Progress is read through `uploadStatus`; a finished run's summary stays until the screen calls `acknowledgeUpload`.
 - `CloudCrypto` encrypts each file in 1 MiB AES-256-GCM chunks under a key derived from the vault key.

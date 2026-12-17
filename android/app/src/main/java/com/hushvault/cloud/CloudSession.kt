@@ -84,12 +84,17 @@ object UploadState {
   @Volatile
   var cancelRequested = false
 
+  /** The space key the active run uploads to; null lets the engine pick the space with the most free space. */
+  @Volatile
+  var target: String? = null
+
   /** True once the job's worker thread runs; until then a cancel must unschedule the job itself. */
   private var started = false
 
   @Synchronized
-  fun begin(runIds: List<String>, bytes: Long) {
+  fun begin(runIds: List<String>, bytes: Long, targetKey: String?) {
     cancelRequested = false
+    target = targetKey
     started = false
     status = UploadStatus(running = true, totalItems = runIds.size, totalBytes = bytes, runIds = runIds)
   }

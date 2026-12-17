@@ -49,7 +49,7 @@ type NativeCloudVault = {
   listSpaces(): Promise<StorageSpace[]>;
   connectGoogleDrive(): Promise<StorageSpace | null>;
   disconnectSpace(spaceKey: string): Promise<void>;
-  startUpload(ids: string[]): Promise<void>;
+  startUpload(ids: string[], spaceKey: string | null): Promise<void>;
   cancelUpload(): Promise<void>;
   uploadStatus(): Promise<UploadStatus>;
   acknowledgeUpload(): Promise<void>;
@@ -114,14 +114,17 @@ export function disconnectSpace(spaceKey: string) {
   return native.disconnectSpace(spaceKey);
 }
 
-/** Uploads the On phone items among `ids`; other items are left alone. Rejects while a run is active. */
-export async function startUpload(ids: string[]) {
+/**
+ * Uploads the On phone items among `ids`; other items are left alone. They go to the space `spaceKey`,
+ * or to the one with the most free space when it is null. Rejects while a run is active.
+ */
+export async function startUpload(ids: string[], spaceKey: string | null) {
   await withSystemDialog(() =>
     PermissionsAndroid.request(
       PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
     ),
   );
-  return native.startUpload(ids);
+  return native.startUpload(ids, spaceKey);
 }
 
 export function cancelUpload() {

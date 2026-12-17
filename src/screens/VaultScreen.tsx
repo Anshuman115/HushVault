@@ -31,6 +31,7 @@ import { SelectionBar } from '../components/SelectionBar';
 import { ItemStatus } from '../components/StatusMark';
 import { useToast } from '../components/Toast';
 import { useRunItemAction } from '../components/useRunItemAction';
+import { useUploadTarget } from '../components/useUploadTarget';
 import { useStyles, useTheme } from '../components/useTheme';
 import { GallerySort, reorderVisible, sortItems } from '../domain/galleryOrder';
 import {
@@ -102,6 +103,7 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
   const styles = useStyles(makeStyles);
   const toast = useToast();
   const runItemAction = useRunItemAction();
+  const { chooseTarget, sheet: uploadTargetSheet } = useUploadTarget();
   const columns = width >= WIDE_SCREEN_DP ? 5 : 3;
   const edge = Math.floor((width - TILE_GAP * (columns - 1)) / columns);
   const [items, setItems] = useState<LibraryItem[]>([]);
@@ -270,11 +272,15 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
     }
   }
 
-  async function runAction(action: ItemAction, ids: string[]) {
+  async function runAction(
+    action: ItemAction,
+    ids: string[],
+    spaceKey: string | null = null,
+  ) {
     setPending(null);
     setBusy(true);
     try {
-      const { message: result } = await runItemAction(action, ids);
+      const { message: result } = await runItemAction(action, ids, spaceKey);
       if (action === 'upload') setUpload(await uploadStatus());
       toast(result);
       setSelected(new Set());
@@ -289,7 +295,7 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
   function requestAction(action: ItemAction) {
     const result = eligibility(selectedItems, action, uploading, runIds);
     if (action === 'upload') {
-      runAction(action, result.ids);
+      chooseTarget(key => runAction(action, result.ids, key));
       return;
     }
     const skipped = skippedText(result);
@@ -517,6 +523,7 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
         }}
         onClose={() => setSortOpen(false)}
       />
+      {uploadTargetSheet}
       <Dialog
         visible={pending !== null}
         title={pending?.title ?? ''}

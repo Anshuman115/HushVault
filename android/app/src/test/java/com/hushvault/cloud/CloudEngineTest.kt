@@ -103,6 +103,43 @@ class CloudEngineTest {
   }
 
   @Test
+  fun targetSpaceReceivesTheItemsEvenWithLessFreeSpaceThanAnother() {
+    for (name in listOf("a", "b")) library.addItem(itemId(name), "$name.jpg", bytes(1000), declaredSize = MIB)
+
+    val result = engineAB().upload(setOf(itemId("a"), itemId("b")), { false }, { _, _, _ -> }, "gdrive:b")
+
+    assertEquals(listOf(itemId("a"), itemId("b")), result.uploaded)
+    assertEquals(listOf("gdrive:b", "gdrive:b"), listOf(itemId("a"), itemId("b")).map(::spaceKeyOf))
+    assertFalse(uploadedTo(driveA, itemId("a")) || uploadedTo(driveA, itemId("b")))
+  }
+
+  @Test
+  fun itemTooBigForTheTargetIsReportedAndNotSentToAnotherSpace() {
+    library.addItem(itemId("big"), "big.jpg", bytes(100), declaredSize = 35 * MIB)
+    library.addItem(itemId("small"), "small.jpg", bytes(100), declaredSize = MIB)
+
+    val result = engineAB().upload(setOf(itemId("big"), itemId("small")), { false }, { _, _, _ -> }, "gdrive:b")
+
+    assertEquals(listOf(itemId("small")), result.uploaded)
+    assertEquals(listOf(itemId("big")), result.noRoom)
+    assertNull(spaceKeyOf(itemId("big")))
+    assertFalse(uploadedTo(driveA, itemId("big")) || uploadedTo(driveB, itemId("big")))
+  }
+
+  @Test
+  fun pendingUploadOnAnotherSpaceIsNotResumedWhenATargetIsGiven() {
+    library.addItem(itemId("a"), "a.jpg", bytes(1000), declaredSize = MIB)
+    library.savePending(itemId("a"), Pending("gdrive:a", null))
+
+    val result = engineAB().upload(setOf(itemId("a")), { false }, { _, _, _ -> }, "gdrive:b")
+
+    assertEquals(listOf(itemId("a")), result.uploaded)
+    assertEquals("gdrive:b", spaceKeyOf(itemId("a")))
+    assertFalse(uploadedTo(driveA, itemId("a")))
+    assertTrue(uploadedTo(driveB, itemId("a")))
+  }
+
+  @Test
   fun uploadedItemDownloadsBackToTheOriginalBytes() {
     val original = bytes(2 * 1024 * 1024 + 123)
     library.addItem(itemId("a"), "a.jpg", original)
@@ -403,7 +440,7 @@ class CloudEngineTest {
   fun cloudRemovalsAreRejectedWhileAnUploadRunIsActive() {
     library.addItem(itemId("a"), "a.jpg", bytes(100))
     run(engineAB())
-    UploadState.begin(listOf(itemId("a")), 100)
+    UploadState.begin(listOf(itemId("a")), 100, null)
     try {
       assertThrows(IllegalStateException::class.java) { engineAB().removeFromCloud(listOf(itemId("a"))) }
       assertThrows(IllegalStateException::class.java) { engineAB().deleteFromBoth(listOf(itemId("a"))) }

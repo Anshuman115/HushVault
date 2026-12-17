@@ -36,6 +36,7 @@ let nextConnect: StorageSpace | null = null;
 let nextConnectError: Error | null = null;
 let status: UploadStatus = idle;
 let queue: string[] = [];
+let uploadTarget: string | null = null;
 let download: {
   id: string;
   finish: () => void;
@@ -61,6 +62,7 @@ export function resetCloud() {
   nextConnect = null;
   status = idle;
   queue = [];
+  uploadTarget = null;
   download = null;
   downloadProgress = { receivedBytes: 0, totalBytes: 0 };
 }
@@ -208,10 +210,16 @@ export async function disconnectSpace(spaceKey: string) {
   spaces = spaces.filter(space => space.key !== spaceKey);
 }
 
-export async function startUpload(ids: string[]) {
+/** The space key the last startUpload asked for; null is Automatic. */
+export function lastUploadTarget() {
+  return uploadTarget;
+}
+
+export async function startUpload(ids: string[], spaceKey: string | null) {
   if (status.running) throw new Error('An upload is already running.');
   if (!spaces.length)
     throw new Error('Connect a storage space before uploading.');
+  uploadTarget = spaceKey;
   queue = onPhoneAmong(ids);
   if (!queue.length) return;
   status = {

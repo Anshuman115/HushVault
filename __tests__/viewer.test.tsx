@@ -169,6 +169,35 @@ describe('actions', () => {
     expect(offered()).toEqual(['Delete from both']);
   });
 
+  test('with two storage spaces Upload asks where and passes the chosen space', async () => {
+    cloud.seedSpace({ label: 'one' });
+    cloud.seedSpace({ label: 'two' });
+    seedItem({ id: 'p', name: 'p.jpg' });
+    await renderViewer('p', ['p']);
+
+    await press('More');
+    await pressText('Upload');
+    expect(screen.getByText('Upload to')).toBeTruthy();
+    await pressText('two');
+
+    expect(cloud.lastUploadTarget()).toBe('gdrive:two');
+    expect(screen.getByText('Uploading 1 item')).toBeTruthy();
+  });
+
+  test('choosing Automatic passes no target', async () => {
+    cloud.seedSpace({ label: 'one' });
+    cloud.seedSpace({ label: 'two' });
+    seedItem({ id: 'p', name: 'p.jpg' });
+    await renderViewer('p', ['p']);
+
+    await press('More');
+    await pressText('Upload');
+    await pressText('Automatic');
+
+    expect(cloud.lastUploadTarget()).toBeNull();
+    expect(screen.getByText('Uploading 1 item')).toBeTruthy();
+  });
+
   test('an item in the running upload offers only Cancel upload', async () => {
     cloud.seedSpace({ label: 'me' });
     seedItem({ id: 'p', name: 'p.jpg' });

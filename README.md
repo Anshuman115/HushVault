@@ -11,7 +11,7 @@ HushVault is a private photo and video vault for Android 14 and later. Media is 
 - Store each import as a plain file in app-private storage with a thumbnail. Import keeps a copy; the original stays in the phone's gallery.
 - Skip duplicate content (matched by SHA-256).
 - Browse the vault, sort the gallery by date taken, name, size, duration or a custom order, and open photos and play and seek video straight from the stored file.
-- Connect Google Drive accounts as storage spaces. Each item is uploaded to one account that has room for it. Upload runs as a background job with a notification and can be cancelled and resumed.
+- Connect Google Drive accounts as storage spaces. Each item is uploaded to one account that has room for it, chosen automatically by most free space or by you per upload. Upload runs as a background job with a notification and can be cancelled and resumed.
 - Items show their state: On phone, Uploaded, or Cloud only.
 - Download a Cloud only item again by tapping it.
 - Remove an item from the phone (it stays in the cloud as Cloud only), remove it from the cloud (it stays on the phone), or delete it from both.

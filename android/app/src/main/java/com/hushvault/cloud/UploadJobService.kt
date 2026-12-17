@@ -49,7 +49,7 @@ class UploadJobService : JobService() {
       val sizes = state.items.filter { it.id in wanted }.associate { it.id to it.size }
       var finishedBytes = 0L
       var finishedItems = 0
-      val result = session.engine(this).upload(wanted, { UploadState.cancelRequested }) { id, sent, total ->
+      val result = session.engine(this).upload(wanted, { UploadState.cancelRequested }, { id, sent, total ->
         val size = sizes.getValue(id)
         if (sent == total) {
           finishedBytes += size
@@ -66,7 +66,7 @@ class UploadJobService : JobService() {
           itemTotalBytes = total,
         )
         show(params, (sentBytes * 100 / maxOf(1, UploadState.status.totalBytes)).toInt().coerceAtMost(100))
-      }
+      }, UploadState.target)
       UploadState.status = UploadState.status.finished().copy(
         doneItems = result.uploaded.size,
         noRoom = result.noRoom.map { id -> state.items.first { it.id == id }.name },

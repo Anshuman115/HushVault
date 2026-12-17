@@ -628,6 +628,53 @@ describe('upload', () => {
     expect(screen.getByText('Uploading 1 item')).toBeTruthy();
   });
 
+  test('with two storage spaces Upload asks where and the chosen account receives the items', async () => {
+    cloud.seedSpace({ label: 'one@example.com' });
+    cloud.seedSpace({ label: 'two@example.com', freeBytes: 2 * 1024 ** 3 });
+    await renderGallery();
+    await longPress('Photo: a.jpg');
+
+    await press('Upload');
+
+    expect(screen.getByText('Upload to')).toBeTruthy();
+    expect(screen.getByText('Most free space')).toBeTruthy();
+    expect(screen.getByText('2.0 GB free')).toBeTruthy();
+    await act(async () => {
+      fireEvent.press(screen.getByText('two@example.com'));
+    });
+    expect(cloud.lastUploadTarget()).toBe('gdrive:two@example.com');
+    expect((await cloud.uploadStatus()).runIds).toEqual(['a']);
+  });
+
+  test('choosing Automatic uploads with no target, and dismissing the sheet uploads nothing', async () => {
+    cloud.seedSpace({ label: 'one@example.com' });
+    cloud.seedSpace({ label: 'two@example.com' });
+    await renderGallery();
+    await longPress('Photo: a.jpg');
+
+    await press('Upload');
+    await press('Close');
+    expect((await cloud.uploadStatus()).running).toBe(false);
+
+    await press('Upload');
+    await act(async () => {
+      fireEvent.press(screen.getByText('Automatic'));
+    });
+    expect(cloud.lastUploadTarget()).toBeNull();
+    expect((await cloud.uploadStatus()).runIds).toEqual(['a']);
+  });
+
+  test('with one storage space Upload starts without asking', async () => {
+    cloud.seedSpace({ label: 'one@example.com' });
+    await renderGallery();
+    await longPress('Photo: a.jpg');
+
+    await press('Upload');
+
+    expect(screen.queryByText('Upload to')).toBeNull();
+    expect((await cloud.uploadStatus()).runIds).toEqual(['a']);
+  });
+
   test('the run shows Uploading with its percent, Waiting for the rest, and the strip counts items', async () => {
     cloud.seedSpace({ label: 'me@example.com' });
     await renderGallery();

@@ -19,6 +19,7 @@ import { ListRow } from '../components/ListRow';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
 import { useRunItemAction } from '../components/useRunItemAction';
+import { useUploadTarget } from '../components/useUploadTarget';
 import { ZoomableImage } from '../components/ZoomableImage';
 import { markActivity } from '../domain/activity';
 import { availableActions, confirmation } from '../domain/itemActions';
@@ -45,6 +46,7 @@ export function MediaDetailScreen({
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const runItemAction = useRunItemAction();
+  const { chooseTarget, sheet: uploadTargetSheet } = useUploadTarget();
   const list = useRef<FlatList<string>>(null);
   const first = useRef(route.params.ids.indexOf(route.params.id));
   const [ids, setIds] = useState(route.params.ids);
@@ -106,10 +108,14 @@ export function MediaDetailScreen({
     list.current?.scrollToIndex({ index: next, animated: false });
   }
 
-  async function run(action: RunnableAction) {
+  async function run(action: RunnableAction, spaceKey: string | null = null) {
     setBusy(true);
     try {
-      const { message, done } = await runItemAction(action, [currentId]);
+      const { message, done } = await runItemAction(
+        action,
+        [currentId],
+        spaceKey,
+      );
       toast(message);
       if (action === 'deleteFromBoth' && done.length) leave(currentId);
     } catch (error) {
@@ -122,6 +128,7 @@ export function MediaDetailScreen({
   function choose(action: RunnableAction) {
     setSheet(null);
     if (action === 'deleteFromBoth') setConfirmingDelete(true);
+    else if (action === 'upload') chooseTarget(key => run(action, key));
     else run(action);
   }
 
@@ -252,6 +259,7 @@ export function MediaDetailScreen({
                 ))}
             </View>
           </Sheet>
+          {uploadTargetSheet}
           <Dialog
             visible={confirmingDelete}
             {...confirmation('deleteFromBoth', 1, '')}

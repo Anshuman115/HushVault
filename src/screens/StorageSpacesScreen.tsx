@@ -9,7 +9,7 @@ import { ScrollPage } from '../components/ScrollPage';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
 import { useStyles, useTheme } from '../components/useTheme';
-import { formatBytes } from '../domain/formatBytes';
+import { formatFree } from '../domain/formatBytes';
 import { RootStackParamList } from '../navigation/types';
 import {
   connectGoogleDrive,
@@ -18,13 +18,6 @@ import {
   StorageSpace,
 } from '../platform/cloudVault';
 import { Colors, size, space, typography } from '../theme';
-
-function freeText(storageSpace: StorageSpace) {
-  if (storageSpace.freeBytes === null) return 'Free space unknown';
-  return storageSpace.freeBytes >= 2 ** 60
-    ? 'Unlimited free space'
-    : `${formatBytes(storageSpace.freeBytes)} free`;
-}
 
 export function StorageSpacesScreen({
   navigation,
@@ -82,7 +75,7 @@ export function StorageSpacesScreen({
   return (
     <ScrollPage title="Storage spaces" onBack={() => navigation.goBack()}>
       <Text style={styles.intro}>
-        Each upload goes to the space with the most free space.
+        Uploads go to the space with the most free space unless you choose one.
       </Text>
       {spaces.length ? (
         <ListSection title="Connected">
@@ -93,7 +86,7 @@ export function StorageSpacesScreen({
                 <Icon name="drive" size={size.icon} color={colors.textMuted} />
               }
               title={storageSpace.label}
-              secondary={freeText(storageSpace)}
+              secondary={formatFree(storageSpace.freeBytes)}
               onPress={() => {
                 setTarget(storageSpace);
                 setStep('menu');

@@ -7,11 +7,11 @@ import { RunnableAction, runItemAction } from '../platform/runItemAction';
 export function useRunItemAction() {
   const toast = useToast();
   return useCallback(
-    (action: RunnableAction, ids: string[]) => {
+    (action: RunnableAction, ids: string[], spaceKey: string | null = null) => {
       if (action !== 'upload' && action !== 'cancelUpload') {
         toast(workingMessage(action, ids.length), true);
       }
-      return runItemAction(action, ids);
+      return runItemAction(action, ids, spaceKey);
     },
     [toast],
   );

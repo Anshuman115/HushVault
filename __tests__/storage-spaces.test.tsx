@@ -56,7 +56,9 @@ test('with nothing connected it explains placement and offers Google Drive', asy
   await renderScreen();
 
   expect(
-    screen.getByText('Each upload goes to the space with the most free space.'),
+    screen.getByText(
+      'Uploads go to the space with the most free space unless you choose one.',
+    ),
   ).toBeTruthy();
   expect(screen.queryByText('Connected')).toBeNull();
   expect(screen.getByRole('button', { name: 'Google Drive' })).toBeTruthy();
@@ -150,7 +152,7 @@ test('cancelling the confirmation keeps the account', async () => {
 test('disconnecting is refused while an upload runs', async () => {
   cloud.seedSpace({ label: 'one@example.com' });
   seedItem({ id: 'a', name: 'a.jpg' });
-  await cloud.startUpload(['a']);
+  await cloud.startUpload(['a'], null);
   await renderScreen();
 
   await press('one@example.com');

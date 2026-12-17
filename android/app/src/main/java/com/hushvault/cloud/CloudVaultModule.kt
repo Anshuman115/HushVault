@@ -197,18 +197,20 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
     }
   }
 
-  /** Uploads the On phone items among [ids]; rejects while a run is active. */
+  /** Uploads the On phone items among [ids] to the space [spaceKey], or to the one with the most free space when it is null; rejects while a run is active. */
   @ReactMethod
-  fun startUpload(ids: ReadableArray, promise: Promise) {
+  fun startUpload(ids: ReadableArray, spaceKey: String?, promise: Promise) {
     val wanted = List(ids.size()) { ids.getString(it)!! }.toSet()
     run(promise) {
       unlockedSession()
       check(!UploadState.status.running) { "An upload is already running." }
-      check(SpaceStore.of(reactApplicationContext).list().isNotEmpty()) { "Connect a storage space before uploading." }
+      val spaces = SpaceStore.of(reactApplicationContext).list()
+      check(spaces.isNotEmpty()) { "Connect a storage space before uploading." }
+      check(spaceKey == null || spaces.any { it.info.key == spaceKey }) { "That storage space is not connected." }
       val items = LibraryStore.of(reactApplicationContext).state().items.filter { it.spaceKey == null && it.id in wanted }
       if (items.isEmpty()) return@run null
       val bytes = items.sumOf { it.size }
-      UploadState.begin(items.map { it.id }, bytes)
+      UploadState.begin(items.map { it.id }, bytes, spaceKey)
       val job = JobInfo.Builder(UPLOAD_JOB_ID, ComponentName(reactApplicationContext, UploadJobService::class.java))
         .setUserInitiated(true)
         .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)

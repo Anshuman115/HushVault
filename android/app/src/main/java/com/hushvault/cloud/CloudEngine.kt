@@ -35,12 +35,14 @@ class CloudEngine(
   /**
    * Uploads the items of [ids] that are not in the cloud, in library order; other On phone items are untouched.
    * [isStopped] is checked between items and after each acknowledged slice. Finished items are
-   * catalogued even when the run stops early or fails.
+   * catalogued even when the run stops early or fails. With a [targetKey] every item goes to that
+   * space or, when it lacks room, is reported in [UploadResult.noRoom]; null picks the space with the most free space.
    */
   fun upload(
     ids: Set<String>,
     isStopped: () -> Boolean,
     onProgress: (itemId: String, sent: Long, total: Long) -> Unit,
+    targetKey: String? = null,
   ): UploadResult {
     val state = library.state()
     state.items.forEach { requireItemId(it.id) }
@@ -53,11 +55,12 @@ class CloudEngine(
       for (item in state.items) {
         if (item.spaceKey != null || item.id !in ids) continue
         if (isStopped()) throw CancellationException()
-        val saved = state.pending[item.id]?.takeIf { it.spaceKey in remaining }
+        val saved = state.pending[item.id]?.takeIf { it.spaceKey in remaining && (targetKey == null || it.spaceKey == targetKey) }
         val space = if (saved != null) {
           spaces.first { it.info.key == saved.spaceKey }
         } else {
           spaces
+            .filter { targetKey == null || it.info.key == targetKey }
             .filter { remaining.getValue(it.info.key) >= item.size + HEADROOM_BYTES }
             .maxByOrNull { remaining.getValue(it.info.key) }
         }
