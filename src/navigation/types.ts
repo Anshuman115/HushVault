@@ -2,7 +2,9 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { VaultSession } from '../domain/vaultSession';
 
 export type RootStackParamList = {
-  Vault: undefined;
+  Home: undefined;
+  /** `folderId` is null for All items. */
+  Gallery: { folderId: string | null };
   /** `ids` is the gallery's filtered and sorted order the viewer pages through. */
   MediaDetail: { id: string; ids: string[] };
   Settings: undefined;

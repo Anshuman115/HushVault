@@ -7,6 +7,7 @@ import * as cloud from './support/fakeCloudVault';
 import {
   listLibrary,
   resetLibrary,
+  seedFolder,
   seedItem,
 } from './support/fakeLocalLibrary';
 
@@ -140,6 +141,20 @@ describe('paging', () => {
 });
 
 describe('actions', () => {
+  test('More offers Add to folder for any item and adds the shown item to the chosen folder', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedItem({ id: 'b', name: 'b.jpg' });
+    seedFolder('trips', 'Trips');
+    await renderViewer('b', ['a', 'b']);
+
+    await press('More');
+    await pressText('Add to folder');
+    await pressText('Trips');
+
+    expect((await listLibrary()).folders[0].itemIds).toEqual(['b']);
+    expect(screen.getByText('1 item added to Trips')).toBeTruthy();
+  });
+
   test('the More sheet lists only the actions that apply to the item', async () => {
     seedItem({ id: 'p', name: 'p.jpg' });
     seedItem({ id: 'u', name: 'u.jpg', ...uploaded });

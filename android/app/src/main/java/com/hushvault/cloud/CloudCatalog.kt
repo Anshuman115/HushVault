@@ -18,11 +18,15 @@ data class CatalogItem(
   val digest: String,
 )
 
+/** An album. [itemIds] are the items in it, in the order they were added; an item can be in any number of folders. */
+data class CatalogFolder(val id: String, val name: String, val itemIds: List<String>)
+
 data class CloudCatalog(
   val rev: Long,
   val spaces: List<SpaceInfo>,
   val items: List<CatalogItem>,
   val order: List<String>,
+  val folders: List<CatalogFolder> = emptyList(),
 ) {
   fun toJson(): ByteArray = JSONObject()
     .put("rev", rev)
@@ -48,6 +52,10 @@ data class CloudCatalog(
       ),
     )
     .put("order", JSONArray(order))
+    .put(
+      "folders",
+      JSONArray(folders.map { JSONObject().put("id", it.id).put("name", it.name).put("itemIds", JSONArray(it.itemIds)) }),
+    )
     .toString()
     .toByteArray()
 
@@ -73,13 +81,23 @@ data class CloudCatalog(
           it.string("digest").also { digest -> require(DIGEST.matches(digest)) { "Not a content digest" } },
         )
       }
-      val order = root.getJSONArray("order").let { array -> List(array.length()) { requireItemId(array.get(it) as String) } }
+      val order = root.getJSONArray("order").ids()
       val ids = items.map { it.id }.toSet()
       require(ids.size == items.size && ids.containsAll(order)) { "Catalog items and order do not match" }
-      return CloudCatalog(root.getLong("rev"), spaces, items, order)
+      // A catalog made before folders existed has none.
+      val folders = root.optJSONArray("folders")?.objects().orEmpty().map {
+        CatalogFolder(requireItemId(it.string("id")), it.string("name"), it.getJSONArray("itemIds").ids())
+      }
+      require(folders.map { it.id }.toSet().size == folders.size) { "Duplicate folder" }
+      require(folders.all { folder -> ids.containsAll(folder.itemIds) && folder.itemIds.toSet().size == folder.itemIds.size }) {
+        "Folder items do not match the catalog"
+      }
+      return CloudCatalog(root.getLong("rev"), spaces, items, order, folders)
     }
 
     private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
+
+    private fun JSONArray.ids() = List(length()) { requireItemId(get(it) as? String ?: throw IllegalArgumentException("Not an item id")) }
 
     // org.json turns a JSON null into the text "null".
     private fun JSONObject.string(name: String) = get(name) as? String ?: throw IllegalArgumentException("$name is not text")

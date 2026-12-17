@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Sheet } from './Sheet';
+import { SheetTitle } from './SheetTitle';
 import { useStyles, useTheme } from './useTheme';
 import { Colors, size, space, typography } from '../theme';
 
@@ -26,9 +27,7 @@ export function OptionSheet<T extends string | number>({
   const styles = useStyles(makeStyles);
   return (
     <Sheet visible={visible} onClose={onClose}>
-      <Text accessibilityRole="header" style={styles.title}>
-        {title}
-      </Text>
+      <SheetTitle>{title}</SheetTitle>
       {options.map(option => {
         const selected = option.value === value;
         return (
@@ -56,13 +55,6 @@ export function OptionSheet<T extends string | number>({
 
 const makeStyles = (c: Colors) =>
   StyleSheet.create({
-    title: {
-      ...typography.title,
-      color: c.text,
-      paddingHorizontal: space.lg,
-      paddingTop: space.lg,
-      paddingBottom: space.sm,
-    },
     option: {
       minHeight: size.rowOneLine,
       flexDirection: 'row',

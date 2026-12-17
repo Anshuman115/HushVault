@@ -18,7 +18,7 @@ jest.mock('../src/platform/cloudVault', () =>
 jest.mock('../src/platform/preferences', () => ({
   loadPreferences: jest.fn().mockResolvedValue({
     lockTimeoutMs: 60000,
-    gallerySort: 'date-desc',
+    galleryViews: {},
     themeMode: 'system',
   }),
   savePreferences: jest.fn(),
@@ -30,9 +30,10 @@ jest.mock('../src/domain/vaultSession', () => ({
 jest.mock('../src/screens/MediaDetailScreen', () => ({}));
 jest.mock('../src/screens/SettingsScreen', () => ({}));
 jest.mock('../src/screens/RecoveryKeyScreen', () => ({}));
-jest.mock('../src/screens/VaultScreen', () => {
+jest.mock('../src/screens/VaultScreen', () => ({}));
+jest.mock('../src/screens/HomeScreen', () => {
   const { Text: T } = require('react-native');
-  return { VaultScreen: () => <T>vault open</T> };
+  return { HomeScreen: () => <T>vault open</T> };
 });
 jest.mock('../src/screens/LockedScreen', () => {
   const { Text: T } = require('react-native');
@@ -150,7 +151,7 @@ test('the Immediately timeout never locks on a timer while the app is in use', a
   });
   jest.mocked(loadPreferences).mockResolvedValueOnce({
     lockTimeoutMs: 0,
-    gallerySort: 'date-desc',
+    galleryViews: {},
     themeMode: 'system',
   });
   const renderer = await renderUnlocked();

@@ -62,7 +62,8 @@ class CloudEngineTest {
 
   private fun bytes(size: Int, seed: Long = 1) = ByteArray(size).also { Random(seed).nextBytes(it) }
 
-  private fun run(engine: CloudEngine) = engine.upload(library.items.map { it.id }.toSet(), { false }, { _, _, _ -> })
+  private fun run(engine: CloudEngine, onProgress: (String) -> Unit = {}) =
+    engine.upload(library.items.map { it.id }.toSet(), { false }, { id, _, _ -> onProgress(id) })
 
   private fun catalog(drive: FakeDrive) = JSONObject(
     String(CloudCrypto.decryptCatalog(key, VAULT, drive.file(VAULT, "catalog.enc")!!.bytes.toByteArray())),
@@ -757,6 +758,70 @@ class CloudEngineTest {
     phoneEngine(library).publishVault()
 
     assertEquals(0, library.rev)
+  }
+
+  private fun folder(name: String, vararg itemIds: String) = CatalogFolder(itemId("f$name"), name, itemIds.toList())
+
+  private fun folders(catalog: JSONObject) = catalog.getJSONArray("folders").let { array ->
+    List(array.length()) { i ->
+      val json = array.getJSONObject(i)
+      Triple(json.getString("name"), json.getJSONArray("itemIds").let { ids -> List(ids.length()) { ids.getString(it) } }, json.getString("id"))
+    }
+  }
+
+  @Test
+  fun aFolderEditedDuringAnUploadRunIsInTheRunsCatalogWrite() {
+    library.addItem(itemId("a"), "a.jpg", bytes(1000))
+    library.addItem(itemId("b"), "b.jpg", bytes(1000, 2))
+    var edited = false
+
+    run(engine(space(driveA, "a"))) { id ->
+      // The first item has been sent when the user adds it to a new folder.
+      if (!edited && id == itemId("a")) {
+        edited = true
+        library.editFolders { it + folder("Trips", itemId("a")) }
+      }
+    }
+
+    // The edit is rev 1; the run's write is rev 2 and carries the folder.
+    assertEquals(2, library.rev)
+    assertEquals(2, catalog(driveA).getLong("rev"))
+    assertEquals(listOf(Triple("Trips", listOf(itemId("a")), itemId("fTrips"))), folders(catalog(driveA)))
+  }
+
+  @Test
+  fun aFolderEditIsPublishedAtItsOwnRevAndOnlyOnce() {
+    library.addItem(itemId("a"), "a.jpg", bytes(1000))
+    library.addItem(itemId("b"), "b.jpg", bytes(1000, 2))
+    engine(space(driveA, "a")).upload(setOf(itemId("a")), { false }, { _, _, _ -> })
+    // b is On phone, so the catalog lists the folder without it.
+    library.editFolders { it + folder("Trips", itemId("a"), itemId("b")) }
+
+    engine(space(driveA, "a")).republishIfStale()
+
+    assertEquals(2, library.rev)
+    assertEquals(2, library.publishedRev)
+    assertEquals(2, catalog(driveA).getLong("rev"))
+    assertEquals(listOf(itemId("a")), folders(catalog(driveA)).single().second)
+    val requests = driveA.requests.size
+
+    engine(space(driveA, "a")).republishIfStale()
+
+    assertEquals(requests, driveA.requests.size)
+  }
+
+  @Test
+  fun foldersComeBackWhenANewPhoneOpensTheVault() {
+    library.addItem(itemId("a"), "a.jpg", bytes(1000))
+    library.addItem(itemId("b"), "b.jpg", bytes(1000, 2))
+    library.editFolders { listOf(folder("Trips", itemId("a"), itemId("b")), folder("Empty")) }
+    engine(space(driveA, "a")).upload(setOf(itemId("a"), itemId("b")), { false }, { _, _, _ -> })
+    val phone = newPhone()
+
+    phoneEngine(phone, space(driveA, "a")).open()
+
+    assertEquals(listOf(folder("Trips", itemId("a"), itemId("b")), folder("Empty")), phone.folders)
+    assertEquals(listOf("Trips", "Empty"), folders(catalog(driveA)).map { it.first })
   }
 
   @Test

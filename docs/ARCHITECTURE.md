@@ -6,9 +6,9 @@ HushVault is a React Native 0.81 TypeScript app for Android 14 and later, with K
 
 ```text
 App.tsx              app lock state, navigation stack, background lock
-src/screens          Welcome, Locked, Vault (gallery), MediaDetail, Settings, StorageSpaces, OpenVault, RecoveryKey
+src/screens          Welcome, Locked, Home (folders grid), Vault (gallery of All items or one folder), MediaDetail, Settings, StorageSpaces, OpenVault, RecoveryKey
 src/components       shared UI built on the tokens in src/theme.ts
-src/domain           pure logic: vault session, gallery order, lock preferences, lock generation, upload summary
+src/domain           pure logic: vault session, gallery order and filters, lock preferences, lock generation, upload summary
 src/crypto           scrypt key derivation, AES-256-GCM envelopes, recovery key
 src/platform         thin wrappers over native modules and React Native libraries
 android/.../library  LibraryStore and the LocalLibrary native module: import, thumbnails, catalog, remove from phone
@@ -24,7 +24,7 @@ Creating a vault draws a random 32-byte vault key and wraps it with a key derive
 `LocalLibrary` (Kotlin) owns `filesDir/library/`:
 
 ```text
-catalog.json     items and custom order; written to a temp file, then renamed
+catalog.json     items, custom order and folders; written to a temp file, then renamed
 media/<id>.<ext> the photo or video as a normal file
 thumbs/<id>.jpg  thumbnail, at most 512 px on the long side
 tmp/             import staging, emptied on start
@@ -34,7 +34,9 @@ Import streams each picked content URI into `tmp/` while computing SHA-256, skip
 
 `LibraryStore` is one instance per process. The LocalLibrary module, the CloudVault module and the upload job share it, and its public methods are `@Synchronized`, so every write to `catalog.json` is serialized. The cloud engine reads and updates the library only through the `CloudLibrary` interface that `LibraryStore` implements.
 
-`catalog.json` holds the items and the custom order. Each item records its name, kind, MIME type, size, dates, SHA-256 digest, whether a local copy exists, the key of the storage space that holds its cloud copy, and any pending upload (target space and resumable session). The file also holds `rev` and `spaces` of the last cloud catalog made on this phone and `publishedRev`, the last rev every connected space received.
+`catalog.json` holds the items, the custom order and the folders. Each item records its name, kind, MIME type, size, dates, SHA-256 digest, whether a local copy exists, the key of the storage space that holds its cloud copy, and any pending upload (target space and resumable session). A folder is an id, a name and the ids of its items; an item can be in any number of folders, and deleting an item removes it from all of them. The file also holds `rev` and `spaces` of the last cloud catalog made on this phone and `publishedRev`, the last rev every connected space received. A folder edit raises `rev`, which marks the catalog as not yet published.
+
+The home screen lists All items and the folders; each opens the gallery screen, which takes an optional folder id. Type, State and Sort are kept per gallery in the phone preferences (`galleryViews`, keyed by folder id or `all`), not in the catalog.
 
 `src/platform/localLibrary.ts` is the only TypeScript code that calls the module. Screens show thumbnails and media straight from their `file://` URIs, so photos open and videos play and seek without a copy.
 
@@ -49,7 +51,9 @@ The cloud package (Kotlin) keeps encrypted copies of items in connected storage 
 - `UploadJobService` runs the upload as a user-initiated data transfer job with a notification. Progress is read through `uploadStatus`; a finished run's summary stays until the screen calls `acknowledgeUpload`.
 - `CloudCrypto` encrypts each file in 1 MiB AES-256-GCM chunks under a key derived from the vault key.
 
-Each space holds `HushVault/<vaultId>/` with `items/<id>.enc`, `thumbs/<id>.enc`, `catalog.enc` and `vault.json`. On a new phone, Open existing vault connects an account, finds the vault ids, unlocks one with the password or recovery key and reads the newest catalog; every item then shows as Cloud only.
+Each space holds `HushVault/<vaultId>/` with `items/<id>.enc`, `thumbs/<id>.enc`, `catalog.enc` and `vault.json`. The encrypted catalog holds `rev`, `spaces`, the items in the cloud, the custom order and the folders; each folder lists only its items that are in the cloud, and a catalog without `folders` has none. On a new phone, Open existing vault connects an account, finds the vault ids, unlocks one with the password or recovery key and reads the newest catalog; every item then shows as Cloud only, in the folders the catalog lists.
+
+Every catalog write takes the rev, spaces, order and folders from the library at write time, so a folder edit made while an upload runs is in the run's catalog write. After a folder edit, `publishCatalog` sends the stale catalog to the connected spaces unless an upload runs.
 
 ## Tests
 

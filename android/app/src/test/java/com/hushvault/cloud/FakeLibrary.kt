@@ -12,6 +12,7 @@ class FakeLibrary(private val dir: File) : CloudLibrary {
   var spaces = emptyList<SpaceInfo>()
   var items = mutableListOf<CatalogItem>()
   var order = mutableListOf<String>()
+  var folders = listOf<CatalogFolder>()
   val pending = mutableMapOf<String, Pending>()
   val downloaded = mutableSetOf<String>()
 
@@ -29,7 +30,13 @@ class FakeLibrary(private val dir: File) : CloudLibrary {
     order += id
   }
 
-  override fun state() = CloudState(rev, publishedRev, spaces, items.toList(), order.toList(), pending.toMap())
+  /** A folder edit, which raises the rev like the real library does. */
+  fun editFolders(change: (List<CatalogFolder>) -> List<CatalogFolder>) {
+    folders = change(folders)
+    rev += 1
+  }
+
+  override fun state() = CloudState(rev, publishedRev, spaces, items.toList(), order.toList(), pending.toMap(), folders)
 
   override fun mediaFile(id: String) = File(dir, "$id.media")
 
@@ -53,6 +60,7 @@ class FakeLibrary(private val dir: File) : CloudLibrary {
     val added = catalog.items.filter { item -> items.none { it.id == item.id } }
     items += added
     order += catalog.order.filter { id -> added.any { it.id == id } }
+    folders = folders + catalog.folders.filter { remote -> folders.none { it.id == remote.id } }
     rev = maxOf(rev, catalog.rev)
     spaces = spaces + catalog.spaces.filter { space -> spaces.none { it.key == space.key } }
   }

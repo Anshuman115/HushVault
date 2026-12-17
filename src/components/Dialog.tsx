@@ -1,10 +1,10 @@
-import React from 'react';
+import React, { PropsWithChildren } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button } from './Button';
 import { useStyles } from './useTheme';
 import { Colors, overlayShadow, radii, space, typography } from '../theme';
 
-type Props = {
+type Props = PropsWithChildren<{
   visible: boolean;
   title: string;
   message?: string;
@@ -14,7 +14,7 @@ type Props = {
   cancelLabel?: string;
   destructive?: boolean;
   onClose: () => void;
-};
+}>;
 
 export function Dialog({
   visible,
@@ -25,6 +25,7 @@ export function Dialog({
   cancelLabel,
   destructive,
   onClose,
+  children,
 }: Props) {
   const styles = useStyles(makeStyles);
   return (
@@ -47,6 +48,7 @@ export function Dialog({
             {title}
           </Text>
           {message ? <Text style={styles.message}>{message}</Text> : null}
+          {children ? <View style={styles.body}>{children}</View> : null}
           <View style={styles.actions}>
             {cancelLabel ? (
               <Button variant="text" label={cancelLabel} onPress={onClose} />
@@ -88,6 +90,7 @@ const makeStyles = (c: Colors) =>
       color: c.textMuted,
       marginTop: space.md,
     },
+    body: { marginTop: space.lg },
     actions: {
       flexDirection: 'row',
       justifyContent: 'flex-end',

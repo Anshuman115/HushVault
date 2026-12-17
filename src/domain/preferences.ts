@@ -1,4 +1,4 @@
-import { GALLERY_SORTS, GallerySort } from './galleryOrder';
+import { GalleryView, parseViews } from './galleryView';
 
 export const DEFAULT_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -27,13 +27,14 @@ export const THEME_MODE_LABELS: Record<ThemeMode, string> = {
 
 export type Preferences = {
   lockTimeoutMs: number;
-  gallerySort: GallerySort;
+  /** The view of each gallery, by folder id or `ALL_ITEMS_KEY`; a gallery without an entry uses `DEFAULT_VIEW`. */
+  galleryViews: Record<string, GalleryView>;
   themeMode: ThemeMode;
 };
 
 export const DEFAULT_PREFERENCES: Preferences = {
   lockTimeoutMs: DEFAULT_LOCK_TIMEOUT_MS,
-  gallerySort: 'date-desc',
+  galleryViews: {},
   themeMode: 'system',
 };
 
@@ -49,9 +50,7 @@ export function parsePreferences(raw: string | null): Preferences {
       )
         ? (value.lockTimeoutMs as number)
         : DEFAULT_PREFERENCES.lockTimeoutMs,
-      gallerySort: GALLERY_SORTS.includes(value.gallerySort as GallerySort)
-        ? (value.gallerySort as GallerySort)
-        : DEFAULT_PREFERENCES.gallerySort,
+      galleryViews: parseViews(value.galleryViews),
       themeMode: THEME_MODES.includes(value.themeMode as ThemeMode)
         ? (value.themeMode as ThemeMode)
         : DEFAULT_PREFERENCES.themeMode,

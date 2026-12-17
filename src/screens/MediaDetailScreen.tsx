@@ -18,6 +18,7 @@ import { IconButton } from '../components/IconButton';
 import { ListRow } from '../components/ListRow';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
+import { useAddToFolder } from '../components/useAddToFolder';
 import { useRunItemAction } from '../components/useRunItemAction';
 import { useUploadTarget } from '../components/useUploadTarget';
 import { ZoomableImage } from '../components/ZoomableImage';
@@ -47,6 +48,7 @@ export function MediaDetailScreen({
   const toast = useToast();
   const runItemAction = useRunItemAction();
   const { chooseTarget, sheet: uploadTargetSheet } = useUploadTarget();
+  const { chooseFolder, sheet: addToFolderSheet } = useAddToFolder();
   const list = useRef<FlatList<string>>(null);
   const first = useRef(route.params.ids.indexOf(route.params.id));
   const [ids, setIds] = useState(route.params.ids);
@@ -247,6 +249,13 @@ export function MediaDetailScreen({
           />
           <Sheet visible={sheet === 'actions'} onClose={() => setSheet(null)}>
             <View style={styles.actions}>
+              <ListRow
+                title="Add to folder"
+                onPress={() => {
+                  setSheet(null);
+                  chooseFolder([currentId]);
+                }}
+              />
               {actions
                 .filter(action => available![action])
                 .map(action => (
@@ -260,6 +269,7 @@ export function MediaDetailScreen({
             </View>
           </Sheet>
           {uploadTargetSheet}
+          {addToFolderSheet}
           <Dialog
             visible={confirmingDelete}
             {...confirmation('deleteFromBoth', 1, '')}

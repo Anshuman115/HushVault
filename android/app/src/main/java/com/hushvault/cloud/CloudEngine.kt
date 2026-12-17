@@ -78,7 +78,7 @@ class CloudEngine(
       stopped = true
     } finally {
       if (uploaded.isNotEmpty()) {
-        writeCatalog(state, state.items.map { if (it.id in uploaded) it.copy(spaceKey = uploaded[it.id]) else it })
+        writeCatalog(state.items.map { if (it.id in uploaded) it.copy(spaceKey = uploaded[it.id]) else it })
       }
     }
     return UploadResult(uploaded.keys.toList(), noRoom, stopped)
@@ -104,15 +104,13 @@ class CloudEngine(
   fun open() {
     val catalog = newestCatalog(spaces) ?: throw IOException("No HushVault catalog was found in the connected accounts")
     library.mergeCatalog(catalog)
-    val state = library.state()
-    writeCatalog(state, state.items)
+    writeCatalog(library.state().items)
   }
 
   /** Writes the current catalog and this engine's `vault.json` to every connected space, for example after a new password. */
   fun publishVault() {
     if (spaces.isEmpty()) return
-    val state = library.state()
-    writeCatalog(state, state.items)
+    writeCatalog(library.state().items)
   }
 
   /**
@@ -124,8 +122,7 @@ class CloudEngine(
     if (remote != null) {
       library.mergeCatalog(remote.copy(spaces = emptyList(), items = remote.items.filter { it.spaceKey == spaceKey }))
     }
-    val state = library.state()
-    writeCatalog(state, state.items)
+    writeCatalog(library.state().items)
   }
 
   /**
@@ -175,7 +172,6 @@ class CloudEngine(
     }
     if (fromCloud.isNotEmpty()) {
       writeCatalog(
-        state,
         if (deleteLocal) state.items.filter { it.id !in fromCloud } else state.items.map { if (it.id in fromCloud) it.copy(spaceKey = null) else it },
       )
     }
@@ -220,28 +216,40 @@ class CloudEngine(
     onProgress(id, total, total)
   }
 
-  /** Writes the next rev of the catalog to every connected space; [items] not in the cloud are left out. */
-  private fun writeCatalog(state: CloudState, items: List<CatalogItem>) {
-    val inCloud = items.filter { it.spaceKey != null }
-    val ids = inCloud.map { it.id }.toSet()
+  /**
+   * Writes the next rev of the catalog to every connected space; [items] not in the cloud are left out.
+   * The rev, spaces, order and folders are read from the library here, not taken from the caller's earlier
+   * snapshot: a folder edit made while an upload ran must not be overwritten.
+   */
+  private fun writeCatalog(items: List<CatalogItem>) {
     val connected = spaces.map { it.info }
-    val catalog = CloudCatalog(
-      state.rev + 1,
-      state.spaces.filter { known -> connected.none { it.key == known.key } } + connected,
-      inCloud,
-      state.order.filter { it in ids },
-    )
-    // The rev advances locally first: a partial publish followed by a retry then never reuses a rev.
-    library.saveCatalog(catalog)
+    // Read and save under the library's lock, so a folder edit cannot land between them and share the rev.
+    val catalog = synchronized(library) {
+      val state = library.state()
+      val spacesNow = state.spaces.filter { known -> connected.none { it.key == known.key } } + connected
+      catalogOf(state, items, state.rev + 1, spacesNow).also(library::saveCatalog)
+    }
+    // The rev advanced locally first: a partial publish followed by a retry then never reuses a rev.
     publish(catalog)
   }
 
-  /** A previous publish failed part way: send the same rev again so every space ends on one catalog. */
-  private fun republishIfStale(state: CloudState) {
+  /** A previous publish failed part way, or a folder was edited: send the same rev again so every space ends on one catalog. */
+  fun republishIfStale(state: CloudState = library.state()) {
     if (state.publishedRev >= state.rev) return
-    val inCloud = state.items.filter { it.spaceKey != null }
+    publish(catalogOf(state, state.items, state.rev, state.spaces))
+  }
+
+  /** Only items in the cloud are catalogued, so each folder lists the cloud items among its own. */
+  private fun catalogOf(state: CloudState, items: List<CatalogItem>, rev: Long, spaces: List<SpaceInfo>): CloudCatalog {
+    val inCloud = items.filter { it.spaceKey != null }
     val ids = inCloud.map { it.id }.toSet()
-    publish(CloudCatalog(state.rev, state.spaces, inCloud, state.order.filter { it in ids }))
+    return CloudCatalog(
+      rev,
+      spaces,
+      inCloud,
+      state.order.filter { it in ids },
+      state.folders.map { it.copy(itemIds = it.itemIds.filter { id -> id in ids }) },
+    )
   }
 
   private fun publish(catalog: CloudCatalog) {

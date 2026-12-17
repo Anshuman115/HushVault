@@ -1,5 +1,6 @@
 import { NativeModules } from 'react-native';
 import type { RemovalResult } from '../domain/removalResult';
+import { publishCatalog } from './cloudVault';
 
 export type LibraryItem = {
   id: string;
@@ -18,19 +19,33 @@ export type LibraryItem = {
   spaceConnected: boolean;
 };
 
+/** An album; an item can be in any number of folders. */
+export type LibraryFolder = { id: string; name: string; itemIds: string[] };
+
 type NativeLocalLibrary = {
   importUris(
     uris: string[],
+    folderId: string | null,
   ): Promise<{ added: LibraryItem[]; skipped: number; failed: number }>;
-  list(): Promise<{ items: LibraryItem[]; order: string[] }>;
+  list(): Promise<{
+    items: LibraryItem[];
+    order: string[];
+    folders: LibraryFolder[];
+  }>;
   setOrder(ids: string[]): Promise<void>;
   removeFromPhone(ids: string[]): Promise<RemovalResult>;
+  createFolder(name: string): Promise<LibraryFolder>;
+  renameFolder(id: string, name: string): Promise<void>;
+  deleteFolder(id: string): Promise<void>;
+  addToFolder(id: string, itemIds: string[]): Promise<void>;
+  removeFromFolder(id: string, itemIds: string[]): Promise<void>;
 };
 
 const native = NativeModules.LocalLibrary as NativeLocalLibrary;
 
-export function importMedia(uris: string[]) {
-  return native.importUris(uris);
+/** New items go into the folder `folderId` when it is given. */
+export function importMedia(uris: string[], folderId?: string) {
+  return native.importUris(uris, folderId ?? null);
 }
 
 export function listLibrary() {
@@ -44,4 +59,34 @@ export function setLibraryOrder(ids: string[]) {
 /** Deletes the local file of Uploaded items and keeps their thumbnails; they become Cloud only. */
 export function removeFromPhone(ids: string[]) {
   return native.removeFromPhone(ids);
+}
+
+// A folder edit is on the phone once the native call resolves. The cloud copy follows at once when it can; when
+// that fails, the next catalog write sends it, so the failure is not the caller's to handle.
+async function edited<T>(edit: Promise<T>): Promise<T> {
+  const result = await edit;
+  publishCatalog().catch(() => undefined);
+  return result;
+}
+
+/** The name is trimmed and must not be empty. */
+export function createFolder(name: string) {
+  return edited(native.createFolder(name));
+}
+
+export function renameFolder(id: string, name: string) {
+  return edited(native.renameFolder(id, name));
+}
+
+/** Rejects while the folder holds items. */
+export function deleteFolder(id: string) {
+  return edited(native.deleteFolder(id));
+}
+
+export function addToFolder(id: string, itemIds: string[]) {
+  return edited(native.addToFolder(id, itemIds));
+}
+
+export function removeFromFolder(id: string, itemIds: string[]) {
+  return edited(native.removeFromFolder(id, itemIds));
 }

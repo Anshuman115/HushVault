@@ -24,7 +24,7 @@ jest.mock('../src/platform/secureConfig', () => ({
 jest.mock('../src/platform/preferences', () => ({
   loadPreferences: jest.fn().mockResolvedValue({
     lockTimeoutMs: 60000,
-    gallerySort: 'date-desc',
+    galleryViews: {},
     themeMode: 'system',
   }),
   savePreferences: jest.fn(),
@@ -35,9 +35,10 @@ jest.mock('../src/platform/recoveryKeyExport', () => ({
 jest.mock('../src/screens/MediaDetailScreen', () => ({}));
 jest.mock('../src/screens/SettingsScreen', () => ({}));
 jest.mock('../src/screens/StorageSpacesScreen', () => ({}));
-jest.mock('../src/screens/VaultScreen', () => {
+jest.mock('../src/screens/VaultScreen', () => ({}));
+jest.mock('../src/screens/HomeScreen', () => {
   const { Text: T } = require('react-native');
-  return { VaultScreen: () => <T>vault open</T> };
+  return { HomeScreen: () => <T>vault open</T> };
 });
 
 let renderer: ReactTestRenderer.ReactTestRenderer;

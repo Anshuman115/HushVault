@@ -1,7 +1,9 @@
 package com.hushvault.library
 
+import com.hushvault.cloud.CatalogFolder
 import com.hushvault.cloud.CatalogItem
 import com.hushvault.cloud.CloudCatalog
+import com.hushvault.cloud.CloudCrypto
 import com.hushvault.cloud.CloudEngine
 import com.hushvault.cloud.FakeDrive
 import com.hushvault.cloud.GoogleDriveSpace
@@ -189,6 +191,95 @@ class LibraryStoreCloudTest {
     assertTrue(reopened.catalog.items.first { it.id == ONE }.hasLocalCopy)
     assertEquals(7, reopened.catalog.rev)
     assertEquals("b@example.com", reopened.catalog.spaces.single().label)
+  }
+
+  private fun catalogFolders(drive: FakeDrive = this.drive) = CloudCatalog.parse(
+    CloudCrypto.decryptCatalog(key, VAULT, drive.file(VAULT, "catalog.enc")!!.bytes.toByteArray()),
+  ).folders
+
+  @Test
+  fun folderEditsSurviveRestartRaiseTheRevAndOnlyAnEmptyFolderCanBeDeleted() {
+    val store = LibraryStore(root)
+    val trips = store.createFolder("  Trips ")
+    val other = store.createFolder("Other")
+    store.addToFolder(trips.id, listOf(ONE, TWO, ONE, "unknown".padEnd(22, 'x')))
+    store.addToFolder(other.id, listOf(TWO))
+    store.renameFolder(other.id, "Pets")
+
+    val reopened = LibraryStore(root)
+    assertEquals(listOf(CatalogFolder(trips.id, "Trips", listOf(ONE, TWO)), CatalogFolder(other.id, "Pets", listOf(TWO))), reopened.catalog.folders)
+    assertEquals(5, reopened.catalog.rev)
+    assertEquals(0, reopened.catalog.publishedRev)
+
+    assertThrows(IllegalArgumentException::class.java) { reopened.deleteFolder(trips.id) }
+    assertThrows(IllegalArgumentException::class.java) { reopened.createFolder("   ") }
+    reopened.removeFromFolder(other.id, listOf(TWO))
+    reopened.deleteFolder(other.id)
+    assertEquals(listOf(trips.id), LibraryStore(root).catalog.folders.map { it.id })
+  }
+
+  @Test
+  fun deleteFromBothRemovesTheItemFromEveryFolderButRemovingACopyKeepsFolders() {
+    val store = LibraryStore(root)
+    val engine = engine(store)
+    val a = store.createFolder("A")
+    val b = store.createFolder("B")
+    store.addToFolder(a.id, listOf(ONE, TWO, THREE))
+    store.addToFolder(b.id, listOf(TWO, THREE))
+    engine.upload(IDS.toSet(), { false }, { _, _, _ -> })
+
+    engine.removeFromCloud(listOf(ONE))
+    store.removeLocalCopies(listOf(THREE))
+    assertEquals(listOf(listOf(ONE, TWO, THREE), listOf(TWO, THREE)), store.catalog.folders.map { it.itemIds })
+    // Item one left the cloud, so the published catalog no longer lists it.
+    assertEquals(listOf(listOf(TWO, THREE), listOf(TWO, THREE)), catalogFolders().map { it.itemIds })
+
+    engine.deleteFromBoth(listOf(TWO))
+
+    assertEquals(listOf(listOf(ONE, THREE), listOf(THREE)), LibraryStore(root).catalog.folders.map { it.itemIds })
+    assertEquals(listOf(listOf(THREE), listOf(THREE)), catalogFolders().map { it.itemIds })
+  }
+
+  @Test
+  fun foldersAreMergedOnRestoreWithoutOverwritingThePhonesOwn() {
+    val store = LibraryStore(root)
+    val own = store.createFolder("Own")
+    store.addToFolder(own.id, listOf(ONE))
+    val newId = "new".padEnd(22, 'x')
+    val item = CatalogItem(newId, "n.jpg", "photo", "image/jpeg", 1, "2024-05-03T10:00:00Z", null, "gdrive:b", sha256Hex(newId.toByteArray()))
+    fun remoteFolder(id: String, name: String, vararg ids: String) = CatalogFolder(id, name, ids.toList())
+
+    store.mergeCatalog(
+      CloudCatalog(
+        9,
+        emptyList(),
+        listOf(item),
+        listOf(newId),
+        listOf(remoteFolder(own.id, "Renamed elsewhere", newId), remoteFolder("remote".padEnd(22, 'x'), "Remote", newId)),
+      ),
+    )
+
+    assertEquals(
+      listOf(CatalogFolder(own.id, "Own", listOf(ONE, newId)), CatalogFolder("remote".padEnd(22, 'x'), "Remote", listOf(newId))),
+      LibraryStore(root).catalog.folders,
+    )
+  }
+
+  @Test
+  fun aNewPhoneRestoresFoldersFromTheCatalog() {
+    val store = LibraryStore(root)
+    val trips = store.createFolder("Trips")
+    store.createFolder("Empty")
+    store.addToFolder(trips.id, listOf(ONE, THREE))
+    engine(store).upload(setOf(ONE, TWO), { false }, { _, _, _ -> })
+    val phoneRoot = tmp.newFolder("phone")
+
+    engine(LibraryStore(phoneRoot)).open()
+
+    // Item three never reached the cloud, so the catalog could not restore it.
+    val restored = LibraryStore(phoneRoot).catalog.folders
+    assertEquals(listOf("Trips" to listOf(ONE), "Empty" to emptyList()), restored.map { it.name to it.itemIds })
+    assertEquals(trips.id, restored.first().id)
   }
 
   @Test

@@ -15,27 +15,41 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ActionBar } from '../components/ActionBar';
+import { ActionBar, BarAction } from '../components/ActionBar';
 import { AppBar } from '../components/AppBar';
 import { CustomOrderPanel } from '../components/CustomOrderPanel';
 import { Dialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
+import { FolderNameDialog } from '../components/FolderNameDialog';
 import { GalleryTile } from '../components/GalleryTile';
 import { IconButton } from '../components/IconButton';
+import { ListRow } from '../components/ListRow';
 import { LoadingState } from '../components/LoadingState';
 import { OptionSheet } from '../components/OptionSheet';
 import { ProgressStrip } from '../components/ProgressStrip';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SelectionBar } from '../components/SelectionBar';
+import { Sheet } from '../components/Sheet';
 import { ItemStatus } from '../components/StatusMark';
 import { useToast } from '../components/Toast';
+import { useAddToFolder } from '../components/useAddToFolder';
 import { useRunItemAction } from '../components/useRunItemAction';
 import { useUploadTarget } from '../components/useUploadTarget';
+import { needsCloudThumbnail } from '../components/useThumbnailUri';
 import { useStyles, useTheme } from '../components/useTheme';
 import { GallerySort, reorderVisible, sortItems } from '../domain/galleryOrder';
 import {
+  ALL_ITEMS_KEY,
+  DEFAULT_VIEW,
+  filterItems,
+  GalleryView,
+  StateFilter,
+  TypeFilter,
+} from '../domain/galleryView';
+import {
   confirmation,
+  countText,
   eligibility,
   ItemAction,
   skippedText,
@@ -48,20 +62,25 @@ import {
   uploadStatus,
 } from '../platform/cloudVault';
 import {
+  deleteFolder,
   importMedia as importLibraryMedia,
+  LibraryFolder,
   LibraryItem,
   listLibrary,
+  removeFromFolder,
+  renameFolder,
   setLibraryOrder,
 } from '../platform/localLibrary';
 import { pickMedia } from '../platform/mediaPicker';
-import { loadPreferences, savePreferences } from '../platform/preferences';
+import { loadPreferences, saveGalleryView } from '../platform/preferences';
 import { Colors, size, space } from '../theme';
 
 type Props = {
-  onSettings: () => void;
+  /** The folder to show, or null for All items. */
+  folderId: string | null;
+  onBack: () => void;
   onOpen: (id: string, ids: string[]) => void;
 };
-type Filter = 'all' | 'photo' | 'video';
 type Message = { title: string; message: string };
 type Pending = Message & {
   action: Exclude<ItemAction, 'upload'>;
@@ -72,10 +91,17 @@ type Pending = Message & {
 const TILE_GAP = 2;
 const WIDE_SCREEN_DP = 600;
 
-const filterOptions: Array<{ label: string; value: Filter }> = [
+const typeOptions: Array<{ label: string; value: TypeFilter }> = [
   { label: 'All', value: 'all' },
   { label: 'Photos', value: 'photo' },
   { label: 'Videos', value: 'video' },
+];
+
+const stateOptions: Array<{ label: string; value: StateFilter }> = [
+  { label: 'Any', value: 'any' },
+  { label: 'On phone', value: 'onPhone' },
+  { label: 'Uploaded', value: 'uploaded' },
+  { label: 'Cloud only', value: 'cloudOnly' },
 ];
 
 const sortOptions: Array<{ label: string; value: GallerySort }> = [
@@ -96,7 +122,8 @@ function errorText(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
 }
 
-export function VaultScreen({ onSettings, onOpen }: Props) {
+/** The gallery of All items or, with a folder id, of one folder. */
+export function VaultScreen({ folderId, onBack, onOpen }: Props) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
@@ -109,11 +136,15 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<Filter>('all');
+  const [folders, setFolders] = useState<LibraryFolder[]>([]);
+  const [view, setView] = useState<GalleryView>(DEFAULT_VIEW);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [sortMode, setSortMode] = useState<GallerySort>('date-desc');
   const [sortOpen, setSortOpen] = useState(false);
+  const [stateOpen, setStateOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [customOrder, setCustomOrder] = useState<string[]>([]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<Pending | null>(null);
@@ -122,9 +153,18 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
   const uploading = upload?.running ?? false;
   const selecting = selected.size > 0;
 
+  const viewKey = folderId ?? ALL_ITEMS_KEY;
   useEffect(() => {
-    loadPreferences().then(preferences => setSortMode(preferences.gallerySort));
-  }, []);
+    loadPreferences().then(preferences =>
+      setView(preferences.galleryViews[viewKey] ?? DEFAULT_VIEW),
+    );
+  }, [viewKey]);
+
+  function changeView(changes: Partial<GalleryView>) {
+    const next = { ...view, ...changes };
+    setView(next);
+    saveGalleryView(viewKey, next).catch(() => undefined);
+  }
 
   // Back leaves selection before it leaves the screen.
   useEffect(() => {
@@ -145,6 +185,7 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
       const library = await listLibrary();
       setItems(library.items);
       setCustomOrder(library.order);
+      setFolders(library.folders);
       setLoadError(null);
     } catch (error) {
       setLoadError(errorText(error, 'The gallery could not be read.'));
@@ -193,12 +234,16 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
     };
   }, [uploading, showFinishedUpload]);
 
+  const folder = folders.find(candidate => candidate.id === folderId) ?? null;
+  // The items of this gallery, before the type and state filters.
+  const scope = useMemo(() => {
+    if (!folder) return items;
+    const members = new Set(folder.itemIds);
+    return items.filter(item => members.has(item.id));
+  }, [items, folder]);
   const filtered = useMemo(
-    () =>
-      sortItems(items, sortMode, customOrder).filter(
-        item => filter === 'all' || item.kind === filter,
-      ),
-    [items, sortMode, customOrder, filter],
+    () => filterItems(sortItems(scope, view.sort, customOrder), view),
+    [scope, view, customOrder],
   );
   const runIds = useMemo(
     () => (uploading ? new Set(upload!.runIds) : noRunIds),
@@ -214,8 +259,8 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
       ? Math.floor((upload!.itemSentBytes * 100) / upload!.itemTotalBytes)
       : 0;
   const selectedItems = useMemo(
-    () => items.filter(item => selected.has(item.id)),
-    [items, selected],
+    () => scope.filter(item => selected.has(item.id)),
+    [scope, selected],
   );
   const enabled = useMemo(() => {
     const applies = (action: ItemAction) =>
@@ -234,7 +279,10 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
     try {
       const uris = await pickMedia();
       if (!uris.length) return;
-      const { added, skipped, failed } = await importLibraryMedia(uris);
+      const { added, skipped, failed } = await importLibraryMedia(
+        uris,
+        folderId ?? undefined,
+      );
       await refresh();
       toast(
         [
@@ -272,17 +320,11 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
     }
   }
 
-  async function runAction(
-    action: ItemAction,
-    ids: string[],
-    spaceKey: string | null = null,
-  ) {
-    setPending(null);
+  // Runs an action on the selection: its message is toasted, the selection ends and the gallery reloads.
+  async function perform(work: () => Promise<string>) {
     setBusy(true);
     try {
-      const { message: result } = await runItemAction(action, ids, spaceKey);
-      if (action === 'upload') setUpload(await uploadStatus());
-      toast(result);
+      toast(await work());
       setSelected(new Set());
       await refresh();
     } catch (error) {
@@ -292,7 +334,37 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
     }
   }
 
-  function requestAction(action: ItemAction) {
+  function runAction(
+    action: ItemAction,
+    ids: string[],
+    spaceKey: string | null = null,
+  ) {
+    setPending(null);
+    return perform(async () => {
+      const { message: result } = await runItemAction(action, ids, spaceKey);
+      if (action === 'upload') setUpload(await uploadStatus());
+      return result;
+    });
+  }
+
+  const { chooseFolder, sheet: addToFolderSheet } = useAddToFolder(() => {
+    setSelected(new Set());
+    refresh();
+  });
+
+  function requestAction(action: BarAction) {
+    if (action === 'addToFolder') {
+      chooseFolder([...selected]);
+      return;
+    }
+    if (action === 'removeFromFolder') {
+      const ids = [...selected];
+      perform(async () => {
+        await removeFromFolder(folderId!, ids);
+        return `${countText(ids.length)} removed from ${folder!.name}`;
+      });
+      return;
+    }
     const result = eligibility(selectedItems, action, uploading, runIds);
     if (action === 'upload') {
       chooseTarget(key => runAction(action, result.ids, key));
@@ -346,9 +418,7 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
           label={`${item.kind === 'video' ? 'Video' : 'Photo'}: ${item.name}`}
           kind={item.kind}
           thumbUri={item.thumbUri}
-          fetchThumb={
-            !item.thumbUri && item.state === 'cloudOnly' && item.spaceConnected
-          }
+          fetchThumb={needsCloudThumbnail(item)}
           durationMs={
             item.kind === 'video' && item.durationMs !== undefined
               ? item.durationMs
@@ -378,8 +448,7 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
   );
 
   const canUploadAll =
-    !uploading && !selecting && items.some(item => item.state === 'onPhone');
-  const emptyFilter = filter === 'video' ? 'videos' : 'photos';
+    !uploading && !selecting && scope.some(item => item.state === 'onPhone');
 
   return (
     <View style={styles.root}>
@@ -396,7 +465,8 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
         />
       ) : (
         <AppBar
-          title="HushVault"
+          title={folderId === null ? 'All items' : folder?.name ?? ''}
+          onBack={onBack}
           trailing={
             <>
               {canUploadAll ? (
@@ -407,7 +477,7 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
                   onPress={() =>
                     runAction(
                       'upload',
-                      items
+                      scope
                         .filter(item => item.state === 'onPhone')
                         .map(item => item.id),
                     )
@@ -420,11 +490,13 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
                 disabled={busy}
                 onPress={importMedia}
               />
-              <IconButton
-                icon="settings"
-                label="Settings"
-                onPress={onSettings}
-              />
+              {folder ? (
+                <IconButton
+                  icon="more"
+                  label="Folder options"
+                  onPress={() => setMenuOpen(true)}
+                />
+              ) : null}
             </>
           }
         />
@@ -432,11 +504,17 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
       <View style={styles.filters}>
         <View style={styles.segments}>
           <SegmentedControl
-            options={filterOptions}
-            value={filter}
-            onChange={setFilter}
+            options={typeOptions}
+            value={view.type}
+            onChange={type => changeView({ type })}
           />
         </View>
+        <IconButton
+          icon="filter"
+          label="Filter by state"
+          color={view.state === 'any' ? undefined : colors.accent}
+          onPress={() => setStateOpen(true)}
+        />
         <IconButton
           icon="sort"
           label="Arrange"
@@ -478,20 +556,26 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
           windowSize={7}
           removeClippedSubviews
           ListHeaderComponent={
-            sortMode === 'custom' && filtered.length ? (
+            view.sort === 'custom' && filtered.length ? (
               <CustomOrderPanel items={filtered} onMove={moveCustomItem} />
             ) : null
           }
           ListEmptyComponent={
-            items.length ? (
+            scope.length ? (
               <EmptyState
-                icon={filter === 'video' ? 'video' : 'photo'}
-                title={`No ${emptyFilter}`}
+                icon={view.type === 'video' ? 'video' : 'photo'}
+                title={
+                  view.state === 'any'
+                    ? `No ${view.type === 'video' ? 'videos' : 'photos'}`
+                    : 'No items match'
+                }
               />
             ) : (
               <EmptyState
-                icon="photo"
-                title="No photos or videos yet"
+                icon={folder ? 'folder' : 'photo'}
+                title={
+                  folder ? 'This folder is empty' : 'No photos or videos yet'
+                }
                 action={{
                   label: 'Add photos and videos',
                   onPress: importMedia,
@@ -510,20 +594,80 @@ export function VaultScreen({ onSettings, onOpen }: Props) {
         />
       )}
       {selecting ? (
-        <ActionBar enabled={enabled} busy={busy} onAction={requestAction} />
+        <ActionBar
+          enabled={enabled}
+          inFolder={folder !== null}
+          busy={busy}
+          onAction={requestAction}
+        />
       ) : null}
       <OptionSheet
         visible={sortOpen}
         title="Arrange"
         options={sortOptions}
-        value={sortMode}
-        onSelect={value => {
-          setSortMode(value);
-          savePreferences({ gallerySort: value }).catch(() => undefined);
-        }}
+        value={view.sort}
+        onSelect={sort => changeView({ sort })}
         onClose={() => setSortOpen(false)}
       />
+      <OptionSheet
+        visible={stateOpen}
+        title="State"
+        options={stateOptions}
+        value={view.state}
+        onSelect={state => changeView({ state })}
+        onClose={() => setStateOpen(false)}
+      />
       {uploadTargetSheet}
+      {addToFolderSheet}
+      <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)}>
+        <ListRow
+          title="Rename folder"
+          onPress={() => {
+            setMenuOpen(false);
+            setRenaming(true);
+          }}
+        />
+        {folder?.itemIds.length === 0 ? (
+          <ListRow
+            title="Delete folder"
+            destructive
+            onPress={() => {
+              setMenuOpen(false);
+              setDeleting(true);
+            }}
+          />
+        ) : null}
+      </Sheet>
+      <FolderNameDialog
+        visible={renaming}
+        title="Rename folder"
+        confirmLabel="Save"
+        initialName={folder?.name}
+        onSubmit={async name => {
+          await renameFolder(folderId!, name);
+          setRenaming(false);
+          await refresh();
+        }}
+        onClose={() => setRenaming(false)}
+      />
+      <Dialog
+        visible={deleting}
+        title="Delete this folder?"
+        message="The folder is removed. Your photos and videos are not affected."
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        destructive
+        onConfirm={async () => {
+          setDeleting(false);
+          try {
+            await deleteFolder(folderId!);
+            onBack();
+          } catch (error) {
+            toast(errorText(error, 'Try again.'));
+          }
+        }}
+        onClose={() => setDeleting(false)}
+      />
       <Dialog
         visible={pending !== null}
         title={pending?.title ?? ''}

@@ -11,6 +11,7 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.uimanager.ViewManager
+import com.hushvault.cloud.CatalogFolder
 import com.hushvault.cloud.SpaceStore
 import java.util.concurrent.Executors
 
@@ -27,8 +28,9 @@ class LocalLibraryModule(
     executor.shutdown()
   }
 
+  /** The new items go into the folder [folderId] when it is given. */
   @ReactMethod
-  fun importUris(uris: ReadableArray, promise: Promise) {
+  fun importUris(uris: ReadableArray, folderId: String?, promise: Promise) {
     val list = List(uris.size()) { uris.getString(it)!! }
     run(promise) {
       val added = Arguments.createArray()
@@ -36,7 +38,7 @@ class LocalLibraryModule(
       var failed = 0
       for (uri in list) {
         try {
-          val item = store.importUri(reactApplicationContext.contentResolver, Uri.parse(uri))
+          val item = store.importUri(reactApplicationContext.contentResolver, Uri.parse(uri), folderId)
           if (item == null) skipped += 1 else added.pushMap(item.toMap())
         } catch (_: Exception) {
           failed += 1
@@ -59,10 +61,47 @@ class LocalLibraryModule(
       catalog.items.forEach { items.pushMap(it.toMap(catalog, connected)) }
       val order = Arguments.createArray()
       catalog.order.forEach { order.pushString(it) }
+      val folders = Arguments.createArray()
+      catalog.folders.forEach { folders.pushMap(it.toMap()) }
       Arguments.createMap().apply {
         putArray("items", items)
         putArray("order", order)
+        putArray("folders", folders)
       }
+    }
+  }
+
+  @ReactMethod
+  fun createFolder(name: String, promise: Promise) = run(promise) { store.createFolder(name).toMap() }
+
+  @ReactMethod
+  fun renameFolder(id: String, name: String, promise: Promise) = run(promise) {
+    store.renameFolder(id, name)
+    null
+  }
+
+  /** Rejects while the folder holds items. */
+  @ReactMethod
+  fun deleteFolder(id: String, promise: Promise) = run(promise) {
+    store.deleteFolder(id)
+    null
+  }
+
+  @ReactMethod
+  fun addToFolder(id: String, itemIds: ReadableArray, promise: Promise) {
+    val list = List(itemIds.size()) { itemIds.getString(it)!! }
+    run(promise) {
+      store.addToFolder(id, list)
+      null
+    }
+  }
+
+  @ReactMethod
+  fun removeFromFolder(id: String, itemIds: ReadableArray, promise: Promise) {
+    val list = List(itemIds.size()) { itemIds.getString(it)!! }
+    run(promise) {
+      store.removeFromFolder(id, list)
+      null
     }
   }
 
@@ -91,6 +130,12 @@ class LocalLibraryModule(
         promise.reject("E_LIBRARY", e)
       }
     }
+  }
+
+  private fun CatalogFolder.toMap(): WritableMap = Arguments.createMap().apply {
+    putString("id", id)
+    putString("name", name)
+    putArray("itemIds", Arguments.fromList(itemIds))
   }
 
   private fun StoredItem.toMap(

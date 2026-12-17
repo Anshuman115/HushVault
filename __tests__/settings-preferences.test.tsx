@@ -26,10 +26,11 @@ jest.mock('../src/domain/vaultSession', () => ({
 jest.mock('../src/screens/MediaDetailScreen', () => ({}));
 jest.mock('../src/screens/RecoveryKeyScreen', () => ({}));
 jest.mock('../src/screens/StorageSpacesScreen', () => ({}));
-jest.mock('../src/screens/VaultScreen', () => {
+jest.mock('../src/screens/VaultScreen', () => ({}));
+jest.mock('../src/screens/HomeScreen', () => {
   const { Text } = require('react-native');
   return {
-    VaultScreen: ({ onSettings }: { onSettings: () => void }) => (
+    HomeScreen: ({ onSettings }: { onSettings: () => void }) => (
       <Text onPress={onSettings}>vault open</Text>
     ),
   };

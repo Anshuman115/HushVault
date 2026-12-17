@@ -53,6 +53,7 @@ const navigation = {
   },
 } as never;
 
+const onBack = jest.fn();
 let hardwareBack: jest.SpyInstance;
 const connected = {
   state: 'uploaded',
@@ -75,11 +76,14 @@ afterEach(() => {
   hardwareBack.mockRestore();
 });
 
-async function renderGallery(onOpen = jest.fn()) {
+async function renderGallery(
+  onOpen = jest.fn(),
+  folderId: string | null = null,
+) {
   render(
     <NavigationContext.Provider value={navigation}>
       <ToastProvider>
-        <VaultScreen onSettings={jest.fn()} onOpen={onOpen} />
+        <VaultScreen folderId={folderId} onBack={onBack} onOpen={onOpen} />
       </ToastProvider>
     </NavigationContext.Provider>,
   );

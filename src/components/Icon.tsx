@@ -27,7 +27,11 @@ export type IconName =
   | 'alert'
   | 'cloudUpload'
   | 'phoneOff'
-  | 'drive';
+  | 'drive'
+  | 'folder'
+  | 'folderPlus'
+  | 'folderMinus'
+  | 'filter';
 
 type Props = {
   name: IconName;
@@ -212,6 +216,19 @@ export function Icon({
           <Line x1="10.5" y1="18" x2="13.5" y2="18" {...common} />
           <Path d="M3 3 21 21" {...common} />
         </>
+      ) : null}
+      {name === 'folder' || name === 'folderPlus' || name === 'folderMinus' ? (
+        <Path
+          d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z"
+          {...common}
+        />
+      ) : null}
+      {name === 'folderPlus' ? (
+        <Path d="M12 11.5v5M9.5 14h5" {...common} />
+      ) : null}
+      {name === 'folderMinus' ? <Path d="M9.5 14h5" {...common} /> : null}
+      {name === 'filter' ? (
+        <Path d="M4 5.5h16l-6.2 7.2V18l-3.6 1.8v-7.1z" {...common} />
       ) : null}
       {name === 'drive' ? (
         <>

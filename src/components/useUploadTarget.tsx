@@ -1,13 +1,13 @@
 import React, { useCallback, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
 import { Icon } from './Icon';
 import { ListRow } from './ListRow';
 import { Sheet } from './Sheet';
+import { SheetTitle } from './SheetTitle';
 import { useToast } from './Toast';
-import { useStyles, useTheme } from './useTheme';
+import { useTheme } from './useTheme';
 import { formatFree } from '../domain/formatBytes';
 import { listSpaces, StorageSpace } from '../platform/cloudVault';
-import { Colors, size, space, typography } from '../theme';
+import { size } from '../theme';
 
 type Choice = { spaces: StorageSpace[]; start: (key: string | null) => void };
 
@@ -18,7 +18,6 @@ type Choice = { spaces: StorageSpace[]; start: (key: string | null) => void };
 export function useUploadTarget() {
   const toast = useToast();
   const { colors } = useTheme();
-  const styles = useStyles(makeStyles);
   const [choice, setChoice] = useState<Choice | null>(null);
 
   const chooseTarget = useCallback(
@@ -41,9 +40,7 @@ export function useUploadTarget() {
 
   const sheet = (
     <Sheet visible={choice !== null} onClose={() => setChoice(null)}>
-      <Text accessibilityRole="header" style={styles.title}>
-        Upload to
-      </Text>
+      <SheetTitle>Upload to</SheetTitle>
       <ListRow
         leading={
           <Icon name="cloud" size={size.icon} color={colors.textMuted} />
@@ -67,14 +64,3 @@ export function useUploadTarget() {
   );
   return { chooseTarget, sheet };
 }
-
-const makeStyles = (c: Colors) =>
-  StyleSheet.create({
-    title: {
-      ...typography.title,
-      color: c.text,
-      paddingHorizontal: space.lg,
-      paddingTop: space.lg,
-      paddingBottom: space.sm,
-    },
-  });

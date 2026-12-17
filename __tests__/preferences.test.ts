@@ -9,7 +9,7 @@ describe('preferences', () => {
   it('defaults to five minutes and newest first when nothing is stored', () => {
     expect(parsePreferences(null)).toEqual({
       lockTimeoutMs: 5 * 60 * 1000,
-      gallerySort: 'date-desc',
+      galleryViews: {},
       themeMode: 'system',
     });
   });
@@ -17,7 +17,9 @@ describe('preferences', () => {
   it('round trips allowed values', () => {
     const preferences = {
       lockTimeoutMs: 0,
-      gallerySort: 'name-asc',
+      galleryViews: {
+        all: { type: 'video', state: 'cloudOnly', sort: 'name-asc' },
+      },
       themeMode: 'dark',
     } as const;
     expect(parsePreferences(serializePreferences(preferences))).toEqual(
@@ -29,7 +31,20 @@ describe('preferences', () => {
     expect(parsePreferences('not json')).toEqual(DEFAULT_PREFERENCES);
     expect(
       parsePreferences(
-        JSON.stringify({ lockTimeoutMs: 999, gallerySort: 'sideways' }),
+        JSON.stringify({
+          lockTimeoutMs: 999,
+          galleryViews: { all: { type: 'sideways' } },
+        }),
+      ),
+    ).toEqual({
+      ...DEFAULT_PREFERENCES,
+      galleryViews: {
+        all: { type: 'all', state: 'any', sort: 'date-desc' },
+      },
+    });
+    expect(
+      parsePreferences(
+        JSON.stringify({ lockTimeoutMs: 999, galleryViews: 'none' }),
       ),
     ).toEqual(DEFAULT_PREFERENCES);
     expect(parsePreferences(JSON.stringify({ lockTimeoutMs: 'soon' }))).toEqual(
@@ -40,7 +55,11 @@ describe('preferences', () => {
   it('keeps a valid value when the others are invalid', () => {
     expect(
       parsePreferences(
-        JSON.stringify({ lockTimeoutMs: 0, gallerySort: 1, themeMode: 'neon' }),
+        JSON.stringify({
+          lockTimeoutMs: 0,
+          galleryViews: 1,
+          themeMode: 'neon',
+        }),
       ),
     ).toEqual({ ...DEFAULT_PREFERENCES, lockTimeoutMs: 0 });
     expect(parsePreferences(JSON.stringify({ themeMode: 'light' }))).toEqual({

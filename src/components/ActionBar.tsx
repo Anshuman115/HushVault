@@ -6,30 +6,43 @@ import { useStyles, useTheme } from './useTheme';
 import { ItemAction } from '../domain/itemActions';
 import { Colors, size, space, typography } from '../theme';
 
-const ACTIONS: { action: ItemAction; label: string; icon: IconName }[] = [
+export type BarAction = ItemAction | 'addToFolder' | 'removeFromFolder';
+
+const ACTIONS: { action: BarAction; label: string; icon: IconName }[] = [
   { action: 'upload', label: 'Upload', icon: 'cloudUpload' },
   { action: 'removeFromPhone', label: 'Remove from phone', icon: 'phoneOff' },
   { action: 'removeFromCloud', label: 'Remove from cloud', icon: 'cloudOff' },
+  { action: 'addToFolder', label: 'Add to folder', icon: 'folderPlus' },
+  {
+    action: 'removeFromFolder',
+    label: 'Remove from folder',
+    icon: 'folderMinus',
+  },
   { action: 'deleteFromBoth', label: 'Delete', icon: 'trash' },
 ];
 
 type Props = {
-  /** Actions that apply to at least one selected item. */
+  /** Item actions that apply to at least one selected item. Adding to and removing from a folder always apply. */
   enabled: Record<ItemAction, boolean>;
+  /** The selection is inside a folder, so it can be removed from it. */
+  inFolder: boolean;
   /** An action is running; nothing can be pressed. */
   busy: boolean;
-  onAction: (action: ItemAction) => void;
+  onAction: (action: BarAction) => void;
 };
 
 /** What can be done with the selection, above the bottom safe area. */
-export function ActionBar({ enabled, busy, onAction }: Props) {
+export function ActionBar({ enabled, inFolder, busy, onAction }: Props) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.bar, { paddingBottom: insets.bottom }]}>
       {ACTIONS.map(({ action, label, icon }) => {
-        const disabled = busy || !enabled[action];
+        if (action === 'removeFromFolder' && !inFolder) return null;
+        const folderAction =
+          action === 'addToFolder' || action === 'removeFromFolder';
+        const disabled = busy || (!folderAction && !enabled[action]);
         const color = action === 'deleteFromBoth' ? colors.danger : colors.text;
         return (
           <Pressable

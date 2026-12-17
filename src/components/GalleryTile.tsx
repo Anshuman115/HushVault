@@ -1,11 +1,11 @@
-import React, { memo, useEffect, useState } from 'react';
+import React, { memo } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CheckMark } from './CheckMark';
 import { Icon } from './Icon';
 import { ItemStatus, StatusMark } from './StatusMark';
 import { useStyles, useTheme } from './useTheme';
+import { useThumbnailUri } from './useThumbnailUri';
 import { formatDuration } from '../domain/formatDuration';
-import { loadThumbnail } from '../platform/cloudVault';
 import { Colors, media, space, typography } from '../theme';
 
 type Props = {
@@ -46,13 +46,8 @@ export const GalleryTile = memo(function GalleryTile({
 }: Props) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
-  const [fetchedUri, setFetchedUri] = useState<string | null>(null);
-  const uri = thumbUri ?? fetchedUri;
   // The tile mounts as it scrolls into view, so thumbnails load on demand.
-  useEffect(() => {
-    if (!fetchThumb) return;
-    loadThumbnail(id).then(setFetchedUri, () => undefined);
-  }, [fetchThumb, id]);
+  const uri = useThumbnailUri(id, thumbUri, fetchThumb);
   return (
     <Pressable
       accessibilityRole="button"

@@ -10,6 +10,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Size
 import android.webkit.MimeTypeMap
+import com.hushvault.cloud.CatalogFolder
 import com.hushvault.cloud.CatalogItem
 import com.hushvault.cloud.CloudCatalog
 import com.hushvault.cloud.CloudLibrary
@@ -98,13 +99,17 @@ data class StoredItem(
   }
 }
 
-/** [rev] and [spaces] are those of the last cloud catalog made on this phone; [publishedRev] is the last one every space received. */
+/**
+ * [rev] is that of the last cloud catalog made on this phone or the last folder edit, and [spaces] those of the last
+ * cloud catalog; [publishedRev] is the last rev every space received. A folder edit raises [rev] so it is published.
+ */
 data class StoredCatalog(
   val items: List<StoredItem>,
   val order: List<String>,
   val rev: Long = 0,
   val spaces: List<SpaceInfo> = emptyList(),
   val publishedRev: Long = 0,
+  val folders: List<CatalogFolder> = emptyList(),
 )
 
 /**
@@ -152,6 +157,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
     },
     catalog.order,
     catalog.items.mapNotNull { item -> item.pending?.let { item.id to it } }.toMap(),
+    catalog.folders,
   )
 
   @Synchronized
@@ -180,6 +186,12 @@ class LibraryStore(private val root: File) : CloudLibrary {
     val known = this.catalog.items.map { it.id }.toSet()
     val added = catalog.items.filter { it.id !in known }
     val addedIds = added.map { it.id }.toSet()
+    val folders = this.catalog.folders.map { own ->
+      val newItems = catalog.folders.firstOrNull { it.id == own.id }?.itemIds.orEmpty().filter { it in addedIds && it !in own.itemIds }
+      own.copy(itemIds = own.itemIds + newItems)
+    } + catalog.folders
+      .filter { remote -> this.catalog.folders.none { it.id == remote.id } }
+      .map { remote -> remote.copy(itemIds = remote.itemIds.filter { it in known || it in addedIds }) }
     val now = Instant.now().toString()
     val items = added.map {
       StoredItem(
@@ -193,9 +205,37 @@ class LibraryStore(private val root: File) : CloudLibrary {
         order = this.catalog.order + catalog.order.filter { it in addedIds },
         rev = max(this.catalog.rev, catalog.rev),
         spaces = this.catalog.spaces + catalog.spaces.filter { space -> this.catalog.spaces.none { it.key == space.key } },
+        folders = folders,
       ),
     )
   }
+
+  @Synchronized
+  fun createFolder(name: String): CatalogFolder {
+    val folder = CatalogFolder(newId(), cleanName(name), emptyList())
+    saveFolders(catalog.folders + folder)
+    return folder
+  }
+
+  @Synchronized
+  fun renameFolder(id: String, name: String) = editFolder(id) { it.copy(name = cleanName(name)) }
+
+  /** Only an empty folder can be deleted. */
+  @Synchronized
+  fun deleteFolder(id: String) {
+    require(findFolder(id).itemIds.isEmpty()) { "Only an empty folder can be deleted" }
+    saveFolders(catalog.folders.filter { it.id != id })
+  }
+
+  /** Unknown items are ignored; an item already in the folder stays where it is. */
+  @Synchronized
+  fun addToFolder(id: String, itemIds: List<String>) {
+    val known = catalog.items.map { it.id }.toSet()
+    editFolder(id) { folder -> folder.copy(itemIds = folder.itemIds + itemIds.distinct().filter { it in known && it !in folder.itemIds }) }
+  }
+
+  @Synchronized
+  fun removeFromFolder(id: String, itemIds: List<String>) = editFolder(id) { folder -> folder.copy(itemIds = folder.itemIds - itemIds.toSet()) }
 
   @Synchronized
   override fun markDownloaded(id: String) = update(id) { it.copy(hasLocalCopy = true) }
@@ -219,9 +259,10 @@ class LibraryStore(private val root: File) : CloudLibrary {
     return RemovalResult(removed.map { it.id }, wanted.filter { it !in removedIds }, emptyList())
   }
 
-  /** Returns the new item, or null when the file is skipped (unsupported or already stored). */
+  /** Returns the new item, or null when the file is skipped (unsupported or already stored). A [folderId] receives the new item. */
   @Synchronized
-  fun importUri(resolver: ContentResolver, uri: Uri): StoredItem? {
+  fun importUri(resolver: ContentResolver, uri: Uri, folderId: String? = null): StoredItem? {
+    val folder = folderId?.let(::findFolder)
     val mimeType = resolver.getType(uri) ?: return null
     val kind = when {
       mimeType.startsWith("image/") -> "photo"
@@ -251,7 +292,13 @@ class LibraryStore(private val root: File) : CloudLibrary {
       try {
         makeThumbnail(temp, kind)?.let { writeJpeg(it, thumbFile(item)) }
         Files.move(temp.toPath(), mediaFile(item).toPath(), StandardCopyOption.ATOMIC_MOVE)
-        save(catalog.copy(items = catalog.items + item, order = catalog.order + item.id))
+        save(
+          catalog.copy(
+            items = catalog.items + item,
+            order = catalog.order + item.id,
+            folders = catalog.folders.map { if (it.id == folder?.id) it.copy(itemIds = it.itemIds + item.id) else it },
+          ),
+        )
       } catch (e: Exception) {
         mediaFile(item).delete()
         thumbFile(item).delete()
@@ -272,13 +319,32 @@ class LibraryStore(private val root: File) : CloudLibrary {
   @Synchronized
   override fun deleteItem(id: String) {
     val item = find(id)
-    save(catalog.copy(items = catalog.items.filter { it.id != id }, order = catalog.order.filter { it != id }))
+    save(
+      catalog.copy(
+        items = catalog.items.filter { it.id != id },
+        order = catalog.order.filter { it != id },
+        folders = catalog.folders.map { it.copy(itemIds = it.itemIds - id) },
+      ),
+    )
     mediaFile(item).delete()
     thumbFile(item).delete()
   }
 
   private fun find(id: String): StoredItem =
     catalog.items.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown item $id")
+
+  private fun findFolder(id: String): CatalogFolder =
+    catalog.folders.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown folder $id")
+
+  private fun cleanName(name: String) = name.trim().also { require(it.isNotEmpty()) { "A folder needs a name" } }
+
+  private fun editFolder(id: String, change: (CatalogFolder) -> CatalogFolder) {
+    findFolder(id)
+    saveFolders(catalog.folders.map { if (it.id == id) change(it) else it })
+  }
+
+  // The rev goes up so the edit is published like any other catalog change.
+  private fun saveFolders(folders: List<CatalogFolder>) = save(catalog.copy(folders = folders, rev = catalog.rev + 1))
 
   private fun update(id: String, change: (StoredItem) -> StoredItem) {
     find(id)
@@ -291,6 +357,8 @@ class LibraryStore(private val root: File) : CloudLibrary {
     val items = json.getJSONArray("items")
     val order = json.getJSONArray("order")
     val spaces = json.getJSONArray("spaces")
+    // A catalog.json without folders has none.
+    val folders = json.optJSONArray("folders") ?: JSONArray()
     return StoredCatalog(
       List(items.length()) { StoredItem.fromJson(items.getJSONObject(it)) },
       List(order.length()) { order.getString(it) },
@@ -299,6 +367,12 @@ class LibraryStore(private val root: File) : CloudLibrary {
         spaces.getJSONObject(it).let { space -> SpaceInfo(space.getString("key"), space.getString("type"), space.getString("label")) }
       },
       json.getLong("publishedRev"),
+      List(folders.length()) {
+        folders.getJSONObject(it).let { folder ->
+          val ids = folder.getJSONArray("itemIds")
+          CatalogFolder(folder.getString("id"), folder.getString("name"), List(ids.length()) { index -> ids.getString(index) })
+        }
+      },
     )
   }
 
@@ -312,6 +386,10 @@ class LibraryStore(private val root: File) : CloudLibrary {
       .put(
         "spaces",
         JSONArray(next.spaces.map { JSONObject().put("key", it.key).put("type", it.type).put("label", it.label) }),
+      )
+      .put(
+        "folders",
+        JSONArray(next.folders.map { JSONObject().put("id", it.id).put("name", it.name).put("itemIds", JSONArray(it.itemIds)) }),
       )
     val temp = File(root, "catalog.json.tmp")
     FileOutputStream(temp).use {

@@ -1,4 +1,5 @@
 import RNFS from 'react-native-fs';
+import type { GalleryView } from '../domain/galleryView';
 import {
   DEFAULT_PREFERENCES,
   Preferences,
@@ -22,4 +23,13 @@ export async function savePreferences(
 ): Promise<void> {
   const next = { ...(await loadPreferences()), ...changes };
   await RNFS.writeFile(path, serializePreferences(next), 'utf8');
+}
+
+/** Remembers the view of one gallery, by folder id or `ALL_ITEMS_KEY`, and keeps the others. */
+export async function saveGalleryView(
+  key: string,
+  view: GalleryView,
+): Promise<void> {
+  const { galleryViews } = await loadPreferences();
+  await savePreferences({ galleryViews: { ...galleryViews, [key]: view } });
 }

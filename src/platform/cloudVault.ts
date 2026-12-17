@@ -45,6 +45,7 @@ type NativeCloudVault = {
   findVaults(spaceKey: string): Promise<string[]>;
   openVault(vaultKeyBase64: string, vaultConfigJson: string): Promise<void>;
   publishVault(vaultKeyBase64: string, vaultConfigJson: string): Promise<void>;
+  publishCatalog(): Promise<void>;
   loadThumbnail(id: string): Promise<string>;
   listSpaces(): Promise<StorageSpace[]>;
   connectGoogleDrive(): Promise<StorageSpace | null>;
@@ -87,6 +88,14 @@ export function openCloudVault(vaultKey: Uint8Array, config: VaultConfig) {
 /** Writes a changed vault config as `vault.json`, with the catalog, to every connected account; does nothing when none is connected. */
 export function publishCloudVault(vaultKey: Uint8Array, config: VaultConfig) {
   return native.publishVault(bytesToBase64(vaultKey), JSON.stringify(config));
+}
+
+/**
+ * Sends the local catalog, with its folders, to every connected account after a folder edit. Does nothing
+ * without a connected account or while an upload runs, whose own catalog write carries the edit.
+ */
+export function publishCatalog() {
+  return native.publishCatalog();
 }
 
 const thumbnails = new Map<string, Promise<string>>();

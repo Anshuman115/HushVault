@@ -119,6 +119,21 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
     }
   }
 
+  /**
+   * Sends the local catalog to every connected space after a folder edit. Does nothing without a connected space
+   * or while an upload runs; that run's own catalog write carries the edit.
+   */
+  @ReactMethod
+  fun publishCatalog(promise: Promise) {
+    run(promise) {
+      val session = unlockedSession()
+      if (!UploadState.status.running && SpaceStore.of(reactApplicationContext).list().isNotEmpty()) {
+        session.sharedEngine(reactApplicationContext).republishIfStale()
+      }
+      null
+    }
+  }
+
   /** Resolves the thumbnail file URI once the encrypted thumbnail is downloaded and decrypted. */
   @ReactMethod
   fun loadThumbnail(id: String, promise: Promise) {

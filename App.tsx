@@ -18,6 +18,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { WelcomeScreen } from './src/screens/WelcomeScreen';
 import { LockedScreen } from './src/screens/LockedScreen';
+import { HomeScreen } from './src/screens/HomeScreen';
 import { VaultScreen } from './src/screens/VaultScreen';
 import { MediaDetailScreen } from './src/screens/MediaDetailScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
@@ -255,11 +256,22 @@ function App() {
           ) : (
             <NavigationContainer ref={navigationRef} theme={navigationTheme}>
               <Stack.Navigator screenOptions={{ headerShown: false }}>
-                <Stack.Screen name="Vault">
+                <Stack.Screen name="Home">
                   {props => (
-                    <VaultScreen
+                    <HomeScreen
                       {...props}
                       onSettings={() => props.navigation.navigate('Settings')}
+                      onOpen={folderId =>
+                        props.navigation.navigate('Gallery', { folderId })
+                      }
+                    />
+                  )}
+                </Stack.Screen>
+                <Stack.Screen name="Gallery">
+                  {props => (
+                    <VaultScreen
+                      folderId={props.route.params.folderId}
+                      onBack={props.navigation.goBack}
                       onOpen={(id, ids) =>
                         props.navigation.navigate('MediaDetail', { id, ids })
                       }

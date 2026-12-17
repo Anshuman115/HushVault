@@ -1,5 +1,8 @@
 import type { RemovalResult } from '../../src/domain/removalResult';
-import type { LibraryItem } from '../../src/platform/localLibrary';
+import type {
+  LibraryFolder,
+  LibraryItem,
+} from '../../src/platform/localLibrary';
 
 // In-memory stand-in for the native LocalLibrary module. Mock the facade with
 // jest.mock('../src/platform/localLibrary', () => require('./support/fakeLocalLibrary')).
@@ -14,6 +17,7 @@ type Source = {
 let sources = new Map<string, Source>();
 let items: LibraryItem[] = [];
 let order: string[] = [];
+let folders: LibraryFolder[] = [];
 let digests = new Map<string, string>();
 let counter = 0;
 
@@ -21,8 +25,13 @@ export function resetLibrary() {
   sources = new Map();
   items = [];
   order = [];
+  folders = [];
   digests = new Map();
   counter = 0;
+}
+
+export function seedFolder(id: string, name: string, itemIds: string[] = []) {
+  folders.push({ id, name, itemIds });
 }
 
 /** Makes a picked URI importable. */
@@ -73,6 +82,10 @@ export function markDownloaded(id: string) {
 function dropItem(id: string) {
   items = items.filter(item => item.id !== id);
   order = order.filter(value => value !== id);
+  folders = folders.map(folder => ({
+    ...folder,
+    itemIds: folder.itemIds.filter(value => value !== id),
+  }));
   digests.delete(id);
 }
 
@@ -120,7 +133,7 @@ export function removeItems(
   return result;
 }
 
-export async function importMedia(uris: string[]) {
+export async function importMedia(uris: string[], folderId?: string) {
   const added: LibraryItem[] = [];
   let skipped = 0;
   for (const uri of uris) {
@@ -138,13 +151,65 @@ export async function importMedia(uris: string[]) {
       takenAt: source.takenAt ?? '2025-01-01T00:00:00.000Z',
     });
     digests.set(id, source.digest);
+    if (folderId)
+      editFolder(folderId, folder => ({
+        ...folder,
+        itemIds: [...folder.itemIds, id],
+      }));
     added.push(items[items.length - 1]);
   }
   return { added, skipped, failed: 0 };
 }
 
 export async function listLibrary() {
-  return { items: items.slice(), order: order.slice() };
+  return {
+    items: items.slice(),
+    order: order.slice(),
+    folders: folders.map(folder => ({ ...folder })),
+  };
+}
+
+function editFolder(
+  id: string,
+  change: (folder: LibraryFolder) => LibraryFolder,
+) {
+  if (!folders.some(folder => folder.id === id))
+    throw new Error(`Unknown folder ${id}`);
+  folders = folders.map(folder => (folder.id === id ? change(folder) : folder));
+}
+
+export async function createFolder(name: string) {
+  const folder = { id: `folder-${(counter += 1)}`, name, itemIds: [] };
+  folders.push(folder);
+  return { ...folder };
+}
+
+export async function renameFolder(id: string, name: string) {
+  editFolder(id, folder => ({ ...folder, name }));
+}
+
+export async function deleteFolder(id: string) {
+  const folder = folders.find(candidate => candidate.id === id);
+  if (folder?.itemIds.length)
+    throw new Error('Only an empty folder can be deleted');
+  folders = folders.filter(candidate => candidate.id !== id);
+}
+
+export async function addToFolder(id: string, itemIds: string[]) {
+  editFolder(id, folder => ({
+    ...folder,
+    itemIds: [
+      ...folder.itemIds,
+      ...itemIds.filter(value => !folder.itemIds.includes(value)),
+    ],
+  }));
+}
+
+export async function removeFromFolder(id: string, itemIds: string[]) {
+  editFolder(id, folder => ({
+    ...folder,
+    itemIds: folder.itemIds.filter(value => !itemIds.includes(value)),
+  }));
 }
 
 export async function setLibraryOrder(ids: string[]) {
