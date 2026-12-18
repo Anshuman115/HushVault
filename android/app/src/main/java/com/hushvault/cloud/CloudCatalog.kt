@@ -89,16 +89,16 @@ data class CloudCatalog(
           if (it.isNull("durationMs")) null else it.getLong("durationMs"),
           it.string("spaceKey"),
           it.string("digest").also { digest -> require(DIGEST.matches(digest)) { "Not a content digest" } },
-          // A catalog made before favourites existed has none.
+          // Absent means not a favourite.
           it.optBoolean("favourite", false),
-          // A catalog made before rotation existed has none.
+          // Absent means not turned.
           it.optInt("rotation", 0).also { rotation -> require(rotation in listOf(0, 90, 180, 270)) { "Unknown rotation" } },
         )
       }
       val order = root.getJSONArray("order").ids()
       val ids = items.map { it.id }.toSet()
       require(ids.size == items.size && ids.containsAll(order)) { "Catalog items and order do not match" }
-      // A catalog made before folders existed has none.
+      // Absent means no folders.
       val folders = root.optJSONArray("folders")?.objects().orEmpty().map {
         CatalogFolder(
           requireItemId(it.string("id")),

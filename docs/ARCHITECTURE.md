@@ -6,7 +6,7 @@ HushVault is a React Native 0.81 TypeScript app for Android 14 and later, with K
 
 ```text
 App.tsx              app lock state, navigation stack, background lock
-src/screens          Welcome, Locked, Home (folders grid), Vault (gallery of All items, the favourites or one folder), MediaDetail, Settings, StorageSpaces, OpenVault, RecoveryKey
+src/screens          Welcome, Locked, Home (folders grid), Search, Vault (gallery of All items, the favourites or one folder), MediaDetail, Settings, StorageSpaces, ChangePassword, OpenVault, RecoveryKey
 src/components       shared UI built on the tokens in src/theme.ts
 src/domain           pure logic: vault session, gallery order and filters, lock preferences, lock generation, upload summary
 src/crypto           scrypt key derivation, AES-256-GCM envelopes, recovery key

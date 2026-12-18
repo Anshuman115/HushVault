@@ -103,9 +103,9 @@ data class StoredItem(
       pending = json.stringOrNull("pendingSpaceKey")?.let { key ->
         Pending(key, json.stringOrNull("pendingSessionUrl")?.let { UploadSession(it, json.getLong("pendingOffset")) })
       },
-      // A catalog.json made before favourites existed has none.
+      // Absent means not a favourite.
       favourite = json.optBoolean("favourite", false),
-      // A catalog.json made before rotation existed has none.
+      // Absent means not turned.
       rotation = json.optInt("rotation", 0),
     )
 
