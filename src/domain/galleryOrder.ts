@@ -82,6 +82,20 @@ export function sortItems<T extends GalleryItem>(
     .map(value => value.item);
 }
 
+/** `ids` with `id` swapped with its neighbour in `direction`, or null when `id` has no such neighbour. */
+export function moveId(
+  ids: string[],
+  id: string,
+  direction: -1 | 1,
+): string[] | null {
+  const index = ids.indexOf(id);
+  const next = index + direction;
+  if (index < 0 || next < 0 || next >= ids.length) return null;
+  const moved = ids.slice();
+  [moved[index], moved[next]] = [moved[next], moved[index]];
+  return moved;
+}
+
 export function reorderVisible(
   order: string[],
   visibleOrder: string[],

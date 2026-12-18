@@ -51,7 +51,12 @@ import {
   DEFAULT_GALLERY_COLUMNS,
   GalleryColumns,
 } from '../domain/galleryColumns';
-import { GallerySort, reorderVisible, sortItems } from '../domain/galleryOrder';
+import {
+  GallerySort,
+  moveId,
+  reorderVisible,
+  sortItems,
+} from '../domain/galleryOrder';
 import {
   DEFAULT_VIEW,
   filterItems,
@@ -364,14 +369,8 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   async function moveCustomItem(itemId: string, direction: -1 | 1) {
     const visibleIds = new Set(filtered.map(item => item.id));
     const visibleOrder = customOrder.filter(id => visibleIds.has(id));
-    const index = visibleOrder.indexOf(itemId);
-    const nextIndex = index + direction;
-    if (index < 0 || nextIndex < 0 || nextIndex >= visibleOrder.length) return;
-    const nextVisibleOrder = visibleOrder.slice();
-    [nextVisibleOrder[index], nextVisibleOrder[nextIndex]] = [
-      nextVisibleOrder[nextIndex],
-      nextVisibleOrder[index],
-    ];
+    const nextVisibleOrder = moveId(visibleOrder, itemId, direction);
+    if (!nextVisibleOrder) return;
     const nextOrder = reorderVisible(customOrder, nextVisibleOrder);
     try {
       await setLibraryOrder(nextOrder);

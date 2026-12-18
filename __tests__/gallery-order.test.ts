@@ -1,4 +1,4 @@
-import { reorderVisible, sortItems } from '../src/domain/galleryOrder';
+import { moveId, reorderVisible, sortItems } from '../src/domain/galleryOrder';
 
 const items = [
   {
@@ -127,5 +127,21 @@ describe('reorderVisible', () => {
     );
     expect(() => reorderVisible(['a', 'b'], ['c'])).toThrow('Invalid order');
     expect(() => reorderVisible(['a', 'a'], ['a'])).toThrow('Invalid order');
+  });
+});
+
+describe('moveId', () => {
+  test('swaps an id with its neighbour without changing the input', () => {
+    const ids = ['a', 'b', 'c'];
+
+    expect(moveId(ids, 'b', -1)).toEqual(['b', 'a', 'c']);
+    expect(moveId(ids, 'b', 1)).toEqual(['a', 'c', 'b']);
+    expect(ids).toEqual(['a', 'b', 'c']);
+  });
+
+  test('has no move past either end or for an unknown id', () => {
+    expect(moveId(['a', 'b'], 'a', -1)).toBeNull();
+    expect(moveId(['a', 'b'], 'b', 1)).toBeNull();
+    expect(moveId(['a', 'b'], 'z', 1)).toBeNull();
   });
 });

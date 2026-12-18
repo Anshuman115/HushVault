@@ -13,7 +13,7 @@ import { OptionSheet } from '../components/OptionSheet';
 import { useToast } from '../components/Toast';
 import { useStyles } from '../components/useTheme';
 import { arrangeFolders, FolderArrangement } from '../domain/folderOrder';
-import { sortItems } from '../domain/galleryOrder';
+import { moveId, sortItems } from '../domain/galleryOrder';
 import { GalleryScope, viewKey } from '../domain/galleryView';
 import {
   createFolder,
@@ -79,9 +79,12 @@ export function HomeScreen({ onSearch, onSettings, onOpen }: Props) {
   }
 
   async function moveFolder(id: string, direction: -1 | 1) {
-    const ids = library!.folders.map(folder => folder.id);
-    const index = ids.indexOf(id);
-    [ids[index], ids[index + direction]] = [ids[index + direction], ids[index]];
+    const ids = moveId(
+      library!.folders.map(folder => folder.id),
+      id,
+      direction,
+    );
+    if (!ids) return;
     try {
       await setFolderOrder(ids);
       await refresh();
