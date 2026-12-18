@@ -124,6 +124,15 @@ class LocalLibraryModule(
   }
 
   @ReactMethod
+  fun moveToFolder(fromId: String, toId: String, itemIds: ReadableArray, promise: Promise) {
+    val list = List(itemIds.size()) { itemIds.getString(it)!! }
+    run(promise) {
+      store.moveToFolder(fromId, toId, list)
+      null
+    }
+  }
+
+  @ReactMethod
   fun setFolderOrder(ids: ReadableArray, promise: Promise) {
     val list = List(ids.size()) { ids.getString(it)!! }
     run(promise) {

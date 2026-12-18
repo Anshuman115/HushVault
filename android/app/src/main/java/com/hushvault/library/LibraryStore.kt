@@ -264,6 +264,25 @@ class LibraryStore(private val root: File) : CloudLibrary {
     folder.copy(itemIds = folder.itemIds - itemIds.toSet(), coverId = folder.coverId?.takeUnless { it in itemIds })
   }
 
+  /** One edit: the items leave [fromId] and join [toId]; an item already in [toId] stays once. */
+  @Synchronized
+  fun moveToFolder(fromId: String, toId: String, itemIds: List<String>) {
+    require(fromId != toId) { "Choose another folder" }
+    val from = findFolder(fromId)
+    val to = findFolder(toId)
+    val known = catalog.items.map { it.id }.toSet()
+    val moved = itemIds.distinct().filter { it in known }
+    saveFolders(
+      catalog.folders.map {
+        when (it.id) {
+          fromId -> from.copy(itemIds = from.itemIds - moved.toSet(), coverId = from.coverId?.takeUnless { cover -> cover in moved })
+          toId -> to.copy(itemIds = to.itemIds + moved.filter { id -> id !in to.itemIds })
+          else -> it
+        }
+      },
+    )
+  }
+
   /** [ids] must be the ids of the current folders in the new order; the order of the folders is the Custom order. */
   @Synchronized
   fun setFolderOrder(ids: List<String>) {

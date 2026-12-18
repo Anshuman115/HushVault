@@ -7,21 +7,32 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStyles, useTheme } from './useTheme';
-import { Colors, radii, space, typography } from '../theme';
+import { Colors, radii, size, space, typography } from '../theme';
 
 const TOAST_MS = 2500;
+const ACTION_TOAST_MS = 5000;
+
+export type ToastOptions = {
+  /** Shows a spinner and stays until the next message replaces it. */
+  working?: boolean;
+  /** Shows a button at the end; the message stays longer and pressing the button hides it and runs `onPress`. */
+  action?: { label: string; onPress: () => void };
+};
 
 const ToastContext = createContext<
-  (message: string, working?: boolean) => void
+  (message: string, options?: ToastOptions) => void
 >(() => undefined);
 
-/**
- * Returns a function that shows a message at the bottom; a new message replaces the current one.
- * A working message shows a spinner and stays until the next message replaces it.
- */
+/** Returns a function that shows a message at the bottom; a new message replaces the current one. */
 export function useToast() {
   return useContext(ToastContext);
 }
@@ -30,16 +41,19 @@ export function ToastProvider({ children }: PropsWithChildren) {
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const [shown, setShown] = useState<{
-    message: string;
-    working: boolean;
-  } | null>(null);
+  const [shown, setShown] = useState<
+    ({ message: string } & ToastOptions) | null
+  >(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const show = useCallback((message: string, working = false) => {
+  const show = useCallback((message: string, options: ToastOptions = {}) => {
     clearTimeout(timer.current);
-    setShown({ message, working });
-    if (!working) timer.current = setTimeout(() => setShown(null), TOAST_MS);
+    setShown({ message, ...options });
+    if (!options.working)
+      timer.current = setTimeout(
+        () => setShown(null),
+        options.action ? ACTION_TOAST_MS : TOAST_MS,
+      );
   }, []);
 
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -49,7 +63,7 @@ export function ToastProvider({ children }: PropsWithChildren) {
       {children}
       {shown ? (
         <View
-          pointerEvents="none"
+          pointerEvents="box-none"
           style={[styles.host, { paddingBottom: insets.bottom + space.xl }]}
         >
           <View style={styles.toast}>
@@ -59,6 +73,20 @@ export function ToastProvider({ children }: PropsWithChildren) {
             <Text accessibilityLiveRegion="polite" style={styles.text}>
               {shown.message}
             </Text>
+            {shown.action ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={shown.action.label}
+                onPress={() => {
+                  clearTimeout(timer.current);
+                  setShown(null);
+                  shown.action!.onPress();
+                }}
+                style={styles.action}
+              >
+                <Text style={styles.actionLabel}>{shown.action.label}</Text>
+              </Pressable>
+            ) : null}
           </View>
         </View>
       ) : null}
@@ -84,5 +112,16 @@ const makeStyles = (c: Colors) =>
       borderRadius: radii.small,
       backgroundColor: c.text,
     },
-    text: { ...typography.bodySmall, color: c.background },
+    text: { flexShrink: 1, ...typography.bodySmall, color: c.background },
+    action: {
+      minHeight: size.touchTarget,
+      justifyContent: 'center',
+      marginVertical: -space.md,
+      paddingHorizontal: space.sm,
+    },
+    actionLabel: {
+      ...typography.labelLarge,
+      color: c.background,
+      textDecorationLine: 'underline',
+    },
   });

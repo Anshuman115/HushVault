@@ -36,6 +36,7 @@ import { Sheet } from '../components/Sheet';
 import { ItemStatus } from '../components/StatusMark';
 import { useToast } from '../components/Toast';
 import { useAddToFolder } from '../components/useAddToFolder';
+import { useFolderEdit } from '../components/useFolderEdit';
 import { useRunItemAction } from '../components/useRunItemAction';
 import { useUploadTarget } from '../components/useUploadTarget';
 import { needsCloudThumbnail } from '../components/useThumbnailUri';
@@ -77,7 +78,6 @@ import {
   LibraryFolder,
   LibraryItem,
   listLibrary,
-  removeFromFolder,
   renameFolder,
   setLibraryOrder,
 } from '../platform/localLibrary';
@@ -370,11 +370,12 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     }
   }
 
-  // Runs an action on the selection: its message is toasted, the selection ends and the gallery reloads.
-  async function perform(work: () => Promise<string>) {
+  // Runs an action on the selection: its message, when it returns one, is toasted, the selection ends and the gallery reloads.
+  async function perform(work: () => Promise<string | void>) {
     setBusy(true);
     try {
-      toast(await work());
+      const result = await work();
+      if (result) toast(result);
       setSelected(new Set());
       await refresh();
     } catch (error) {
@@ -397,22 +398,33 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     });
   }
 
-  const { chooseFolder, sheet: addToFolderSheet } = useAddToFolder(() => {
+  const editFolders = useFolderEdit(refresh);
+  const {
+    chooseFolder,
+    chooseMoveTarget,
+    sheet: addToFolderSheet,
+  } = useAddToFolder(() => {
     setSelected(new Set());
     refresh();
-  });
+  }, refresh);
 
   function requestAction(action: BarAction) {
     if (action === 'addToFolder') {
       chooseFolder([...selected]);
       return;
     }
+    if (action === 'moveToFolder') {
+      chooseMoveTarget([...selected], folder!.id);
+      return;
+    }
     if (action === 'removeFromFolder') {
       const ids = [...selected];
-      perform(async () => {
-        await removeFromFolder(folder!.id, ids);
-        return `${countText(ids.length)} removed from ${folder!.name}`;
-      });
+      perform(() =>
+        editFolders(
+          { kind: 'remove', source: folder!.id, ids },
+          `${countText(ids.length)} removed from ${folder!.name}`,
+        ),
+      );
       return;
     }
     const result = eligibility(selectedItems, action, uploading, runIds);

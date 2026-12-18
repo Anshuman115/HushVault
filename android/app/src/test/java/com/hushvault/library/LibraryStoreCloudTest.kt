@@ -239,6 +239,25 @@ class LibraryStoreCloudTest {
   }
 
   @Test
+  fun moveToFolderIsOneEditThatKeepsItemsAlreadyInTheTargetOnceAndClearsALeavingCover() {
+    val store = LibraryStore(root)
+    val a = store.createFolder("A")
+    val b = store.createFolder("B")
+    store.addToFolder(a.id, listOf(ONE, TWO, THREE))
+    store.addToFolder(b.id, listOf(TWO))
+    store.setFolderCover(a.id, ONE)
+    val rev = store.catalog.rev
+
+    store.moveToFolder(a.id, b.id, listOf(ONE, TWO, TWO))
+
+    val reopened = LibraryStore(root)
+    assertEquals(rev + 1, reopened.catalog.rev)
+    assertEquals(listOf(CatalogFolder(a.id, "A", listOf(THREE)), CatalogFolder(b.id, "B", listOf(TWO, ONE))), reopened.catalog.folders)
+    assertThrows(IllegalArgumentException::class.java) { reopened.moveToFolder(a.id, a.id, listOf(THREE)) }
+    assertEquals(rev + 1, LibraryStore(root).catalog.rev)
+  }
+
+  @Test
   fun theCoverIsClearedWhenItsItemLeavesTheFolderOrIsDeletedButNotWhenACopyIsRemoved() {
     val store = LibraryStore(root)
     val engine = engine(store)

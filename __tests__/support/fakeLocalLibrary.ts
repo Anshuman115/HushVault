@@ -243,6 +243,16 @@ export async function removeFromFolder(id: string, itemIds: string[]) {
   }));
 }
 
+export async function moveToFolder(
+  fromId: string,
+  toId: string,
+  itemIds: string[],
+) {
+  if (fromId === toId) throw new Error('Choose another folder');
+  await removeFromFolder(fromId, itemIds);
+  await addToFolder(toId, itemIds);
+}
+
 export async function setFolderOrder(ids: string[]) {
   folders = ids.map(id => folders.find(folder => folder.id === id)!);
 }

@@ -52,6 +52,7 @@ type NativeLocalLibrary = {
   deleteFolder(id: string): Promise<void>;
   addToFolder(id: string, itemIds: string[]): Promise<void>;
   removeFromFolder(id: string, itemIds: string[]): Promise<void>;
+  moveToFolder(fromId: string, toId: string, itemIds: string[]): Promise<void>;
   setFolderOrder(ids: string[]): Promise<void>;
   setFolderCover(id: string, itemId: string): Promise<void>;
 };
@@ -118,6 +119,11 @@ export function addToFolder(id: string, itemIds: string[]) {
 
 export function removeFromFolder(id: string, itemIds: string[]) {
   return edited(native.removeFromFolder(id, itemIds));
+}
+
+/** One edit: the items leave `fromId` and join `toId`; the folders differ. */
+export function moveToFolder(fromId: string, toId: string, itemIds: string[]) {
+  return edited(native.moveToFolder(fromId, toId, itemIds));
 }
 
 /** The order of the folders is the Custom order; `ids` are all the folders, in the new order. */

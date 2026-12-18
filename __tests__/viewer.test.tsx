@@ -169,6 +169,50 @@ describe('actions', () => {
     expect(screen.getByText('1 item added to Trips')).toBeTruthy();
   });
 
+  test('Move to folder is offered only when opened from a folder, moves the shown item and can be undone', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedItem({ id: 'b', name: 'b.jpg' });
+    seedFolder('trips', 'Trips', ['a', 'b']);
+    seedFolder('pets', 'Pets', ['b']);
+    const all = await renderViewer('b', ['a', 'b']);
+    await press('More');
+    expect(screen.queryByText('Move to folder')).toBeNull();
+    all.unmount();
+
+    await renderViewer('b', ['a', 'b'], 'trips');
+    await press('More');
+    await pressText('Move to folder');
+    expect(screen.queryByText('2 items')).toBeNull();
+    await pressText('Pets');
+
+    let folders = (await listLibrary()).folders;
+    expect(folders.map(folder => folder.itemIds)).toEqual([['a'], ['b']]);
+    expect(screen.getByText('1 item moved to Pets')).toBeTruthy();
+
+    await press('Undo');
+
+    folders = (await listLibrary()).folders;
+    expect(folders.map(folder => [...folder.itemIds].sort())).toEqual([
+      ['a', 'b'],
+      ['b'],
+    ]);
+    expect(screen.getByText('Undone')).toBeTruthy();
+  });
+
+  test('Undo after Add to folder from the viewer removes the item again', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedFolder('trips', 'Trips');
+    await renderViewer('a', ['a']);
+    await press('More');
+    await pressText('Add to folder');
+    await pressText('Trips');
+    expect((await listLibrary()).folders[0].itemIds).toEqual(['a']);
+
+    await press('Undo');
+    expect((await listLibrary()).folders[0].itemIds).toEqual([]);
+    expect(screen.getByText('Undone')).toBeTruthy();
+  });
+
   test('Set as folder cover is offered only when opened from a folder and sets that folder cover', async () => {
     seedItem({ id: 'a', name: 'a.jpg' });
     seedItem({ id: 'b', name: 'b.jpg' });

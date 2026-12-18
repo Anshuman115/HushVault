@@ -9,7 +9,7 @@ export function useRunItemAction() {
   return useCallback(
     (action: RunnableAction, ids: string[], spaceKey: string | null = null) => {
       if (action !== 'upload' && action !== 'cancelUpload') {
-        toast(workingMessage(action, ids.length), true);
+        toast(workingMessage(action, ids.length), { working: true });
       }
       return runItemAction(action, ids, spaceKey);
     },

@@ -57,7 +57,6 @@ export function MediaDetailScreen({
   const toast = useToast();
   const runItemAction = useRunItemAction();
   const { chooseTarget, sheet: uploadTargetSheet } = useUploadTarget();
-  const { chooseFolder, sheet: addToFolderSheet } = useAddToFolder();
   const list = useRef<FlatList<string>>(null);
   const first = useRef(route.params.ids.indexOf(route.params.id));
   const [ids, setIds] = useState(route.params.ids);
@@ -93,6 +92,12 @@ export function MediaDetailScreen({
     refresh();
     loadPreferences().then(preferences => setMuted(preferences.muted));
   }, [refresh]);
+
+  const {
+    chooseFolder,
+    chooseMoveTarget,
+    sheet: addToFolderSheet,
+  } = useAddToFolder(undefined, refresh);
 
   const currentId = ids[index];
   const current = loaded?.items.get(currentId);
@@ -337,7 +342,16 @@ export function MediaDetailScreen({
                 }}
               />
               {route.params.folderId ? (
-                <ListRow title="Set as folder cover" onPress={setCover} />
+                <>
+                  <ListRow
+                    title="Move to folder"
+                    onPress={() => {
+                      setSheet(null);
+                      chooseMoveTarget([currentId], route.params.folderId!);
+                    }}
+                  />
+                  <ListRow title="Set as folder cover" onPress={setCover} />
+                </>
               ) : null}
               {actions
                 .filter(action => available![action])

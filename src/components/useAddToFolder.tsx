@@ -5,51 +5,78 @@ import { Icon } from './Icon';
 import { ListRow } from './ListRow';
 import { Sheet } from './Sheet';
 import { SheetTitle } from './SheetTitle';
+import { useFolderEdit } from './useFolderEdit';
 import { useToast } from './Toast';
 import { useTheme } from './useTheme';
 import { countText } from '../domain/itemActions';
 import {
-  addToFolder,
   createFolder,
   LibraryFolder,
   listLibrary,
 } from '../platform/localLibrary';
 import { size } from '../theme';
 
-type Choice = { ids: string[]; folders: LibraryFolder[] };
+/** `from` is the folder the items leave; null when they are added without leaving one. */
+type Choice = { ids: string[]; from: string | null };
 
 /**
  * `chooseFolder(ids)` opens a sheet of the folders and a New folder row, adds `ids` to the one picked and calls
- * `onAdded`, when given, after it. Render `sheet` once.
+ * `onChanged`, when given, after it. `chooseMoveTarget(ids, from)` does the same but moves `ids` out of the folder
+ * `from`, which the sheet leaves out. Each result toast has an Undo; `onUndone`, when given, runs after it.
+ * Render `sheet` once.
  */
-export function useAddToFolder(onAdded?: () => void) {
+export function useAddToFolder(onChanged?: () => void, onUndone?: () => void) {
   const toast = useToast();
+  const editFolders = useFolderEdit(onUndone);
   const { colors } = useTheme();
-  const [choice, setChoice] = useState<Choice | null>(null);
-  const [naming, setNaming] = useState<string[] | null>(null);
+  const [choice, setChoice] = useState<
+    (Choice & { folders: LibraryFolder[] }) | null
+  >(null);
+  const [naming, setNaming] = useState<Choice | null>(null);
 
-  const chooseFolder = useCallback(
-    async (ids: string[]) => {
+  const choose = useCallback(
+    async (ids: string[], from: string | null) => {
       try {
-        setChoice({ ids, folders: (await listLibrary()).folders });
+        const folders = (await listLibrary()).folders;
+        setChoice({
+          ids,
+          from,
+          folders: folders.filter(folder => folder.id !== from),
+        });
       } catch (error) {
         toast(error instanceof Error ? error.message : 'Try again.');
       }
     },
     [toast],
   );
+  const chooseFolder = useCallback(
+    (ids: string[]) => choose(ids, null),
+    [choose],
+  );
+  const chooseMoveTarget = useCallback(
+    (ids: string[], from: string) => choose(ids, from),
+    [choose],
+  );
 
-  async function add(folder: LibraryFolder, ids: string[]) {
-    await addToFolder(folder.id, ids);
-    toast(`${countText(ids.length)} added to ${folder.name}`);
-    onAdded?.();
+  async function apply(folder: LibraryFolder, { ids, from }: Choice) {
+    const count = countText(ids.length);
+    await (from === null
+      ? editFolders(
+          { kind: 'add', target: folder.id, ids },
+          `${count} added to ${folder.name}`,
+        )
+      : editFolders(
+          { kind: 'move', source: from, target: folder.id, ids },
+          `${count} moved to ${folder.name}`,
+        ));
+    onChanged?.();
   }
 
   async function pick(folder: LibraryFolder) {
-    const { ids } = choice!;
+    const picked = choice!;
     setChoice(null);
     try {
-      await add(folder, ids);
+      await apply(folder, picked);
     } catch (error) {
       toast(error instanceof Error ? error.message : 'Try again.');
     }
@@ -58,7 +85,9 @@ export function useAddToFolder(onAdded?: () => void) {
   const sheet = (
     <>
       <Sheet visible={choice !== null} onClose={() => setChoice(null)}>
-        <SheetTitle>Add to folder</SheetTitle>
+        <SheetTitle>
+          {choice?.from ? 'Move to folder' : 'Add to folder'}
+        </SheetTitle>
         <ScrollView>
           <ListRow
             leading={
@@ -66,7 +95,7 @@ export function useAddToFolder(onAdded?: () => void) {
             }
             title="New folder"
             onPress={() => {
-              setNaming(choice!.ids);
+              setNaming(choice);
               setChoice(null);
             }}
           />
@@ -88,13 +117,12 @@ export function useAddToFolder(onAdded?: () => void) {
         title="New folder"
         confirmLabel="Create"
         onSubmit={async name => {
-          const ids = naming!;
-          await add(await createFolder(name), ids);
+          await apply(await createFolder(name), naming!);
           setNaming(null);
         }}
         onClose={() => setNaming(null)}
       />
     </>
   );
-  return { chooseFolder, sheet };
+  return { chooseFolder, chooseMoveTarget, sheet };
 }

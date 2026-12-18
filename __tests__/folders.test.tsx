@@ -14,6 +14,7 @@ import { VaultScreen } from '../src/screens/VaultScreen';
 import { ToastProvider } from '../src/components/Toast';
 import { pickMedia } from '../src/platform/mediaPicker';
 import * as cloud from './support/fakeCloudVault';
+import * as fakeLibrary from './support/fakeLocalLibrary';
 import {
   addSource,
   listLibrary,
@@ -447,6 +448,96 @@ describe('inside a folder', () => {
     expect(await folderItems('trips')).toEqual(['v1']);
     expect((await listLibrary()).items).toHaveLength(3);
     expect(screen.getByText('1 item removed from Trips')).toBeTruthy();
+  });
+
+  describe('Move to folder and Undo', () => {
+    const sorted = async (id: string) => [...(await folderItems(id))].sort();
+
+    test('Move to folder puts the selection in the chosen folder and takes it out of this one in one native call', async () => {
+      const moveToFolder = jest.spyOn(fakeLibrary, 'moveToFolder');
+      await renderGallery(inFolder('trips'));
+      await longPress('Photo: p1.jpg');
+      await press('Move to folder');
+      await pressText('Empty');
+
+      expect(moveToFolder).toHaveBeenCalledTimes(1);
+      expect(await folderItems('trips')).toEqual(['v1']);
+      expect(await folderItems('empty')).toEqual(['p1']);
+      expect(screen.getByText('1 item moved to Empty')).toBeTruthy();
+      expect(tiles()).toEqual(['Video: v1.mp4']);
+    });
+
+    test('the sheet does not offer the folder the items are in, and New folder creates then moves', async () => {
+      await renderGallery(inFolder('trips'));
+      await longPress('Photo: p1.jpg');
+      await press('Move to folder');
+      expect(screen.queryByText('2 items')).toBeNull();
+      await pressText('New folder');
+      await typeName('Pets');
+      await pressText('Create');
+
+      expect(await folderItems('trips')).toEqual(['v1']);
+      expect(await folderItems('folder-1')).toEqual(['p1']);
+      expect(screen.getByText('1 item moved to Pets')).toBeTruthy();
+    });
+
+    test('Undo after a move restores both folders, keeping items that were already in the target', async () => {
+      seedFolder('both', 'Both', ['p1']);
+      await renderGallery(inFolder('trips'));
+      await longPress('Photo: p1.jpg');
+      await press('Video: v1.mp4');
+      await press('Move to folder');
+      await pressText('Both');
+      expect(await folderItems('trips')).toEqual([]);
+      expect(await sorted('both')).toEqual(['p1', 'v1']);
+
+      await press('Undo');
+
+      expect(await sorted('trips')).toEqual(['p1', 'v1']);
+      expect(await folderItems('both')).toEqual(['p1']);
+      expect(screen.getByText('Undone')).toBeTruthy();
+      expect(tiles()).toEqual(['Photo: p1.jpg', 'Video: v1.mp4']);
+    });
+
+    test('Undo after Add to folder removes only the items that were not already in the folder', async () => {
+      await renderGallery(ALL);
+      await longPress('Photo: p1.jpg');
+      await press('Photo: p2.jpg');
+      await press('Add to folder');
+      await pressText('Trips');
+      expect(await sorted('trips')).toEqual(['p1', 'p2', 'v1']);
+
+      await press('Undo');
+
+      expect(await folderItems('trips')).toEqual(['p1', 'v1']);
+      expect(screen.getByText('Undone')).toBeTruthy();
+    });
+
+    test('Undo after Remove from folder puts the items back', async () => {
+      await renderGallery(inFolder('trips'));
+      await longPress('Photo: p1.jpg');
+      await press('Remove from folder');
+      expect(tiles()).toEqual(['Video: v1.mp4']);
+
+      await press('Undo');
+
+      expect(await sorted('trips')).toEqual(['p1', 'v1']);
+      expect(tiles()).toEqual(['Photo: p1.jpg', 'Video: v1.mp4']);
+    });
+
+    test('Undo is gone once the toast has expired', async () => {
+      jest.useFakeTimers();
+      await renderGallery(inFolder('trips'));
+      await longPress('Photo: p1.jpg');
+      await press('Remove from folder');
+      expect(screen.getByLabelText('Undo')).toBeTruthy();
+
+      act(() => jest.advanceTimersByTime(5100));
+
+      expect(screen.queryByLabelText('Undo')).toBeNull();
+      expect(await folderItems('trips')).toEqual(['v1']);
+      jest.useRealTimers();
+    });
   });
 
   test('Delete folder is offered only while the folder is empty', async () => {

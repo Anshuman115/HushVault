@@ -92,6 +92,39 @@ test('a toast shows one message at a time and hides after about 2.5 seconds', ()
   jest.useRealTimers();
 });
 
+test('a toast with an action stays about 5 seconds and pressing the action hides it and runs it', () => {
+  jest.useFakeTimers();
+  const onPress = jest.fn();
+  function Trigger() {
+    const toast = useToast();
+    return (
+      <Text
+        onPress={() => toast('Moved', { action: { label: 'Undo', onPress } })}
+      >
+        go
+      </Text>
+    );
+  }
+  render(
+    <SafeAreaProvider>
+      <ToastProvider>
+        <Trigger />
+      </ToastProvider>
+    </SafeAreaProvider>,
+  );
+  fireEvent.press(screen.getByText('go'));
+  act(() => jest.advanceTimersByTime(4900));
+  expect(screen.getByText('Moved')).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('Undo'));
+  expect(onPress).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('Moved')).toBeNull();
+
+  fireEvent.press(screen.getByText('go'));
+  act(() => jest.advanceTimersByTime(5100));
+  expect(screen.queryByText('Moved')).toBeNull();
+  jest.useRealTimers();
+});
+
 test('a newer toast replaces the one on screen', () => {
   function Trigger() {
     const toast = useToast();

@@ -31,6 +31,7 @@ export type IconName =
   | 'folder'
   | 'folderPlus'
   | 'folderMinus'
+  | 'folderMove'
   | 'filter'
   | 'search'
   | 'heart'
@@ -223,7 +224,10 @@ export function Icon({
           <Path d="M3 3 21 21" {...common} />
         </>
       ) : null}
-      {name === 'folder' || name === 'folderPlus' || name === 'folderMinus' ? (
+      {name === 'folder' ||
+      name === 'folderPlus' ||
+      name === 'folderMinus' ||
+      name === 'folderMove' ? (
         <Path
           d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z"
           {...common}
@@ -233,6 +237,9 @@ export function Icon({
         <Path d="M12 11.5v5M9.5 14h5" {...common} />
       ) : null}
       {name === 'folderMinus' ? <Path d="M9.5 14h5" {...common} /> : null}
+      {name === 'folderMove' ? (
+        <Path d="M9 14h6M12.5 11.5 15 14l-2.5 2.5" {...common} />
+      ) : null}
       {name === 'heart' || name === 'heartFilled' ? (
         <Path
           d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.1a4.3 4.3 0 0 1 7.5 2.7C19.5 15.4 12 20 12 20z"
