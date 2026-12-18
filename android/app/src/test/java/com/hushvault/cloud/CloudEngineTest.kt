@@ -685,7 +685,7 @@ class CloudEngineTest {
     val phone = newPhone()
     phoneEngine(phone, space(driveA, "a")).open()
     // The phone removed item one, which lives on space a; b's newer catalog still lists it.
-    phone.deleteItem(itemId("one"))
+    phone.deleteItems(listOf(itemId("one")))
 
     phoneEngine(phone, space(driveA, "a"), space(driveB, "b")).attach("gdrive:b")
 

@@ -269,4 +269,19 @@ class LibraryChangeTest {
 
     assertTrue(LibraryStore(root).catalog.items.first { it.id == ONE }.favourite)
   }
+
+  @Test
+  fun deletingAChunkOfItemsSavesOnceAndEmitsOneChange() {
+    val ids = listOf(ONE, TWO, THREE)
+    val versionBefore = store.snapshot().first
+    events.clear()
+
+    store.deleteItems(ids)
+
+    assertEquals(versionBefore + 1, store.snapshot().first)
+    assertEquals(1, events.size)
+    assertEquals(ids, events.single().removed)
+    assertTrue(store.catalog.items.isEmpty())
+    assertTrue(ids.none { File(root, "media/$it.jpg").exists() })
+  }
 }

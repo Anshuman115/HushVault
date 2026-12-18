@@ -243,18 +243,16 @@ class CloudEngine(
         remaining = if (deleteLocal) remaining.filter { it.id !in fromCloud } else remaining.map { if (it.id in fromCloud) it.copy(spaceKey = null) else it }
         writeCatalog(remaining)
       }
+      val removed = ArrayList<String>()
       for ((id, _) in chunk) {
         val reason = failures[id]
-        if (reason != null) {
-          failed += RemovalFailure(id, reason)
-          continue
-        }
-        if (deleteLocal) {
-          File(tempDir, "$id.enc").delete()
-          library.deleteItem(id)
-        }
-        done += id
+        if (reason != null) failed += RemovalFailure(id, reason) else removed += id
       }
+      if (deleteLocal && removed.isNotEmpty()) {
+        removed.forEach { File(tempDir, "$it.enc").delete() }
+        library.deleteItems(removed)
+      }
+      done += removed
       onProgress(handled(), distinct.size)
     }
     return RemovalResult(done, skipped, failed, cancelled)

@@ -481,17 +481,20 @@ class LibraryStore(private val root: File) : CloudLibrary {
   }
 
   @Synchronized
-  override fun deleteItem(id: String) {
-    val item = find(id)
+  override fun deleteItems(ids: List<String>) {
+    val gone = ids.toSet()
+    val removed = ids.map(::find)
     save(
       catalog.copy(
-        items = catalog.items.filter { it.id != id },
-        order = catalog.order.filter { it != id },
-        folders = catalog.folders.map { it.copy(itemIds = it.itemIds - id, coverId = it.coverId?.takeUnless { cover -> cover == id }) },
+        items = catalog.items.filter { it.id !in gone },
+        order = catalog.order.filter { it !in gone },
+        folders = catalog.folders.map { it.copy(itemIds = it.itemIds - gone, coverId = it.coverId?.takeUnless { cover -> cover in gone }) },
       ),
     )
-    mediaFile(item).delete()
-    thumbFile(item).delete()
+    removed.forEach {
+      mediaFile(it).delete()
+      thumbFile(it).delete()
+    }
   }
 
   private fun find(id: String): StoredItem =

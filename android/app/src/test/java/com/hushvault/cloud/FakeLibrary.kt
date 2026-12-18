@@ -77,11 +77,13 @@ class FakeLibrary(private val dir: File) : CloudLibrary {
     downloaded += id
   }
 
-  override fun deleteItem(id: String) {
-    items.removeAll { it.id == id }
-    order.remove(id)
-    pending.remove(id)
-    mediaFile(id).delete()
-    thumbFile(id).delete()
+  override fun deleteItems(ids: List<String>) {
+    for (id in ids) {
+      items.removeAll { it.id == id }
+      order.remove(id)
+      pending.remove(id)
+      mediaFile(id).delete()
+      thumbFile(id).delete()
+    }
   }
 }
