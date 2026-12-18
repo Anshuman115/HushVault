@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { Rotation, rotationStyle, turnsSideways } from '../domain/rotation';
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -15,6 +16,7 @@ const DOUBLE_TAP_MS = 250;
 type Props = {
   uri: string;
   label: string;
+  rotation: Rotation;
   /** Size of the area the photo fits into. */
   width: number;
   height: number;
@@ -34,6 +36,7 @@ function limit(offset: number, scale: number, content: number, view: number) {
 export function ZoomableImage({
   uri,
   label,
+  rotation,
   width,
   height,
   onTap,
@@ -44,8 +47,20 @@ export function ZoomableImage({
   const scale = useSharedValue(1);
   const x = useSharedValue(0);
   const y = useSharedValue(0);
-  // Where the running gesture began: the transform and the image point under its focal point.
-  const start = useSharedValue({ scale: 1, x: 0, y: 0, pointX: 0, pointY: 0 });
+  // Where the running gesture began: the transform, the image point under its focal point and the
+  // pinch's own scale then.
+  const start = useSharedValue({
+    scale: 1,
+    x: 0,
+    y: 0,
+    pointX: 0,
+    pointY: 0,
+    pinch: 1,
+  });
+  // The pinch focal point jumps to the remaining finger when one lifts (and to the midpoint when
+  // one lands), and Android reports the pinch's first focal point one event late. So `start` is
+  // captured again on the next update after any of those.
+  const rebase = useSharedValue(false);
 
   useEffect(() => {
     Image.getSize(uri, (w, h) => setNatural({ w, h }));
@@ -55,15 +70,21 @@ export function ZoomableImage({
     onZoomChange(next);
   };
 
-  const fit = natural ? Math.min(width / natural.w, height / natural.h) : 0;
-  const fitWidth = natural ? natural.w * fit : 0;
-  const fitHeight = natural ? natural.h * fit : 0;
+  // A quarter turn fits the photo with its sides swapped; fitWidth and fitHeight are the turned photo's.
+  const sideways = turnsSideways(rotation);
+  const shownW = natural ? (sideways ? natural.h : natural.w) : 0;
+  const shownH = natural ? (sideways ? natural.w : natural.h) : 0;
+  const fit = natural ? Math.min(width / shownW, height / shownH) : 0;
+  const fitWidth = shownW * fit;
+  const fitHeight = shownH * fit;
 
+  const turn = rotationStyle(rotation).transform;
   const style = useAnimatedStyle(() => ({
     transform: [
       { translateX: x.value },
       { translateY: y.value },
       { scale: scale.value },
+      ...turn,
     ],
   }));
 
@@ -82,18 +103,31 @@ export function ZoomableImage({
     };
   };
 
+  const markRebase = () => {
+    'worklet';
+    rebase.value = true;
+  };
+
   const pinch = Gesture.Pinch()
-    .onStart(event => {
-      const from = { scale: scale.value, x: x.value, y: y.value };
-      start.value = {
-        ...from,
-        pointX: (event.focalX - width / 2 - from.x) / from.scale,
-        pointY: (event.focalY - height / 2 - from.y) / from.scale,
-      };
-    })
+    .onStart(markRebase)
+    .onTouchesDown(markRebase)
+    .onTouchesUp(markRebase)
     .onUpdate(event => {
+      if (rebase.value) {
+        rebase.value = false;
+        const from = { scale: scale.value, x: x.value, y: y.value };
+        start.value = {
+          ...from,
+          pointX: (event.focalX - width / 2 - from.x) / from.scale,
+          pointY: (event.focalY - height / 2 - from.y) / from.scale,
+          pinch: event.scale,
+        };
+      }
       const from = start.value;
-      const next = Math.min(Math.max(from.scale * event.scale, 1), MAX_SCALE);
+      const next = Math.min(
+        Math.max((from.scale * event.scale) / from.pinch, 1),
+        MAX_SCALE,
+      );
       const offset = anchor(
         event.focalX,
         event.focalY,
@@ -169,7 +203,13 @@ export function ZoomableImage({
             accessibilityLabel={label}
             source={{ uri }}
             resizeMethod="scale"
-            style={[{ width: fitWidth, height: fitHeight }, style]}
+            style={[
+              {
+                width: sideways ? fitHeight : fitWidth,
+                height: sideways ? fitWidth : fitHeight,
+              },
+              style,
+            ]}
           />
         ) : null}
       </View>

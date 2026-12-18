@@ -120,6 +120,21 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
   }
 
   /**
+   * The vault password changed: [vaultConfigJson] is the new config. It becomes this session's config and `vault.json`
+   * in every connected space, whose older `vault.json` versions are deleted. Rejects while an upload runs.
+   */
+  @ReactMethod
+  fun changeVaultPassword(vaultKeyBase64: String, vaultConfigJson: String, promise: Promise) {
+    run(promise) {
+      check(!UploadState.status.running) { "Wait for the upload to finish." }
+      val next = session(vaultKeyBase64, vaultConfigJson)
+      CloudSession.replace(next)
+      next.sharedEngine(reactApplicationContext).changeVaultPassword()
+      null
+    }
+  }
+
+  /**
    * Sends the local catalog to every connected space after a folder edit. Does nothing without a connected space
    * or while an upload runs; that run's own catalog write carries the edit.
    */

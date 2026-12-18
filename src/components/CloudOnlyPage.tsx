@@ -10,8 +10,10 @@ import {
   DownloadStatus,
   downloadStatus,
 } from '../platform/cloudVault';
+import { rotationStyle, turnsSideways } from '../domain/rotation';
 import type { LibraryItem } from '../platform/localLibrary';
 import { media, space, typography } from '../theme';
+import { errorText } from '../domain/errorText';
 
 type Props = {
   item: LibraryItem;
@@ -75,11 +77,7 @@ export function CloudOnlyPage({
       if (!current.cancelled) onDownloaded();
     } catch (failure) {
       if (!current.cancelled)
-        setError(
-          failure instanceof Error
-            ? failure.message
-            : 'The download did not finish.',
-        );
+        setError(errorText(failure, 'The download did not finish.'));
     } finally {
       run.current = null;
       setDownloading(false);
@@ -94,12 +92,19 @@ export function CloudOnlyPage({
   return (
     <View style={{ width, height }}>
       {item.thumbUri ? (
-        <Image
-          accessibilityLabel={`Thumbnail: ${item.name}`}
-          source={{ uri: item.thumbUri }}
-          resizeMode="contain"
-          style={StyleSheet.absoluteFill}
-        />
+        <View style={styles.thumbnail}>
+          <Image
+            accessibilityLabel={`Thumbnail: ${item.name}`}
+            source={{ uri: item.thumbUri }}
+            resizeMode="contain"
+            style={[
+              turnsSideways(item.rotation)
+                ? { width: height, height: width }
+                : { width, height },
+              rotationStyle(item.rotation),
+            ]}
+          />
+        </View>
       ) : null}
       <View style={[styles.panel, { paddingBottom: insets.bottom + space.xl }]}>
         {error ? <Text style={styles.text}>{error}</Text> : null}
@@ -123,6 +128,11 @@ export function CloudOnlyPage({
 }
 
 const styles = StyleSheet.create({
+  thumbnail: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   panel: {
     position: 'absolute',
     left: 0,

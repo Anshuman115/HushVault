@@ -13,10 +13,12 @@ import Video from 'react-native-video';
 import { CloudOnlyPage } from '../components/CloudOnlyPage';
 import { DetailsSheet } from '../components/DetailsSheet';
 import { Dialog } from '../components/Dialog';
+import { FolderNameDialog } from '../components/FolderNameDialog';
 import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
 import { ListRow } from '../components/ListRow';
 import { Sheet } from '../components/Sheet';
+import { MARKS } from '../components/StatusMark';
 import { useToast } from '../components/Toast';
 import { useAddToFolder } from '../components/useAddToFolder';
 import { useRunItemAction } from '../components/useRunItemAction';
@@ -26,9 +28,18 @@ import { markActivity } from '../domain/activity';
 import { availableActions, confirmation } from '../domain/itemActions';
 import type { RootStackParamList } from '../navigation/types';
 import { UploadStatus, uploadStatus } from '../platform/cloudVault';
-import { LibraryItem, listLibrary } from '../platform/localLibrary';
+import {
+  LibraryItem,
+  listLibrary,
+  renameItem,
+  rotateItem,
+  setFavourite,
+  setFolderCover,
+} from '../platform/localLibrary';
+import { loadPreferences, savePreferences } from '../platform/preferences';
 import type { RunnableAction } from '../platform/runItemAction';
 import { media, size, space, typography } from '../theme';
+import { errorText } from '../domain/errorText';
 
 // Insertion order is the order of the menu.
 const ACTION_LABELS: Record<RunnableAction, string> = {
@@ -36,6 +47,7 @@ const ACTION_LABELS: Record<RunnableAction, string> = {
   upload: 'Upload',
   removeFromPhone: 'Remove from phone',
   removeFromCloud: 'Remove from cloud',
+  exportToPhone: 'Export to phone',
   deleteFromBoth: 'Delete from both',
 };
 const actions = Object.keys(ACTION_LABELS) as RunnableAction[];
@@ -48,7 +60,6 @@ export function MediaDetailScreen({
   const toast = useToast();
   const runItemAction = useRunItemAction();
   const { chooseTarget, sheet: uploadTargetSheet } = useUploadTarget();
-  const { chooseFolder, sheet: addToFolderSheet } = useAddToFolder();
   const list = useRef<FlatList<string>>(null);
   const first = useRef(route.params.ids.indexOf(route.params.id));
   const [ids, setIds] = useState(route.params.ids);
@@ -65,7 +76,9 @@ export function MediaDetailScreen({
   const [barVisible, setBarVisible] = useState(true);
   const [sheet, setSheet] = useState<'actions' | 'details' | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [muted, setMuted] = useState(false);
 
   const refresh = useCallback(async () => {
     const [library, status] = await Promise.all([
@@ -80,7 +93,14 @@ export function MediaDetailScreen({
 
   useEffect(() => {
     refresh();
+    loadPreferences().then(preferences => setMuted(preferences.muted));
   }, [refresh]);
+
+  const {
+    chooseFolder,
+    chooseMoveTarget,
+    sheet: addToFolderSheet,
+  } = useAddToFolder(undefined, refresh);
 
   const currentId = ids[index];
   const current = loaded?.items.get(currentId);
@@ -121,10 +141,43 @@ export function MediaDetailScreen({
       toast(message);
       if (action === 'deleteFromBoth' && done.length) leave(currentId);
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Try again.');
+      toast(errorText(error, 'Try again.'));
     }
     await refresh();
     setBusy(false);
+  }
+
+  async function toggleFavourite() {
+    try {
+      await setFavourite(currentId, !current!.favourite);
+    } catch (error) {
+      toast(errorText(error, 'Try again.'));
+    }
+    await refresh();
+  }
+
+  async function rotate() {
+    try {
+      await rotateItem(currentId);
+    } catch (error) {
+      toast(errorText(error, 'Try again.'));
+    }
+    await refresh();
+  }
+
+  function toggleMuted() {
+    setMuted(!muted);
+    savePreferences({ muted: !muted }).catch(() => undefined);
+  }
+
+  async function setCover() {
+    setSheet(null);
+    try {
+      await setFolderCover(route.params.folderId!, currentId);
+      toast('Folder cover set');
+    } catch (error) {
+      toast(errorText(error, 'Try again.'));
+    }
   }
 
   function choose(action: RunnableAction) {
@@ -158,13 +211,14 @@ export function MediaDetailScreen({
           <ZoomableImage
             uri={item.fileUri}
             label={`Photo: ${item.name}`}
+            rotation={item.rotation}
             width={width}
             height={height}
             onTap={() => setBarVisible(visible => !visible)}
             onZoomChange={zoomed => setZoomedId(zoomed ? id : null)}
           />
         ) : active ? (
-          <VideoPage uri={item.fileUri} />
+          <VideoPage uri={item.fileUri} muted={muted} />
         ) : item.thumbUri ? (
           <Image
             source={{ uri: item.thumbUri }}
@@ -223,6 +277,33 @@ export function MediaDetailScreen({
             onPress={navigation.goBack}
           />
           <View style={styles.spacer} />
+          {current ? (
+            <IconButton
+              icon={MARKS[current.state].icon}
+              label={MARKS[current.state].label}
+              color={media.foreground}
+              onPress={() => toast(MARKS[current.state].label)}
+            />
+          ) : null}
+          {current?.kind === 'video' ? (
+            <IconButton
+              icon={muted ? 'volumeOff' : 'volume'}
+              label={muted ? 'Unmute' : 'Mute'}
+              color={media.foreground}
+              onPress={toggleMuted}
+            />
+          ) : null}
+          <IconButton
+            icon={current?.favourite ? 'heartFilled' : 'heart'}
+            label={
+              current?.favourite
+                ? 'Remove from favourites'
+                : 'Add to favourites'
+            }
+            color={media.foreground}
+            disabled={!current}
+            onPress={toggleFavourite}
+          />
           <IconButton
             icon="info"
             label="Details"
@@ -256,6 +337,34 @@ export function MediaDetailScreen({
                   chooseFolder([currentId]);
                 }}
               />
+              <ListRow
+                title="Rename"
+                onPress={() => {
+                  setSheet(null);
+                  setRenaming(true);
+                }}
+              />
+              {current.kind === 'photo' ? (
+                <ListRow
+                  title="Rotate"
+                  onPress={() => {
+                    setSheet(null);
+                    rotate();
+                  }}
+                />
+              ) : null}
+              {route.params.folderId ? (
+                <>
+                  <ListRow
+                    title="Move to folder"
+                    onPress={() => {
+                      setSheet(null);
+                      chooseMoveTarget([currentId], route.params.folderId!);
+                    }}
+                  />
+                  <ListRow title="Set as folder cover" onPress={setCover} />
+                </>
+              ) : null}
               {actions
                 .filter(action => available![action])
                 .map(action => (
@@ -268,6 +377,19 @@ export function MediaDetailScreen({
                 ))}
             </View>
           </Sheet>
+          <FolderNameDialog
+            visible={renaming}
+            title="Rename"
+            confirmLabel="Save"
+            label="Name"
+            initialName={current.name}
+            onSubmit={async name => {
+              await renameItem(currentId, name);
+              setRenaming(false);
+              await refresh();
+            }}
+            onClose={() => setRenaming(false)}
+          />
           {uploadTargetSheet}
           {addToFolderSheet}
           <Dialog
@@ -287,7 +409,7 @@ export function MediaDetailScreen({
   );
 }
 
-function VideoPage({ uri }: { uri: string }) {
+function VideoPage({ uri, muted }: { uri: string; muted: boolean }) {
   const [failed, setFailed] = useState(false);
   if (failed)
     return (
@@ -303,6 +425,7 @@ function VideoPage({ uri }: { uri: string }) {
       source={{ uri }}
       style={StyleSheet.absoluteFill}
       controls
+      muted={muted}
       resizeMode="contain"
       onProgress={markActivity}
       onError={() => setFailed(true)}

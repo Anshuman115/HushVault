@@ -7,16 +7,19 @@ HushVault is a private photo and video vault for Android 14 and later. Media is 
 - Create a vault with a password; the recovery key is shown once at the end. On a new phone, open an existing vault from a connected Google Drive account with the password or the recovery key.
 - Unlock with a recovery key, or with Android biometrics when the device and Keystore support it.
 - Auto-lock after a configurable timeout, and whenever the app leaves the foreground.
-- Import photos and videos from the Android document picker.
-- Store each import as a plain file in app-private storage with a thumbnail. Import keeps a copy; the original stays in the phone's gallery.
-- Skip duplicate content (matched by SHA-256).
-- Browse the vault from a folders grid with All items first. Folders are albums: an item can be in several, and the folders are restored from the cloud catalog on a new phone.
-- In All items and in each folder, filter by type and by state, sort by date taken, name, size, duration or a custom order (each remembered per folder), and open photos and play and seek video straight from the stored file.
+- Import photos and videos from the Android document picker, or receive them from other apps through Android's Share menu (imported into All items once the vault is unlocked).
+- Store each import as a plain file in app-private storage with a thumbnail, and skip duplicate content (matched by SHA-256). After a picker import you can delete the originals that are in the vault from the phone, through one Android confirmation.
+- Browse the vault from a folders grid with All items and Favourites first. Folders are albums: an item can be in several, and the folders are restored from the cloud catalog on a new phone. Arrange the folders and pick their covers; create, rename and delete folders.
+- Search folders and items by name.
+- In All items and in each folder, filter by type and by state, sort by date taken, name, size, duration or a custom order (each remembered per folder), and change the grid size by pinching.
+- Select by long press and drag, then add to a folder, Move to folder (with Undo), upload, remove, delete or export.
+- Open photos and play and seek video straight from the stored file; favourite or rename an item, rotate a photo, mute videos.
+- Export items to Pictures/HushVault and Movies/HushVault on the phone.
 - Connect Google Drive accounts as storage spaces. Each item is uploaded to one account that has room for it, chosen automatically by most free space or by you per upload. Upload runs as a background job with a notification and can be cancelled and resumed.
 - Items show their state: On phone, Uploaded, or Cloud only.
 - Download a Cloud only item again by tapping it.
 - Remove an item from the phone (it stays in the cloud as Cloud only), remove it from the cloud (it stays on the phone), or delete it from both.
-- Settings for the lock timeout, the biometrics toggle and the storage spaces.
+- Settings for the lock timeout, the biometrics toggle, the storage spaces and a storage summary, and Change password.
 - Sign release builds with a dedicated, gitignored release keystore.
 
 ## Run

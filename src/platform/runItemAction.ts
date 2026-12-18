@@ -5,7 +5,7 @@ import {
   removeFromCloud,
   startUpload,
 } from './cloudVault';
-import { removeFromPhone } from './localLibrary';
+import { exportToPhone, removeFromPhone } from './localLibrary';
 
 export type RunnableAction = ItemAction | 'cancelUpload';
 
@@ -26,7 +26,12 @@ export async function runItemAction(
     await cancelUpload();
     return { message: 'Upload cancelled', done: [] };
   }
-  const remove = { removeFromPhone, removeFromCloud, deleteFromBoth }[action];
-  const result = await remove(ids);
+  const run = {
+    removeFromPhone,
+    removeFromCloud,
+    deleteFromBoth,
+    exportToPhone,
+  }[action];
+  const result = await run(ids);
   return { message: removalMessage(action, result), done: result.done };
 }

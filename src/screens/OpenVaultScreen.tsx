@@ -22,6 +22,7 @@ import {
   StorageSpace,
 } from '../platform/cloudVault';
 import { Colors, space, typography } from '../theme';
+import { errorText } from '../domain/errorText';
 
 const unlockMethods = [
   { value: 'password', label: 'Password' },
@@ -50,7 +51,7 @@ export function OpenVaultScreen({
     try {
       await work();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Try again.');
+      setError(errorText(caught, 'Try again.'));
     } finally {
       setBusy(false);
     }

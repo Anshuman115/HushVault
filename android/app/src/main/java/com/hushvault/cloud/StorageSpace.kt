@@ -30,6 +30,9 @@ interface StorageSpace {
   /** Deleting a missing path does nothing. */
   fun delete(path: String)
 
+  /** Deletes the provider's kept earlier versions of the file at [path], leaving its current content. A missing path does nothing. */
+  fun deleteOlderVersions(path: String)
+
   /** Names of the folders under `HushVault/` in this account, whichever vault the space was opened for. */
   fun vaultIds(): List<String>
 }

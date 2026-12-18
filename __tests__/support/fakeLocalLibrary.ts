@@ -1,3 +1,4 @@
+import type { Rotation } from '../../src/domain/rotation';
 import type { RemovalResult } from '../../src/domain/removalResult';
 import type {
   LibraryFolder,
@@ -20,18 +21,74 @@ let order: string[] = [];
 let folders: LibraryFolder[] = [];
 let digests = new Map<string, string>();
 let counter = 0;
+let exported: string[] = [];
+let exportFailures = new Map<string, string>();
+let sharedUris: string[] = [];
+const sharedListeners = new Set<() => void>();
+let mediaStoreUris = new Set<string>();
+let declineDelete = false;
+let deleteRequests: string[][] = [];
 
 export function resetLibrary() {
+  sharedUris = [];
+  sharedListeners.clear();
+  mediaStoreUris = new Set();
+  declineDelete = false;
+  deleteRequests = [];
   sources = new Map();
   items = [];
   order = [];
   folders = [];
   digests = new Map();
   counter = 0;
+  exported = [];
+  exportFailures = new Map();
 }
 
 export function seedFolder(id: string, name: string, itemIds: string[] = []) {
-  folders.push({ id, name, itemIds });
+  folders.push({ id, name, itemIds, coverId: null });
+}
+
+/** Another app shares `uris` to HushVault; a running app is told. */
+export function shareUris(uris: string[]) {
+  sharedUris.push(...uris);
+  sharedListeners.forEach(listener => listener());
+}
+
+export async function takeSharedUris() {
+  const taken = sharedUris;
+  sharedUris = [];
+  return taken;
+}
+
+export function onSharedUris(listener: () => void) {
+  sharedListeners.add(listener);
+  return () => {
+    sharedListeners.delete(listener);
+  };
+}
+
+/** Makes the original of a picked URI deletable; others cannot be mapped to the media store. */
+export function addMediaStoreOriginal(uri: string) {
+  mediaStoreUris.add(uri);
+}
+
+/** The user declines Android's delete confirmation. */
+export function declineDeleteRequests() {
+  declineDelete = true;
+}
+
+/** The URIs of every delete request made, one list per request. */
+export function deleteRequestsMade() {
+  return deleteRequests.map(uris => uris.slice());
+}
+
+export async function deleteOriginals(uris: string[]) {
+  deleteRequests.push(uris);
+  const mapped = uris.filter(uri => mediaStoreUris.has(uri)).length;
+  if (!mapped) return { deleted: 0, notDeleted: uris.length };
+  if (declineDelete) return null;
+  return { deleted: mapped, notDeleted: uris.length - mapped };
 }
 
 /** Makes a picked URI importable. */
@@ -43,6 +100,8 @@ export function seedItem(
   partial: Pick<LibraryItem, 'id' | 'name'> & Partial<LibraryItem>,
 ) {
   items.push({
+    favourite: false,
+    rotation: 0,
     kind: 'photo',
     mimeType: 'image/jpeg',
     size: 1024,
@@ -85,6 +144,7 @@ function dropItem(id: string) {
   folders = folders.map(folder => ({
     ...folder,
     itemIds: folder.itemIds.filter(value => value !== id),
+    coverId: folder.coverId === id ? null : folder.coverId,
   }));
   digests.delete(id);
 }
@@ -133,12 +193,36 @@ export function removeItems(
   return result;
 }
 
+export async function setFavourite(id: string, favourite: boolean) {
+  setState(id, { favourite });
+}
+
+const nextRotation = (rotation: Rotation) =>
+  ((rotation + 90) % 360) as Rotation;
+
+export async function rotateItem(id: string) {
+  const item = items.find(value => value.id === id)!;
+  if (item.kind !== 'photo') throw new Error('Only a photo can be rotated');
+  setState(id, { rotation: nextRotation(item.rotation) });
+}
+
+export async function renameItem(id: string, name: string) {
+  if (!name.trim()) throw new Error('A name is required');
+  setState(id, { name: name.trim() });
+}
+
 export async function importMedia(uris: string[], folderId?: string) {
   const added: LibraryItem[] = [];
+  const stored: string[] = [];
   let skipped = 0;
   for (const uri of uris) {
     const source = sources.get(uri);
-    if (!source || [...digests.values()].includes(source.digest)) {
+    if (!source) {
+      skipped += 1;
+      continue;
+    }
+    stored.push(uri);
+    if ([...digests.values()].includes(source.digest)) {
       skipped += 1;
       continue;
     }
@@ -158,7 +242,7 @@ export async function importMedia(uris: string[], folderId?: string) {
       }));
     added.push(items[items.length - 1]);
   }
-  return { added, skipped, failed: 0 };
+  return { added, stored, skipped, failed: 0 };
 }
 
 export async function listLibrary() {
@@ -179,7 +263,12 @@ function editFolder(
 }
 
 export async function createFolder(name: string) {
-  const folder = { id: `folder-${(counter += 1)}`, name, itemIds: [] };
+  const folder = {
+    id: `folder-${(counter += 1)}`,
+    name,
+    itemIds: [],
+    coverId: null,
+  };
   folders.push(folder);
   return { ...folder };
 }
@@ -209,7 +298,32 @@ export async function removeFromFolder(id: string, itemIds: string[]) {
   editFolder(id, folder => ({
     ...folder,
     itemIds: folder.itemIds.filter(value => !itemIds.includes(value)),
+    coverId:
+      folder.coverId && itemIds.includes(folder.coverId)
+        ? null
+        : folder.coverId,
   }));
+}
+
+export async function moveToFolder(
+  fromId: string,
+  toId: string,
+  itemIds: string[],
+) {
+  if (fromId === toId) throw new Error('Choose another folder');
+  for (const id of [fromId, toId])
+    if (!folders.some(folder => folder.id === id))
+      throw new Error(`Unknown folder ${id}`);
+  await removeFromFolder(fromId, itemIds);
+  await addToFolder(toId, itemIds);
+}
+
+export async function setFolderOrder(ids: string[]) {
+  folders = ids.map(id => folders.find(folder => folder.id === id)!);
+}
+
+export async function setFolderCover(id: string, itemId: string) {
+  editFolder(id, folder => ({ ...folder, coverId: itemId }));
 }
 
 export async function setLibraryOrder(ids: string[]) {
@@ -218,4 +332,30 @@ export async function setLibraryOrder(ids: string[]) {
 
 export async function removeFromPhone(ids: string[]) {
   return removeItems(ids, 'phone');
+}
+
+/** The ids exported to the phone since the last reset, in order. */
+export function exportedIds() {
+  return exported.slice();
+}
+
+/** Makes exporting `id` fail with `reason`. */
+export function failExport(id: string, reason: string) {
+  exportFailures.set(id, reason);
+}
+
+/** Exports the way the native side does: Cloud only ids are skipped, failing ids report their reason. */
+export async function exportToPhone(ids: string[]): Promise<RemovalResult> {
+  const result: RemovalResult = { done: [], skipped: [], failed: [] };
+  for (const id of new Set(ids)) {
+    const item = items.find(value => value.id === id);
+    if (!item || item.state === 'cloudOnly') result.skipped.push(id);
+    else if (exportFailures.has(id))
+      result.failed.push({ id, reason: exportFailures.get(id)! });
+    else {
+      exported.push(id);
+      result.done.push(id);
+    }
+  }
+  return result;
 }

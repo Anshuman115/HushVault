@@ -752,6 +752,34 @@ class CloudEngineTest {
   }
 
   @Test
+  fun changeVaultPasswordWritesTheNewVaultJsonAndDeletesTheOlderVersionsInEveryConnectedSpace() {
+    library.addItem(itemId("one"), "one.jpg", bytes(100))
+    run(engineAB())
+    library.addItem(itemId("two"), "two.jpg", bytes(100))
+    run(engineAB())
+    for (drive in listOf(driveA, driveB)) assertEquals(2, drive.file(VAULT, "vault.json")!!.revisions.size)
+    val changed = """{"vaultId":"$VAULT","wrappedVaultKey":"new"}""".toByteArray()
+
+    CloudEngine(VAULT, key, changed, library, listOf(space(driveA, "a"), space(driveB, "b")), tempDir).changeVaultPassword()
+
+    for (drive in listOf(driveA, driveB)) {
+      val vaultFile = drive.file(VAULT, "vault.json")!!
+      assertArrayEquals(changed, vaultFile.bytes.toByteArray())
+      assertEquals(1, vaultFile.revisions.size)
+      assertEquals(3, catalog(drive).getLong("rev"))
+    }
+  }
+
+  @Test
+  fun changeVaultPasswordWithNoConnectedSpaceChangesNothing() {
+    library.addItem(itemId("one"), "one.jpg", bytes(100))
+
+    phoneEngine(library).changeVaultPassword()
+
+    assertEquals(0, library.rev)
+  }
+
+  @Test
   fun publishVaultWithNoConnectedSpaceChangesNothing() {
     library.addItem(itemId("one"), "one.jpg", bytes(100))
 
@@ -779,7 +807,7 @@ class CloudEngineTest {
       // The first item has been sent when the user adds it to a new folder.
       if (!edited && id == itemId("a")) {
         edited = true
-        library.editFolders { it + folder("Trips", itemId("a")) }
+        library.editFolders { it + folder("Trips", itemId("a")).copy(coverId = itemId("a")) }
       }
     }
 
@@ -787,6 +815,7 @@ class CloudEngineTest {
     assertEquals(2, library.rev)
     assertEquals(2, catalog(driveA).getLong("rev"))
     assertEquals(listOf(Triple("Trips", listOf(itemId("a")), itemId("fTrips"))), folders(catalog(driveA)))
+    assertEquals(itemId("a"), catalog(driveA).getJSONArray("folders").getJSONObject(0).getString("coverId"))
   }
 
   @Test
@@ -795,7 +824,7 @@ class CloudEngineTest {
     library.addItem(itemId("b"), "b.jpg", bytes(1000, 2))
     engine(space(driveA, "a")).upload(setOf(itemId("a")), { false }, { _, _, _ -> })
     // b is On phone, so the catalog lists the folder without it.
-    library.editFolders { it + folder("Trips", itemId("a"), itemId("b")) }
+    library.editFolders { it + folder("Trips", itemId("a"), itemId("b")).copy(coverId = itemId("b")) }
 
     engine(space(driveA, "a")).republishIfStale()
 
@@ -803,6 +832,7 @@ class CloudEngineTest {
     assertEquals(2, library.publishedRev)
     assertEquals(2, catalog(driveA).getLong("rev"))
     assertEquals(listOf(itemId("a")), folders(catalog(driveA)).single().second)
+    assertEquals(true, catalog(driveA).getJSONArray("folders").getJSONObject(0).isNull("coverId"))
     val requests = driveA.requests.size
 
     engine(space(driveA, "a")).republishIfStale()

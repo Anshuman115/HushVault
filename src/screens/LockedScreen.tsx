@@ -13,6 +13,7 @@ import { PasswordField } from '../components/PasswordField';
 import { RecoveryForm } from '../components/RecoveryForm';
 import { useStyles } from '../components/useTheme';
 import { Colors, space, typography } from '../theme';
+import { errorText } from '../domain/errorText';
 
 export function LockedScreen({
   onUnlock,
@@ -38,11 +39,7 @@ export function LockedScreen({
     try {
       await attempt();
     } catch (caughtError) {
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : 'Vault could not be unlocked.',
-      );
+      setError(errorText(caughtError, 'Vault could not be unlocked.'));
     } finally {
       setBusy(false);
     }

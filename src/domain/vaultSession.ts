@@ -7,7 +7,12 @@ import {
 } from '../crypto/vault';
 import { loadVaultConfig, saveVaultConfig } from '../platform/secureConfig';
 import { formatRecoveryKey, parseRecoveryKey } from '../crypto/recovery';
-import { openCloudVault, publishCloudVault } from '../platform/cloudVault';
+import {
+  changeCloudVaultPassword,
+  openCloudVault,
+  publishCloudVault,
+  uploadStatus,
+} from '../platform/cloudVault';
 import {
   biometricsAreSupported as platformBiometricsAreSupported,
   biometricUnlockIsAvailable as platformBiometricUnlockIsAvailable,
@@ -16,6 +21,7 @@ import {
   enableBiometricUnlock as platformEnableBiometricUnlock,
   unlockWithBiometrics as platformUnlockWithBiometrics,
 } from '../platform/biometrics';
+import { errorText } from './errorText';
 
 export type VaultSession = {
   vaultKey: Uint8Array;
@@ -69,6 +75,40 @@ export async function unlockVaultSessionWithRecovery(
   await publishCloudVault(vaultKey, nextConfig);
   await saveVaultConfig(nextConfig);
   return { vaultKey, config: nextConfig };
+}
+
+/**
+ * Wraps the same vault key under [next] with a fresh salt; the recovery key and fingerprint unlock are untouched.
+ * [onChanged] gets the new config as soon as it is saved on this phone, before the cloud copy is updated.
+ */
+export async function changeVaultPassword(
+  current: string,
+  next: string,
+  onChanged: (config: VaultConfig) => void,
+): Promise<void> {
+  if ((await uploadStatus()).running)
+    throw new Error('Wait for the upload to finish.');
+  const config = await loadVaultConfig();
+  if (!config) throw new Error('No vault has been created yet');
+  const vaultKey = await unlockVault(current, config);
+  const nextConfig = await createVaultConfigForKey(
+    next,
+    vaultKey,
+    config.vaultId,
+    config.recovery,
+  );
+  await saveVaultConfig(nextConfig);
+  onChanged(nextConfig);
+  try {
+    await changeCloudVaultPassword(vaultKey, nextConfig);
+  } catch (error) {
+    throw new Error(
+      `Password changed on this phone. Could not update the cloud copy: ${errorText(
+        error,
+        'Try again.',
+      )}`,
+    );
+  }
 }
 
 /** The first config, among those found in the account, that the secret unlocks. */
@@ -151,6 +191,15 @@ export function biometricsAreSupported(): Promise<boolean> {
 
 export function biometricUnlockIsEnabled(): Promise<boolean> {
   return platformBiometricUnlockIsEnabled();
+}
+
+/** Fingerprint unlock is worth offering when the phone supports it and it is not on yet. */
+export async function shouldOfferBiometricUnlock(): Promise<boolean> {
+  const [supported, enabled] = await Promise.all([
+    platformBiometricsAreSupported(),
+    platformBiometricUnlockIsEnabled(),
+  ]);
+  return supported && !enabled;
 }
 
 export function biometricUnlockIsAvailable(): Promise<boolean> {

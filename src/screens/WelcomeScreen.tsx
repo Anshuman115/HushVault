@@ -6,7 +6,9 @@ import { Button } from '../components/Button';
 import { PasswordField } from '../components/PasswordField';
 import { ScrollPage } from '../components/ScrollPage';
 import { useStyles } from '../components/useTheme';
+import { newPasswordError } from '../domain/newPassword';
 import { Colors, space, typography } from '../theme';
+import { errorText } from '../domain/errorText';
 
 type Props = {
   onOpenExisting: () => void;
@@ -43,23 +45,18 @@ export function WelcomeScreen({ onOpenExisting, onCreate }: Props) {
 
   async function submit() {
     clearErrors();
-    if (password.length < 10) {
-      setPasswordError('Use at least 10 characters.');
-      return;
-    }
-    if (password !== confirmation) {
-      setConfirmationError('Passwords do not match.');
+    const problem = newPasswordError(password, confirmation);
+    if (problem) {
+      (problem.field === 'password' ? setPasswordError : setConfirmationError)(
+        problem.message,
+      );
       return;
     }
     setBusy(true);
     try {
       await onCreate(password);
     } catch (caughtError) {
-      setConfirmationError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : 'Please try again.',
-      );
+      setConfirmationError(errorText(caughtError, 'Please try again.'));
     } finally {
       setBusy(false);
     }

@@ -10,6 +10,8 @@ type Props = {
   /** Icon or spinner before the title. */
   leading?: React.ReactNode;
   destructive?: boolean;
+  /** The row cannot be pressed and is dimmed. */
+  disabled?: boolean;
   value?: string;
   chevron?: boolean;
   toggle?: {
@@ -25,6 +27,7 @@ export function ListRow({
   secondary,
   leading,
   destructive,
+  disabled,
   value,
   chevron,
   toggle,
@@ -40,7 +43,7 @@ export function ListRow({
           style={[
             styles.title,
             destructive && styles.destructive,
-            toggle?.disabled && styles.faint,
+            (toggle?.disabled || disabled) && styles.faint,
           ]}
         >
           {title}
@@ -85,6 +88,8 @@ export function ListRow({
     return (
       <Pressable
         accessibilityRole="button"
+        accessibilityState={{ disabled: Boolean(disabled) }}
+        disabled={disabled}
         onPress={onPress}
         android_ripple={{ color: colors.ripple }}
         style={rowStyle}

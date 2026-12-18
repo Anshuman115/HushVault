@@ -11,9 +11,11 @@ import {
   FlatList,
   RefreshControl,
   StyleSheet,
+  Vibration,
   View,
   useWindowDimensions,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActionBar, BarAction } from '../components/ActionBar';
 import { AppBar } from '../components/AppBar';
@@ -22,7 +24,11 @@ import { Dialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
 import { FolderNameDialog } from '../components/FolderNameDialog';
-import { GalleryTile } from '../components/GalleryTile';
+import {
+  GalleryTile,
+  TILE_GAP,
+  itemTileProps,
+} from '../components/GalleryTile';
 import { IconButton } from '../components/IconButton';
 import { ListRow } from '../components/ListRow';
 import { LoadingState } from '../components/LoadingState';
@@ -34,18 +40,31 @@ import { Sheet } from '../components/Sheet';
 import { ItemStatus } from '../components/StatusMark';
 import { useToast } from '../components/Toast';
 import { useAddToFolder } from '../components/useAddToFolder';
+import { useFolderEdit } from '../components/useFolderEdit';
 import { useRunItemAction } from '../components/useRunItemAction';
 import { useUploadTarget } from '../components/useUploadTarget';
-import { needsCloudThumbnail } from '../components/useThumbnailUri';
 import { useStyles, useTheme } from '../components/useTheme';
-import { GallerySort, reorderVisible, sortItems } from '../domain/galleryOrder';
+import { dragSelection } from '../domain/dragSelection';
+import { formatBytes } from '../domain/formatBytes';
 import {
-  ALL_ITEMS_KEY,
+  columnsAfterPinch,
+  DEFAULT_GALLERY_COLUMNS,
+  GalleryColumns,
+} from '../domain/galleryColumns';
+import {
+  GallerySort,
+  moveId,
+  reorderVisible,
+  sortItems,
+} from '../domain/galleryOrder';
+import {
   DEFAULT_VIEW,
   filterItems,
+  GalleryScope,
   GalleryView,
   StateFilter,
   TypeFilter,
+  viewKey,
 } from '../domain/galleryView';
 import {
   confirmation,
@@ -54,6 +73,11 @@ import {
   ItemAction,
   skippedText,
 } from '../domain/itemActions';
+import {
+  deleteSummary,
+  importSummary,
+  originalsText,
+} from '../domain/importSummary';
 import { uploadSummary } from '../domain/uploadSummary';
 import {
   acknowledgeUpload,
@@ -63,21 +87,25 @@ import {
 } from '../platform/cloudVault';
 import {
   deleteFolder,
+  deleteOriginals,
   importMedia as importLibraryMedia,
   LibraryFolder,
   LibraryItem,
   listLibrary,
-  removeFromFolder,
   renameFolder,
   setLibraryOrder,
 } from '../platform/localLibrary';
 import { pickMedia } from '../platform/mediaPicker';
-import { loadPreferences, saveGalleryView } from '../platform/preferences';
+import {
+  loadPreferences,
+  saveGalleryView,
+  savePreferences,
+} from '../platform/preferences';
 import { Colors, size, space } from '../theme';
+import { errorText } from '../domain/errorText';
 
 type Props = {
-  /** The folder to show, or null for All items. */
-  folderId: string | null;
+  scope: GalleryScope;
   onBack: () => void;
   onOpen: (id: string, ids: string[]) => void;
 };
@@ -88,8 +116,9 @@ type Pending = Message & {
   confirmLabel: string;
 };
 
-const TILE_GAP = 2;
-const WIDE_SCREEN_DP = 600;
+const HAPTIC_MS = 10;
+// Just after a tile's own long press (500 ms), which starts the selection the drag then extends.
+const DRAG_SELECT_DELAY_MS = 600;
 
 const typeOptions: Array<{ label: string; value: TypeFilter }> = [
   { label: 'All', value: 'all' },
@@ -118,12 +147,19 @@ const sortOptions: Array<{ label: string; value: GallerySort }> = [
 
 const noRunIds: ReadonlySet<string> = new Set();
 
-function errorText(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
+function galleryTitle(scope: GalleryScope, folder: LibraryFolder | null) {
+  switch (scope.kind) {
+    case 'all':
+      return 'All items';
+    case 'favourites':
+      return 'Favourites';
+    case 'folder':
+      return folder?.name ?? '';
+  }
 }
 
-/** The gallery of All items or, with a folder id, of one folder. */
-export function VaultScreen({ folderId, onBack, onOpen }: Props) {
+/** The gallery of All items, of the favourites or of one folder. */
+export function VaultScreen({ scope, onBack, onOpen }: Props) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
@@ -131,7 +167,9 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
   const toast = useToast();
   const runItemAction = useRunItemAction();
   const { chooseTarget, sheet: uploadTargetSheet } = useUploadTarget();
-  const columns = width >= WIDE_SCREEN_DP ? 5 : 3;
+  const [columns, setColumns] = useState<GalleryColumns>(
+    DEFAULT_GALLERY_COLUMNS,
+  );
   const edge = Math.floor((width - TILE_GAP * (columns - 1)) / columns);
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -149,21 +187,28 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<Pending | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
+  // The picked URIs whose originals the user is asked to delete after an import.
+  const [originals, setOriginals] = useState<string[] | null>(null);
   const [upload, setUpload] = useState<UploadStatus | null>(null);
   const uploading = upload?.running ?? false;
   const selecting = selected.size > 0;
+  const scrollY = useRef(0);
+  const headerHeight = useRef(0);
+  const drag = useRef<{ base: string[]; anchor: number; last: number } | null>(
+    null,
+  );
 
-  const viewKey = folderId ?? ALL_ITEMS_KEY;
+  const scopeKey = viewKey(scope);
   useEffect(() => {
     loadPreferences().then(preferences =>
-      setView(preferences.galleryViews[viewKey] ?? DEFAULT_VIEW),
+      setView(preferences.galleryViews[scopeKey] ?? DEFAULT_VIEW),
     );
-  }, [viewKey]);
+  }, [scopeKey]);
 
   function changeView(changes: Partial<GalleryView>) {
     const next = { ...view, ...changes };
     setView(next);
-    saveGalleryView(viewKey, next).catch(() => undefined);
+    saveGalleryView(scopeKey, next).catch(() => undefined);
   }
 
   // Back leaves selection before it leaves the screen.
@@ -211,6 +256,9 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
   useFocusEffect(
     useCallback(() => {
       refresh();
+      loadPreferences().then(preferences =>
+        setColumns(preferences.galleryColumns),
+      );
       uploadStatus().then(next => {
         setUpload(next);
         if (!next.running && uploadSummary(next)) showFinishedUpload(next);
@@ -234,16 +282,26 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
     };
   }, [uploading, showFinishedUpload]);
 
-  const folder = folders.find(candidate => candidate.id === folderId) ?? null;
+  const folder =
+    scope.kind === 'folder'
+      ? folders.find(candidate => candidate.id === scope.id) ?? null
+      : null;
   // The items of this gallery, before the type and state filters.
-  const scope = useMemo(() => {
-    if (!folder) return items;
-    const members = new Set(folder.itemIds);
-    return items.filter(item => members.has(item.id));
-  }, [items, folder]);
+  const scoped = useMemo(() => {
+    switch (scope.kind) {
+      case 'all':
+        return items;
+      case 'favourites':
+        return items.filter(item => item.favourite);
+      case 'folder': {
+        const members = new Set(folder?.itemIds);
+        return items.filter(item => members.has(item.id));
+      }
+    }
+  }, [items, scope, folder]);
   const filtered = useMemo(
-    () => filterItems(sortItems(scope, view.sort, customOrder), view),
-    [scope, view, customOrder],
+    () => filterItems(sortItems(scoped, view.sort, customOrder), view),
+    [scoped, view, customOrder],
   );
   const runIds = useMemo(
     () => (uploading ? new Set(upload!.runIds) : noRunIds),
@@ -259,8 +317,12 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
       ? Math.floor((upload!.itemSentBytes * 100) / upload!.itemTotalBytes)
       : 0;
   const selectedItems = useMemo(
-    () => scope.filter(item => selected.has(item.id)),
-    [scope, selected],
+    () => scoped.filter(item => selected.has(item.id)),
+    [scoped, selected],
+  );
+  const selectedSize = useMemo(
+    () => selectedItems.reduce((total, item) => total + item.size, 0),
+    [selectedItems],
   );
   const enabled = useMemo(() => {
     const applies = (action: ItemAction) =>
@@ -269,6 +331,7 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
       upload: applies('upload'),
       removeFromPhone: applies('removeFromPhone'),
       removeFromCloud: applies('removeFromCloud'),
+      exportToPhone: applies('exportToPhone'),
       deleteFromBoth: applies('deleteFromBoth'),
     };
   }, [selectedItems, uploading, runIds]);
@@ -279,20 +342,10 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
     try {
       const uris = await pickMedia();
       if (!uris.length) return;
-      const { added, skipped, failed } = await importLibraryMedia(
-        uris,
-        folderId ?? undefined,
-      );
+      const result = await importLibraryMedia(uris, folder?.id);
       await refresh();
-      toast(
-        [
-          `${added.length} added`,
-          skipped && `${skipped} skipped`,
-          failed && `${failed} could not be read`,
-        ]
-          .filter(Boolean)
-          .join(', '),
-      );
+      toast(importSummary(result));
+      if (result.stored.length) setOriginals(result.stored);
     } catch (error) {
       toast(errorText(error, 'The file could not be imported.'));
     } finally {
@@ -300,17 +353,22 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
     }
   }
 
+  async function deletePickedOriginals() {
+    const uris = originals!;
+    setOriginals(null);
+    try {
+      const result = await deleteOriginals(uris);
+      toast(result ? deleteSummary(result) : 'Originals kept');
+    } catch (error) {
+      toast(errorText(error, 'The originals could not be deleted.'));
+    }
+  }
+
   async function moveCustomItem(itemId: string, direction: -1 | 1) {
     const visibleIds = new Set(filtered.map(item => item.id));
     const visibleOrder = customOrder.filter(id => visibleIds.has(id));
-    const index = visibleOrder.indexOf(itemId);
-    const nextIndex = index + direction;
-    if (index < 0 || nextIndex < 0 || nextIndex >= visibleOrder.length) return;
-    const nextVisibleOrder = visibleOrder.slice();
-    [nextVisibleOrder[index], nextVisibleOrder[nextIndex]] = [
-      nextVisibleOrder[nextIndex],
-      nextVisibleOrder[index],
-    ];
+    const nextVisibleOrder = moveId(visibleOrder, itemId, direction);
+    if (!nextVisibleOrder) return;
     const nextOrder = reorderVisible(customOrder, nextVisibleOrder);
     try {
       await setLibraryOrder(nextOrder);
@@ -320,11 +378,12 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
     }
   }
 
-  // Runs an action on the selection: its message is toasted, the selection ends and the gallery reloads.
-  async function perform(work: () => Promise<string>) {
+  // Runs an action on the selection: its message, when it returns one, is toasted, the selection ends and the gallery reloads.
+  async function perform(work: () => Promise<string | void>) {
     setBusy(true);
     try {
-      toast(await work());
+      const result = await work();
+      if (result) toast(result);
       setSelected(new Set());
       await refresh();
     } catch (error) {
@@ -347,22 +406,38 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
     });
   }
 
-  const { chooseFolder, sheet: addToFolderSheet } = useAddToFolder(() => {
+  const editFolders = useFolderEdit(refresh);
+  const {
+    chooseFolder,
+    chooseMoveTarget,
+    sheet: addToFolderSheet,
+  } = useAddToFolder(() => {
     setSelected(new Set());
     refresh();
-  });
+  }, refresh);
 
   function requestAction(action: BarAction) {
     if (action === 'addToFolder') {
       chooseFolder([...selected]);
       return;
     }
+    if (action === 'moveToFolder') {
+      chooseMoveTarget([...selected], folder!.id);
+      return;
+    }
     if (action === 'removeFromFolder') {
       const ids = [...selected];
-      perform(async () => {
-        await removeFromFolder(folderId!, ids);
-        return `${countText(ids.length)} removed from ${folder!.name}`;
-      });
+      perform(() =>
+        editFolders(
+          { kind: 'remove', source: folder!.id, ids },
+          `${countText(ids.length)} removed from ${folder!.name}`,
+        ),
+      );
+      return;
+    }
+    // The native call skips Cloud only items, so the toast counts them.
+    if (action === 'exportToPhone') {
+      runAction(action, [...selected]);
       return;
     }
     const result = eligibility(selectedItems, action, uploading, runIds);
@@ -396,10 +471,73 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
       });
   };
   const onTilePress = useCallback((id: string) => press.current(id), []);
+  const longPress = useRef<(id: string) => void>(() => undefined);
+  longPress.current = id => {
+    if (!selecting) Vibration.vibrate(HAPTIC_MS);
+    setSelected(previous =>
+      previous.has(id) ? previous : new Set(previous).add(id),
+    );
+  };
   const onTileLongPress = useCallback(
-    (id: string) =>
-      setSelected(previous =>
-        previous.has(id) ? previous : new Set(previous).add(id),
+    (id: string) => longPress.current(id),
+    [],
+  );
+
+  // The grid's rows start below the list header and scroll with the list.
+  function tileIndexAt(x: number, y: number) {
+    const stride = edge + TILE_GAP;
+    const column = Math.min(Math.max(Math.floor(x / stride), 0), columns - 1);
+    const row = Math.floor(
+      (y + scrollY.current - headerHeight.current) / stride,
+    );
+    return row * columns + column;
+  }
+
+  // The gestures are built once and call the handlers of the latest render.
+  const gridHandlers = {
+    pinch(scale: number) {
+      const next = columnsAfterPinch(columns, scale);
+      if (next === columns) return;
+      scrollY.current = 0;
+      setColumns(next);
+      savePreferences({ galleryColumns: next }).catch(() => undefined);
+    },
+    dragStart(x: number, y: number) {
+      const anchor = tileIndexAt(x, y);
+      drag.current = { base: [...selected], anchor, last: anchor };
+    },
+    dragMove(x: number, y: number) {
+      const current = tileIndexAt(x, y);
+      if (!drag.current || current === drag.current.last) return;
+      drag.current.last = current;
+      setSelected(
+        new Set(
+          dragSelection(
+            drag.current.base,
+            filtered.map(item => item.id),
+            drag.current.anchor,
+            current,
+          ),
+        ),
+      );
+    },
+  };
+  const gridGestures = useRef(gridHandlers);
+  gridGestures.current = gridHandlers;
+  const gridGesture = useMemo(
+    () =>
+      Gesture.Simultaneous(
+        Gesture.Pinch()
+          .runOnJS(true)
+          .onEnd((event, success) => {
+            if (success) gridGestures.current.pinch(event.scale);
+          }),
+        Gesture.Pan()
+          .runOnJS(true)
+          .maxPointers(1)
+          .activateAfterLongPress(DRAG_SELECT_DELAY_MS)
+          .onStart(event => gridGestures.current.dragStart(event.x, event.y))
+          .onUpdate(event => gridGestures.current.dragMove(event.x, event.y)),
       ),
     [],
   );
@@ -414,16 +552,7 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
       else if (item.state === 'cloudOnly') status = 'cloudOnly';
       return (
         <GalleryTile
-          id={item.id}
-          label={`${item.kind === 'video' ? 'Video' : 'Photo'}: ${item.name}`}
-          kind={item.kind}
-          thumbUri={item.thumbUri}
-          fetchThumb={needsCloudThumbnail(item)}
-          durationMs={
-            item.kind === 'video' && item.durationMs !== undefined
-              ? item.durationMs
-              : null
-          }
+          {...itemTileProps(item)}
           status={status}
           percent={status === 'uploading' ? percent : null}
           selecting={selecting}
@@ -448,24 +577,25 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
   );
 
   const canUploadAll =
-    !uploading && !selecting && scope.some(item => item.state === 'onPhone');
+    !uploading && !selecting && scoped.some(item => item.state === 'onPhone');
 
   return (
     <View style={styles.root}>
       {selecting ? (
         <SelectionBar
-          count={selected.size}
+          title={`${selected.size} selected · ${formatBytes(selectedSize)}`}
           onClear={() => setSelected(new Set())}
-          onSelectAll={() =>
+          onSelectAll={() => {
+            Vibration.vibrate(HAPTIC_MS);
             setSelected(
               previous =>
                 new Set([...previous, ...filtered.map(item => item.id)]),
-            )
-          }
+            );
+          }}
         />
       ) : (
         <AppBar
-          title={folderId === null ? 'All items' : folder?.name ?? ''}
+          title={galleryTitle(scope, folder)}
           onBack={onBack}
           trailing={
             <>
@@ -477,19 +607,21 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
                   onPress={() =>
                     runAction(
                       'upload',
-                      scope
+                      scoped
                         .filter(item => item.state === 'onPhone')
                         .map(item => item.id),
                     )
                   }
                 />
               ) : null}
-              <IconButton
-                icon="plus"
-                label="Add media"
-                disabled={busy}
-                onPress={importMedia}
-              />
+              {scope.kind === 'favourites' ? null : (
+                <IconButton
+                  icon="plus"
+                  label="Add media"
+                  disabled={busy}
+                  onPress={importMedia}
+                />
+              )}
               {folder ? (
                 <IconButton
                   icon="more"
@@ -541,57 +673,83 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
       ) : loadError ? (
         <ErrorState message={loadError} onRetry={refresh} />
       ) : (
-        <FlatList
-          key={columns}
-          data={filtered}
-          keyExtractor={item => item.id}
-          numColumns={columns}
-          renderItem={renderItem}
-          columnWrapperStyle={styles.column}
-          contentContainerStyle={[
-            styles.content,
-            { paddingBottom: selecting ? space.sm : insets.bottom + space.xl },
-          ]}
-          initialNumToRender={columns * 8}
-          windowSize={7}
-          removeClippedSubviews
-          ListHeaderComponent={
-            view.sort === 'custom' && filtered.length ? (
-              <CustomOrderPanel items={filtered} onMove={moveCustomItem} />
-            ) : null
-          }
-          ListEmptyComponent={
-            scope.length ? (
-              <EmptyState
-                icon={view.type === 'video' ? 'video' : 'photo'}
-                title={
-                  view.state === 'any'
-                    ? `No ${view.type === 'video' ? 'videos' : 'photos'}`
-                    : 'No items match'
-                }
-              />
-            ) : (
-              <EmptyState
-                icon={folder ? 'folder' : 'photo'}
-                title={
-                  folder ? 'This folder is empty' : 'No photos or videos yet'
-                }
-                action={{
-                  label: 'Add photos and videos',
-                  onPress: importMedia,
-                }}
-              />
-            )
-          }
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={refresh}
-              colors={[colors.accent]}
-              progressBackgroundColor={colors.surfaceRaised}
+        <GestureDetector gesture={gridGesture}>
+          <View style={styles.grid}>
+            <FlatList
+              key={columns}
+              data={filtered}
+              keyExtractor={item => item.id}
+              numColumns={columns}
+              renderItem={renderItem}
+              columnWrapperStyle={styles.column}
+              contentContainerStyle={[
+                styles.content,
+                {
+                  paddingBottom: selecting
+                    ? space.sm
+                    : insets.bottom + space.xl,
+                },
+              ]}
+              initialNumToRender={columns * 8}
+              windowSize={7}
+              removeClippedSubviews
+              onScroll={event => {
+                scrollY.current = event.nativeEvent.contentOffset.y;
+              }}
+              scrollEventThrottle={16}
+              ListHeaderComponent={
+                <View
+                  onLayout={event => {
+                    headerHeight.current = event.nativeEvent.layout.height;
+                  }}
+                >
+                  {view.sort === 'custom' && filtered.length ? (
+                    <CustomOrderPanel
+                      hint="Move items without changing the order of hidden media."
+                      items={filtered}
+                      onMove={moveCustomItem}
+                    />
+                  ) : null}
+                </View>
+              }
+              ListEmptyComponent={
+                scoped.length ? (
+                  <EmptyState
+                    icon={view.type === 'video' ? 'video' : 'photo'}
+                    title={
+                      view.state === 'any'
+                        ? `No ${view.type === 'video' ? 'videos' : 'photos'}`
+                        : 'No items match'
+                    }
+                  />
+                ) : scope.kind === 'favourites' ? (
+                  <EmptyState icon="heart" title="No favourites yet" />
+                ) : (
+                  <EmptyState
+                    icon={folder ? 'folder' : 'photo'}
+                    title={
+                      folder
+                        ? 'This folder is empty'
+                        : 'No photos or videos yet'
+                    }
+                    action={{
+                      label: 'Add photos and videos',
+                      onPress: importMedia,
+                    }}
+                  />
+                )
+              }
+              refreshControl={
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={refresh}
+                  colors={[colors.accent]}
+                  progressBackgroundColor={colors.surfaceRaised}
+                />
+              }
             />
-          }
-        />
+          </View>
+        </GestureDetector>
       )}
       {selecting ? (
         <ActionBar
@@ -644,7 +802,7 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
         confirmLabel="Save"
         initialName={folder?.name}
         onSubmit={async name => {
-          await renameFolder(folderId!, name);
+          await renameFolder(folder!.id, name);
           setRenaming(false);
           await refresh();
         }}
@@ -660,7 +818,7 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
         onConfirm={async () => {
           setDeleting(false);
           try {
-            await deleteFolder(folderId!);
+            await deleteFolder(folder!.id);
             onBack();
           } catch (error) {
             toast(errorText(error, 'Try again.'));
@@ -677,6 +835,18 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
         destructive={pending?.action === 'deleteFromBoth'}
         onConfirm={() => runAction(pending!.action, pending!.ids)}
         onClose={() => setPending(null)}
+      />
+      <Dialog
+        visible={originals !== null}
+        title={`Delete ${originalsText(
+          originals?.length ?? 0,
+        )} from your phone?`}
+        message="Your copies stay in HushVault. Android asks you to confirm."
+        confirmLabel="Delete"
+        cancelLabel="Keep"
+        destructive
+        onConfirm={deletePickedOriginals}
+        onClose={() => setOriginals(null)}
       />
       <Dialog
         visible={message !== null}
@@ -702,6 +872,7 @@ const makeStyles = (c: Colors) =>
       height: size.touchTarget + space.sm,
     },
     segments: { flex: 1 },
+    grid: { flex: 1 },
     content: { flexGrow: 1 },
     column: { gap: TILE_GAP, marginBottom: TILE_GAP },
   });

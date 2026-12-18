@@ -11,6 +11,9 @@ jest.mock(
   () => require('react-native-safe-area-context/jest/mock').default,
 );
 jest.mock('../src/platform/vaultKdf', () => require('./support/fakeVaultKdf'));
+jest.mock('../src/platform/localLibrary', () =>
+  require('./support/fakeLocalLibrary'),
+);
 jest.mock('../src/platform/cloudVault', () =>
   require('./support/fakeCloudVault'),
 );
@@ -26,6 +29,7 @@ jest.mock('../src/platform/preferences', () => ({
     lockTimeoutMs: 60000,
     galleryViews: {},
     themeMode: 'system',
+    galleryColumns: 3,
   }),
   savePreferences: jest.fn(),
 }));

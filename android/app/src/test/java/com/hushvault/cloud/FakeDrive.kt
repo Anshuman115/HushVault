@@ -14,6 +14,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 class FakeDrive(var limit: Long?, var usage: Long = 0) : Dispatcher() {
   class Node(val id: String, val name: String, val parent: String, val folder: Boolean) {
     val bytes = ByteArrayOutputStream()
+
+    /** One id per write of the file, oldest first. */
+    val revisions = ArrayList<String>()
   }
 
   private class Session(val target: Node?, val name: String, val parent: String, val total: Long) {
@@ -81,6 +84,21 @@ class FakeDrive(var limit: Long?, var usage: Long = 0) : Dispatcher() {
         MockResponse().setHeader("Location", server.url("/session/$id").toString())
       }
       path.startsWith("/session/") -> upload(sessions.getValue(path.removePrefix("/session/")), request, body)
+      path.endsWith("/revisions") && request.method == "GET" -> {
+        val node = nodes.getValue(path.removeSuffix("/revisions").substringAfterLast('/'))
+        json(JSONObject().put("revisions", JSONArray(node.revisions.map { JSONObject().put("id", it) })))
+      }
+      path.contains("/revisions/") && request.method == "DELETE" -> {
+        val node = nodes.getValue(path.substringBefore("/revisions/").substringAfterLast('/'))
+        val revision = path.substringAfterLast('/')
+        // Drive refuses to delete the head revision.
+        if (revision == node.revisions.last()) {
+          MockResponse().setResponseCode(403)
+        } else {
+          node.revisions.remove(revision)
+          MockResponse().setResponseCode(204)
+        }
+      }
       path.startsWith("/drive/v3/files/") && request.method == "GET" ->
         MockResponse().setBody(Buffer().write(nodes.getValue(path.substringAfterLast('/')).bytes.toByteArray()))
       path.startsWith("/drive/v3/files/") && request.method == "DELETE" -> {
@@ -113,6 +131,7 @@ class FakeDrive(var limit: Long?, var usage: Long = 0) : Dispatcher() {
     val node = session.target ?: add(session.name, session.parent, false)
     node.bytes.reset()
     node.bytes.write(session.received.toByteArray())
+    node.revisions += "rev-${++counter}"
     return json(JSONObject().put("id", node.id))
   }
 }

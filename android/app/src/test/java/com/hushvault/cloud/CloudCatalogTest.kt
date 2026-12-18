@@ -20,6 +20,41 @@ class CloudCatalogTest {
   }
 
   @Test
+  fun aFolderCoverSurvivesAndAFolderWithoutOneParsesAsNone() {
+    val covered = catalog(CatalogFolder(id("trips"), "Trips", listOf(ITEM.id), ITEM.id))
+    val json = JSONObject(String(covered.toJson()))
+
+    assertEquals(covered, CloudCatalog.parse(covered.toJson()))
+    json.getJSONArray("folders").getJSONObject(0).remove("coverId")
+    assertEquals(null, CloudCatalog.parse(json.toString().toByteArray()).folders.single().coverId)
+  }
+
+  @Test
+  fun aFavouriteAndAnEditedNameSurviveAndAnItemWithoutTheFieldIsNotAFavourite() {
+    val edited = ITEM.copy(name = "Beach.jpg", favourite = true)
+    val original = CloudCatalog(3, emptyList(), listOf(edited), listOf(edited.id))
+    val json = JSONObject(String(catalog().toJson()))
+
+    assertEquals(original, CloudCatalog.parse(original.toJson()))
+    assertEquals(false, json.getJSONArray("items").getJSONObject(0).getBoolean("favourite"))
+    json.getJSONArray("items").getJSONObject(0).remove("favourite")
+    assertEquals(false, CloudCatalog.parse(json.toString().toByteArray()).items.single().favourite)
+  }
+
+  @Test
+  fun aRotationSurvivesAnItemWithoutOneIsUnrotatedAndAnUnknownAngleIsRejected() {
+    val turned = ITEM.copy(rotation = 270)
+    val original = CloudCatalog(3, emptyList(), listOf(turned), listOf(turned.id))
+    val json = JSONObject(String(original.toJson()))
+
+    assertEquals(original, CloudCatalog.parse(original.toJson()))
+    json.getJSONArray("items").getJSONObject(0).remove("rotation")
+    assertEquals(0, CloudCatalog.parse(json.toString().toByteArray()).items.single().rotation)
+    json.getJSONArray("items").getJSONObject(0).put("rotation", 45)
+    assertThrows(IllegalArgumentException::class.java) { CloudCatalog.parse(json.toString().toByteArray()) }
+  }
+
+  @Test
   fun aCatalogWithoutFoldersParsesAsNoFolders() {
     val json = JSONObject(String(catalog().toJson())).apply { remove("folders") }
 
@@ -33,6 +68,8 @@ class CloudCatalogTest {
       catalog(CatalogFolder(id("f"), "F", listOf(ITEM.id, ITEM.id))),
       catalog(CatalogFolder("../x", "F", emptyList())),
       catalog(CatalogFolder(id("f"), "F", listOf("../x"))),
+      catalog(CatalogFolder(id("f"), "F", emptyList(), ITEM.id)),
+      catalog(CatalogFolder(id("f"), "F", listOf(ITEM.id), "../x")),
       catalog(CatalogFolder(id("f"), "F", emptyList()), CatalogFolder(id("f"), "G", emptyList())),
     )
     for (bad in hostile) assertThrows(IllegalArgumentException::class.java) { CloudCatalog.parse(bad.toJson()) }

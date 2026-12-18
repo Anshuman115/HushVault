@@ -107,6 +107,16 @@ class GoogleDriveSpace(
     files.remove(path)
   }
 
+  override fun deleteOlderVersions(path: String) {
+    val id = fileId(path) ?: return
+    val revisions = json(Request.Builder().url(api("/drive/v3/files/$id/revisions", "fields" to "revisions(id)", "pageSize" to "1000")))
+      .getJSONArray("revisions")
+    // Drive lists oldest first, and the last one is the head, which Drive refuses to delete.
+    for (i in 0 until revisions.length() - 1) {
+      call(Request.Builder().url(api("/drive/v3/files/$id/revisions/${revisions.getJSONObject(i).getString("id")}")).delete()).use { check(it) }
+    }
+  }
+
   override fun vaultIds(): List<String> = child("root", "HushVault")?.let(::names).orEmpty()
 
   private fun names(parent: String): List<String> {

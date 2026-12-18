@@ -1,3 +1,4 @@
+import { columnsAfterPinch } from '../src/domain/galleryColumns';
 import {
   DEFAULT_PREFERENCES,
   parsePreferences,
@@ -11,6 +12,9 @@ describe('preferences', () => {
       lockTimeoutMs: 5 * 60 * 1000,
       galleryViews: {},
       themeMode: 'system',
+      galleryColumns: 3,
+      folderArrangement: 'custom',
+      muted: false,
     });
   });
 
@@ -21,6 +25,9 @@ describe('preferences', () => {
         all: { type: 'video', state: 'cloudOnly', sort: 'name-asc' },
       },
       themeMode: 'dark',
+      galleryColumns: 5,
+      folderArrangement: 'newest',
+      muted: true,
     } as const;
     expect(parsePreferences(serializePreferences(preferences))).toEqual(
       preferences,
@@ -59,9 +66,15 @@ describe('preferences', () => {
           lockTimeoutMs: 0,
           galleryViews: 1,
           themeMode: 'neon',
+          galleryColumns: 6,
+          folderArrangement: 'sideways',
         }),
       ),
     ).toEqual({ ...DEFAULT_PREFERENCES, lockTimeoutMs: 0 });
+    expect(parsePreferences(JSON.stringify({ galleryColumns: 4 }))).toEqual({
+      ...DEFAULT_PREFERENCES,
+      galleryColumns: 4,
+    });
     expect(parsePreferences(JSON.stringify({ themeMode: 'light' }))).toEqual({
       ...DEFAULT_PREFERENCES,
       themeMode: 'light',
@@ -73,5 +86,15 @@ describe('preferences', () => {
     expect(lockTimeoutLabel(60 * 1000)).toBe('1 minute');
     expect(lockTimeoutLabel(5 * 60 * 1000)).toBe('5 minutes');
     expect(lockTimeoutLabel(15 * 60 * 1000)).toBe('15 minutes');
+  });
+
+  it('steps one column per pinch within 3 to 5', () => {
+    expect(columnsAfterPinch(4, 1.3)).toBe(3);
+    expect(columnsAfterPinch(3, 1.3)).toBe(3);
+    expect(columnsAfterPinch(3, 0.7)).toBe(4);
+    expect(columnsAfterPinch(4, 0.7)).toBe(5);
+    expect(columnsAfterPinch(5, 0.7)).toBe(5);
+    expect(columnsAfterPinch(4, 1.1)).toBe(4);
+    expect(columnsAfterPinch(4, 0.9)).toBe(4);
   });
 });

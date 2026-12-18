@@ -71,7 +71,7 @@ test('the recovery key unlocks with a new password and the password path comes b
   await enter('New vault password', 'new password long');
   await enter('Confirm new password', 'another password long');
   await press('Recover vault');
-  expect(texts()).toContain('New passwords do not match');
+  expect(texts()).toContain('Passwords do not match.');
   expect(onRecovery).not.toHaveBeenCalled();
 
   await enter('Confirm new password', 'new password long');

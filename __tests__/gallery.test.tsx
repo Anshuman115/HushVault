@@ -1,13 +1,22 @@
 import React from 'react';
-import { BackHandler, Dimensions, StyleSheet } from 'react-native';
+import { BackHandler, Dimensions, StyleSheet, Vibration } from 'react-native';
+import {
+  GestureDetector,
+  PanGesture,
+  PinchGesture,
+  State,
+} from 'react-native-gesture-handler';
+import { fireGestureHandler } from 'react-native-gesture-handler/jest-utils';
 import {
   act,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react-native';
 import { NavigationContext } from '@react-navigation/native';
+import type { GalleryScope } from '../src/domain/galleryView';
 import type { RemovalResult } from '../src/domain/removalResult';
 import { VaultScreen } from '../src/screens/VaultScreen';
 import { ToastProvider } from '../src/components/Toast';
@@ -15,9 +24,13 @@ import { pickMedia } from '../src/platform/mediaPicker';
 import * as cloud from './support/fakeCloudVault';
 import * as library from './support/fakeLocalLibrary';
 import {
+  addMediaStoreOriginal,
   addSource,
+  declineDeleteRequests,
+  deleteRequestsMade,
   listLibrary,
   resetLibrary,
+  seedFolder,
   seedItem,
 } from './support/fakeLocalLibrary';
 
@@ -78,12 +91,12 @@ afterEach(() => {
 
 async function renderGallery(
   onOpen = jest.fn(),
-  folderId: string | null = null,
+  scope: GalleryScope = { kind: 'all' },
 ) {
   render(
     <NavigationContext.Provider value={navigation}>
       <ToastProvider>
-        <VaultScreen folderId={folderId} onBack={onBack} onOpen={onOpen} />
+        <VaultScreen scope={scope} onBack={onBack} onOpen={onOpen} />
       </ToastProvider>
     </NavigationContext.Provider>,
   );
@@ -113,6 +126,12 @@ async function press(label: string | RegExp) {
   });
 }
 
+async function pressText(text: string) {
+  await act(async () => {
+    fireEvent.press(screen.getByText(text));
+  });
+}
+
 async function filterBy(label: string) {
   await act(async () => {
     fireEvent.press(screen.getByRole('radio', { name: label }));
@@ -123,6 +142,39 @@ async function longPress(label: string) {
   await act(async () => {
     fireEvent(screen.getByLabelText(label), 'longPress');
   });
+}
+
+function gridGestures() {
+  const { gestures } = screen.UNSAFE_getByType(GestureDetector).props
+    .gesture as unknown as { gestures: [PinchGesture, PanGesture] };
+  return { pinch: gestures[0], pan: gestures[1] };
+}
+
+async function pinchBy(scale: number) {
+  await act(async () => {
+    fireGestureHandler<PinchGesture>(gridGestures().pinch, [
+      { state: State.BEGAN, scale: 1 },
+      { state: State.ACTIVE, scale: 1 },
+      { scale },
+      { state: State.END, scale },
+    ]);
+  });
+}
+
+async function dragAcross(points: Array<[number, number]>) {
+  await act(async () => {
+    fireGestureHandler<PanGesture>(gridGestures().pan, [
+      { state: State.BEGAN, x: points[0][0], y: points[0][1] },
+      { state: State.ACTIVE, x: points[0][0], y: points[0][1] },
+      ...points.slice(1).map(([x, y]) => ({ x, y })),
+      { state: State.END },
+    ]);
+  });
+}
+
+function tileEdge() {
+  return StyleSheet.flatten(screen.getByLabelText('Photo: p1.jpg').props.style)
+    .width as number;
 }
 
 async function arrange(option: string) {
@@ -171,6 +223,85 @@ describe('adding media', () => {
     expect(screen.getByText('2 added, 1 skipped')).toBeTruthy();
   });
 
+  describe('deleting the originals', () => {
+    beforeEach(async () => {
+      addSource('content://a', { name: 'a.jpg', kind: 'photo', digest: 'da' });
+      addSource('content://b', { name: 'b.mp4', kind: 'video', digest: 'db' });
+      jest
+        .mocked(pickMedia)
+        .mockResolvedValueOnce(['content://a', 'content://b']);
+      await renderGallery();
+      await press('Add media');
+    });
+
+    test('an import offers to delete the originals and Keep deletes nothing', async () => {
+      expect(
+        screen.getByText('Delete 2 originals from your phone?'),
+      ).toBeTruthy();
+
+      await press('Keep');
+
+      expect(deleteRequestsMade()).toEqual([]);
+      expect(
+        screen.queryByText('Delete 2 originals from your phone?'),
+      ).toBeNull();
+    });
+
+    test('Delete makes one request and reports the originals that could not be mapped', async () => {
+      addMediaStoreOriginal('content://a');
+
+      await press('Delete');
+
+      expect(deleteRequestsMade()).toEqual([['content://a', 'content://b']]);
+      expect(
+        screen.getByText('1 original deleted, 1 not deleted'),
+      ).toBeTruthy();
+    });
+
+    test('declining the Android confirmation keeps the originals', async () => {
+      addMediaStoreOriginal('content://a');
+      declineDeleteRequests();
+
+      await press('Delete');
+
+      expect(screen.getByText('Originals kept')).toBeTruthy();
+    });
+  });
+
+  test('only the files that are in the vault are offered for deletion', async () => {
+    addSource('content://a', { name: 'a.jpg', kind: 'photo', digest: 'da' });
+    addSource('content://b', { name: 'b.mp4', kind: 'video', digest: 'db' });
+    addMediaStoreOriginal('content://a');
+    addMediaStoreOriginal('content://b');
+    addMediaStoreOriginal('content://unreadable');
+    jest
+      .mocked(pickMedia)
+      .mockResolvedValueOnce([
+        'content://a',
+        'content://unreadable',
+        'content://b',
+      ]);
+    await renderGallery();
+    await press('Add media');
+
+    expect(
+      screen.getByText('Delete 2 originals from your phone?'),
+    ).toBeTruthy();
+
+    await press('Delete');
+
+    expect(deleteRequestsMade()).toEqual([['content://a', 'content://b']]);
+  });
+
+  test('nothing is offered when the import added nothing', async () => {
+    jest.mocked(pickMedia).mockResolvedValueOnce(['content://missing']);
+    await renderGallery();
+    await press('Add media');
+
+    expect(screen.getByText('0 added, 1 skipped')).toBeTruthy();
+    expect(screen.queryByText(/from your phone\?/)).toBeNull();
+  });
+
   test('cancelling the picker changes nothing', async () => {
     seedItem({ id: 'one', name: 'one.jpg' });
     await renderGallery();
@@ -180,6 +311,61 @@ describe('adding media', () => {
 
     expect(tiles()).toEqual(['Photo: one.jpg']);
     expect(screen.queryByText(/added/)).toBeNull();
+  });
+});
+
+describe('grid size', () => {
+  beforeEach(() => {
+    seedItem({ id: 'p1', name: 'p1.jpg' });
+    seedItem({ id: 'p2', name: 'p2.jpg' });
+  });
+
+  async function savedColumns() {
+    return JSON.parse(mockPreferencesFile!).galleryColumns;
+  }
+
+  test('pinching steps one column at a time between 3 and 5 and is remembered', async () => {
+    await renderGallery();
+    const original = tileEdge();
+
+    await pinchBy(1.3);
+    expect(tileEdge()).toBe(original);
+    expect(mockPreferencesFile).toBeNull();
+
+    await pinchBy(1.05);
+    expect(tileEdge()).toBe(original);
+
+    await pinchBy(0.7);
+    await waitFor(async () => expect(await savedColumns()).toBe(4));
+    expect(tileEdge()).toBeLessThan(original);
+    const four = tileEdge();
+
+    await pinchBy(0.7);
+    await waitFor(async () => expect(await savedColumns()).toBe(5));
+    expect(tileEdge()).toBeLessThan(four);
+    const five = tileEdge();
+    await pinchBy(0.7);
+    expect(tileEdge()).toBe(five);
+
+    await pinchBy(1.3);
+    await waitFor(async () => expect(await savedColumns()).toBe(4));
+    expect(tileEdge()).toBe(four);
+  });
+
+  test('the saved column count applies to every gallery and a pinch keeps the selection', async () => {
+    seedFolder('f', 'Trip', ['p1', 'p2']);
+    mockPreferencesFile = JSON.stringify({ galleryColumns: 4 });
+    await renderGallery(jest.fn(), { kind: 'folder', id: 'f' });
+    const four = tileEdge();
+    expect(four).toBeLessThan(
+      Math.floor((Dimensions.get('window').width - 4) / 3),
+    );
+
+    await longPress('Photo: p1.jpg');
+    await pinchBy(1.3);
+
+    expect(tileEdge()).toBeGreaterThan(four);
+    expect(screen.getByText('1 selected · 1 KB')).toBeTruthy();
   });
 });
 
@@ -196,12 +382,14 @@ describe('layout', () => {
 
   test.each([
     [360, 3, 118],
+    [360, 4, 88],
     [720, 5, 142],
   ])(
-    'a %idp wide window lays tiles out in %i square columns',
+    'a %idp wide window with %i saved columns lays tiles out in square columns',
     async (width, columns, edge) => {
       const original = Dimensions.get('window');
       act(() => Dimensions.set({ window: { ...original, width } }));
+      mockPreferencesFile = JSON.stringify({ galleryColumns: columns });
       seedItem({ id: 'p', name: 'p.jpg' });
       await renderGallery();
       const tile = StyleSheet.flatten(
@@ -334,6 +522,7 @@ describe('arranging', () => {
 
 describe('selection', () => {
   beforeEach(() => {
+    jest.mocked(Vibration.vibrate).mockClear();
     seedItem({ id: 'p1', name: 'p1.jpg', takenAt: '2024-01-03T00:00:00Z' });
     seedItem({ id: 'p2', name: 'p2.jpg', takenAt: '2024-01-02T00:00:00Z' });
     seedItem({
@@ -348,11 +537,11 @@ describe('selection', () => {
     const { onOpen } = await renderGallery();
 
     await longPress('Photo: p1.jpg');
-    expect(screen.getByText('1 selected')).toBeTruthy();
+    expect(screen.getByText('1 selected · 1 KB')).toBeTruthy();
     await press('Photo: p2.jpg');
-    expect(screen.getByText('2 selected')).toBeTruthy();
+    expect(screen.getByText('2 selected · 2 KB')).toBeTruthy();
     await press('Photo: p1.jpg');
-    expect(screen.getByText('1 selected')).toBeTruthy();
+    expect(screen.getByText('1 selected · 1 KB')).toBeTruthy();
     expect(onOpen).not.toHaveBeenCalled();
 
     await press('Photo: p2.jpg');
@@ -382,13 +571,82 @@ describe('selection', () => {
     await longPress('Photo: p1.jpg');
 
     await press('Select all');
-    expect(screen.getByText('2 selected')).toBeTruthy();
+    expect(screen.getByText('2 selected · 2 KB')).toBeTruthy();
 
     await filterBy('All');
-    expect(screen.getByText('2 selected')).toBeTruthy();
+    expect(screen.getByText('2 selected · 2 KB')).toBeTruthy();
     await filterBy('Videos');
     await press('Select all');
-    expect(screen.getByText('3 selected')).toBeTruthy();
+    expect(screen.getByText('3 selected · 3 KB')).toBeTruthy();
+  });
+
+  test('the bar shows the count and the total size, and follows every toggle and Select all', async () => {
+    seedItem({ id: 'm1', name: 'm1.jpg', size: 1024 * 1024 });
+    seedItem({ id: 'm2', name: 'm2.jpg', size: 1.5 * 1024 * 1024 });
+    await renderGallery();
+
+    await longPress('Photo: m1.jpg');
+    expect(screen.getByText('1 selected · 1.0 MB')).toBeTruthy();
+    await press('Photo: m2.jpg');
+    expect(screen.getByText('2 selected · 2.5 MB')).toBeTruthy();
+    await press('Photo: m1.jpg');
+    expect(screen.getByText('1 selected · 1.5 MB')).toBeTruthy();
+    await press('Select all');
+    expect(screen.getByText('5 selected · 2.5 MB')).toBeTruthy();
+  });
+
+  test('a light vibration marks the start of a selection and each Select all, nothing else', async () => {
+    const vibrate = jest.mocked(Vibration.vibrate);
+    await renderGallery();
+
+    await longPress('Photo: p1.jpg');
+    expect(vibrate).toHaveBeenCalledTimes(1);
+    await press('Photo: p2.jpg');
+    await longPress('Video: v1.mp4');
+    await press('Photo: p2.jpg');
+    expect(vibrate).toHaveBeenCalledTimes(1);
+
+    await press('Select all');
+    expect(vibrate).toHaveBeenCalledTimes(2);
+
+    await press('Clear selection');
+    await longPress('Photo: p1.jpg');
+    expect(vibrate).toHaveBeenCalledTimes(3);
+  });
+
+  test('dragging after a long press selects the tiles between the first and the finger, and lifting keeps selecting', async () => {
+    const vibrate = jest.mocked(Vibration.vibrate);
+    seedItem({ id: 'p3', name: 'p3.jpg', takenAt: '2023-12-31T00:00:00Z' });
+    seedItem({ id: 'p4', name: 'p4.jpg', takenAt: '2023-12-30T00:00:00Z' });
+    await renderGallery();
+    const stride = tileEdge() + 2;
+    // Tiles in order: p1 p2 v1 on the first row, p3 p4 on the second.
+    const at = (column: number, row: number): [number, number] => [
+      column * stride + 5,
+      row * stride + 5,
+    ];
+
+    await longPress('Photo: p1.jpg');
+    await dragAcross([at(0, 0), at(1, 0), at(0, 1), at(1, 1), at(1, 0)]);
+
+    expect(screen.getByText('2 selected · 2 KB')).toBeTruthy();
+    expect(vibrate).toHaveBeenCalledTimes(1);
+    await press('Photo: p4.jpg');
+    expect(screen.getByText('3 selected · 3 KB')).toBeTruthy();
+  });
+
+  test('a drag keeps what was selected before it started', async () => {
+    seedItem({ id: 'p3', name: 'p3.jpg', takenAt: '2023-12-31T00:00:00Z' });
+    await renderGallery();
+    const stride = tileEdge() + 2;
+
+    await longPress('Video: v1.mp4');
+    await dragAcross([
+      [5, 5],
+      [stride + 5, 5],
+    ]);
+
+    expect(screen.getByText('3 selected · 3 KB')).toBeTruthy();
   });
 
   test('the bar offers only actions that apply to something selected', async () => {
@@ -415,6 +673,96 @@ describe('selection', () => {
     expect(isDisabled('Remove from phone')).toBe(false);
     expect(isDisabled('Remove from cloud')).toBe(true);
     expect(isDisabled('Delete')).toBe(true);
+  });
+
+  test('the bar shows the four primary actions and More, which lists the folder actions and Export', async () => {
+    await renderGallery();
+    await longPress('Photo: p1.jpg');
+
+    expect(
+      screen
+        .getAllByRole('button')
+        .map(button => button.props.accessibilityLabel)
+        .filter(label =>
+          [
+            'Upload',
+            'Remove from phone',
+            'Remove from cloud',
+            'Delete',
+            'More',
+            'Add to folder',
+            'Export to phone',
+          ].includes(label),
+        ),
+    ).toEqual([
+      'Upload',
+      'Remove from phone',
+      'Remove from cloud',
+      'Delete',
+      'More',
+    ]);
+
+    await press('More');
+    expect(screen.getByText('Add to folder')).toBeTruthy();
+    expect(screen.getByText('Export to phone')).toBeTruthy();
+    expect(screen.queryByText('Move to folder')).toBeNull();
+    expect(screen.queryByText('Remove from folder')).toBeNull();
+  });
+
+  test('Export to phone saves the items with a local copy, skips Cloud only ones with a count and ends the selection', async () => {
+    seedItem({ id: 'up', name: 'up.jpg', ...connected });
+    seedItem({
+      id: 'away',
+      name: 'away.jpg',
+      state: 'cloudOnly',
+      spaceLabel: 'me',
+    });
+    await renderGallery();
+    await longPress('Photo: p1.jpg');
+    await press('Photo: up.jpg');
+    await press('Photo: away.jpg');
+
+    await press('More');
+    await pressText('Export to phone');
+
+    expect(library.exportedIds()).toEqual(['p1', 'up']);
+    expect(
+      screen.getByText('2 exported to phone, 1 skipped: download first'),
+    ).toBeTruthy();
+    expect(screen.queryByText('3 selected')).toBeNull();
+  });
+
+  test('a failed export reports done and failed with the reason', async () => {
+    library.failExport('p2', 'Not enough storage');
+    await renderGallery();
+    await longPress('Photo: p1.jpg');
+    await press('Photo: p2.jpg');
+
+    await press('More');
+    await pressText('Export to phone');
+
+    expect(library.exportedIds()).toEqual(['p1']);
+    expect(
+      screen.getByText('1 exported to phone, 1 failed: Not enough storage'),
+    ).toBeTruthy();
+  });
+
+  test('Export to phone is disabled when every selected item is Cloud only', async () => {
+    seedItem({
+      id: 'away',
+      name: 'away.jpg',
+      state: 'cloudOnly',
+      spaceLabel: 'me',
+    });
+    await renderGallery();
+    await longPress('Photo: away.jpg');
+
+    await press('More');
+
+    expect(
+      screen.getByRole('button', { name: 'Export to phone' }).props
+        .accessibilityState.disabled,
+    ).toBe(true);
   });
 
   test('Delete on a mixed selection says how many items are skipped and deletes only the eligible ones', async () => {
@@ -487,7 +835,7 @@ describe('selection', () => {
     await press('Cancel');
 
     expect(Object.keys(await states())).toHaveLength(3);
-    expect(screen.getByText('1 selected')).toBeTruthy();
+    expect(screen.getByText('1 selected · 1 KB')).toBeTruthy();
   });
 
   test('Remove from phone with every item eligible runs without a dialog', async () => {
@@ -616,7 +964,7 @@ describe('upload', () => {
     expect(
       screen.getByText('Connect a storage space before uploading.'),
     ).toBeTruthy();
-    expect(screen.getAllByLabelText('On phone')).toHaveLength(3);
+    expect(screen.getAllByLabelText('On this phone')).toHaveLength(3);
   });
 
   test('selected items upload without a dialog and the others stay out', async () => {
@@ -690,7 +1038,7 @@ describe('upload', () => {
     expect(screen.getByText('40%')).toBeTruthy();
     expect(screen.getAllByLabelText('Uploading')).toHaveLength(1);
     expect(screen.getAllByLabelText('Waiting')).toHaveLength(2);
-    expect(screen.queryByLabelText('On phone')).toBeNull();
+    expect(screen.queryByLabelText('On this phone')).toBeNull();
   });
 
   test('a run item that finished uploading shows no mark while the run continues', async () => {
@@ -703,7 +1051,7 @@ describe('upload', () => {
 
     expect(screen.getAllByLabelText('Uploading')).toHaveLength(1);
     expect(screen.getAllByLabelText('Waiting')).toHaveLength(1);
-    expect(screen.queryByLabelText('On phone')).toBeNull();
+    expect(screen.queryByLabelText('On this phone')).toBeNull();
     expect(screen.getByLabelText('Photo: a.jpg')).toBeTruthy();
   });
 
@@ -734,7 +1082,7 @@ describe('upload', () => {
     cloud.finishUploads();
     await poll();
 
-    expect(screen.queryByLabelText('On phone')).toBeNull();
+    expect(screen.queryByLabelText('On this phone')).toBeNull();
     expect(screen.getByText('3 uploaded')).toBeTruthy();
     expect(screen.queryByText(/Uploading \d of/)).toBeNull();
   });
@@ -748,13 +1096,13 @@ describe('upload', () => {
     await press('Cancel upload');
     await poll();
 
-    expect(screen.getAllByLabelText('On phone')).toHaveLength(2);
+    expect(screen.getAllByLabelText('On this phone')).toHaveLength(2);
     expect(screen.getByText('1 uploaded. Upload cancelled')).toBeTruthy();
 
     await press('Upload all');
     cloud.finishUploads();
     await poll();
-    expect(screen.queryByLabelText('On phone')).toBeNull();
+    expect(screen.queryByLabelText('On this phone')).toBeNull();
   });
 
   test('a run that ended while the screen was gone is summarised once on the next focus', async () => {
@@ -785,7 +1133,7 @@ describe('upload', () => {
     expect(
       screen.getByText('2 uploaded. No storage space has room for c.jpg'),
     ).toBeTruthy();
-    expect(screen.getAllByLabelText('On phone')).toHaveLength(1);
+    expect(screen.getAllByLabelText('On this phone')).toHaveLength(1);
   });
 });
 

@@ -1,3 +1,9 @@
+import {
+  DEFAULT_GALLERY_COLUMNS,
+  GalleryColumns,
+  parseGalleryColumns,
+} from './galleryColumns';
+import { FOLDER_ARRANGEMENTS, FolderArrangement } from './folderOrder';
 import { GalleryView, parseViews } from './galleryView';
 
 export const DEFAULT_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
@@ -27,15 +33,24 @@ export const THEME_MODE_LABELS: Record<ThemeMode, string> = {
 
 export type Preferences = {
   lockTimeoutMs: number;
-  /** The view of each gallery, by folder id or `ALL_ITEMS_KEY`; a gallery without an entry uses `DEFAULT_VIEW`. */
+  /** The view of each gallery, by `viewKey`; a gallery without an entry uses `DEFAULT_VIEW`. */
   galleryViews: Record<string, GalleryView>;
   themeMode: ThemeMode;
+  /** Tiles per row, shared by every gallery. */
+  galleryColumns: GalleryColumns;
+  /** How the folders are arranged on home. */
+  folderArrangement: FolderArrangement;
+  /** Videos play without sound; shared by every video. */
+  muted: boolean;
 };
 
 export const DEFAULT_PREFERENCES: Preferences = {
   lockTimeoutMs: DEFAULT_LOCK_TIMEOUT_MS,
   galleryViews: {},
   themeMode: 'system',
+  galleryColumns: DEFAULT_GALLERY_COLUMNS,
+  folderArrangement: 'custom',
+  muted: false,
 };
 
 export function parsePreferences(raw: string | null): Preferences {
@@ -54,6 +69,13 @@ export function parsePreferences(raw: string | null): Preferences {
       themeMode: THEME_MODES.includes(value.themeMode as ThemeMode)
         ? (value.themeMode as ThemeMode)
         : DEFAULT_PREFERENCES.themeMode,
+      galleryColumns: parseGalleryColumns(value.galleryColumns),
+      folderArrangement: FOLDER_ARRANGEMENTS.includes(
+        value.folderArrangement as FolderArrangement,
+      )
+        ? (value.folderArrangement as FolderArrangement)
+        : DEFAULT_PREFERENCES.folderArrangement,
+      muted: value.muted === true,
     };
   } catch {
     return DEFAULT_PREFERENCES;

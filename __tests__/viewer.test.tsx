@@ -5,6 +5,8 @@ import { MediaDetailScreen } from '../src/screens/MediaDetailScreen';
 import { ToastProvider } from '../src/components/Toast';
 import * as cloud from './support/fakeCloudVault';
 import {
+  exportedIds,
+  failExport,
   listLibrary,
   resetLibrary,
   seedFolder,
@@ -22,6 +24,10 @@ jest.mock('../src/platform/cloudVault', () =>
   require('./support/fakeCloudVault'),
 );
 jest.mock('react-native-video', () => 'Video');
+jest.mock('react-native-fs', () => ({
+  DocumentDirectoryPath: '/documents',
+  exists: async () => false,
+}));
 
 const WIDTH = 400;
 const uploaded = {
@@ -34,6 +40,7 @@ const ACTIONS = [
   'Upload',
   'Remove from phone',
   'Remove from cloud',
+  'Export to phone',
   'Delete from both',
 ];
 
@@ -59,12 +66,16 @@ async function settle() {
   });
 }
 
-async function renderViewer(id: string, ids: string[]) {
+async function renderViewer(
+  id: string,
+  ids: string[],
+  folderId: string | null = null,
+) {
   const goBack = jest.fn();
-  render(
+  const { unmount } = render(
     <ToastProvider>
       <MediaDetailScreen
-        route={{ params: { id, ids } } as never}
+        route={{ params: { id, ids, folderId } } as never}
         navigation={{ goBack } as never}
       />
     </ToastProvider>,
@@ -76,7 +87,7 @@ async function renderViewer(id: string, ids: string[]) {
     });
   });
   await settle();
-  return { goBack };
+  return { goBack, unmount };
 }
 
 async function press(label: string) {
@@ -84,6 +95,12 @@ async function press(label: string) {
     fireEvent.press(screen.getByLabelText(label));
   });
   await settle();
+}
+
+async function typeName(name: string) {
+  await act(async () => {
+    fireEvent.changeText(screen.getByLabelText('Name'), name);
+  });
 }
 
 async function pressText(text: string) {
@@ -155,6 +172,67 @@ describe('actions', () => {
     expect(screen.getByText('1 item added to Trips')).toBeTruthy();
   });
 
+  test('Move to folder is offered only when opened from a folder, moves the shown item and can be undone', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedItem({ id: 'b', name: 'b.jpg' });
+    seedFolder('trips', 'Trips', ['a', 'b']);
+    seedFolder('pets', 'Pets', ['b']);
+    const all = await renderViewer('b', ['a', 'b']);
+    await press('More');
+    expect(screen.queryByText('Move to folder')).toBeNull();
+    all.unmount();
+
+    await renderViewer('b', ['a', 'b'], 'trips');
+    await press('More');
+    await pressText('Move to folder');
+    expect(screen.queryByText('2 items')).toBeNull();
+    await pressText('Pets');
+
+    let folders = (await listLibrary()).folders;
+    expect(folders.map(folder => folder.itemIds)).toEqual([['a'], ['b']]);
+    expect(screen.getByText('1 item moved to Pets')).toBeTruthy();
+
+    await press('Undo');
+
+    folders = (await listLibrary()).folders;
+    expect(folders.map(folder => [...folder.itemIds].sort())).toEqual([
+      ['a', 'b'],
+      ['b'],
+    ]);
+    expect(screen.getByText('Undone')).toBeTruthy();
+  });
+
+  test('Undo after Add to folder from the viewer removes the item again', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedFolder('trips', 'Trips');
+    await renderViewer('a', ['a']);
+    await press('More');
+    await pressText('Add to folder');
+    await pressText('Trips');
+    expect((await listLibrary()).folders[0].itemIds).toEqual(['a']);
+
+    await press('Undo');
+    expect((await listLibrary()).folders[0].itemIds).toEqual([]);
+    expect(screen.getByText('Undone')).toBeTruthy();
+  });
+
+  test('Set as folder cover is offered only when opened from a folder and sets that folder cover', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedItem({ id: 'b', name: 'b.jpg' });
+    seedFolder('trips', 'Trips', ['a', 'b']);
+    const all = await renderViewer('b', ['a', 'b']);
+    await press('More');
+    expect(screen.queryByText('Set as folder cover')).toBeNull();
+    all.unmount();
+
+    await renderViewer('b', ['a', 'b'], 'trips');
+    await press('More');
+    await pressText('Set as folder cover');
+
+    expect((await listLibrary()).folders[0].coverId).toBe('b');
+    expect(screen.getByText('Folder cover set')).toBeTruthy();
+  });
+
   test('the More sheet lists only the actions that apply to the item', async () => {
     seedItem({ id: 'p', name: 'p.jpg' });
     seedItem({ id: 'u', name: 'u.jpg', ...uploaded });
@@ -167,7 +245,11 @@ describe('actions', () => {
     await renderViewer('p', ['p', 'u', 'c']);
 
     await press('More');
-    expect(offered()).toEqual(['Upload', 'Delete from both']);
+    expect(offered()).toEqual([
+      'Upload',
+      'Export to phone',
+      'Delete from both',
+    ]);
     await press('Close');
 
     await swipeTo(1);
@@ -175,6 +257,7 @@ describe('actions', () => {
     expect(offered()).toEqual([
       'Remove from phone',
       'Remove from cloud',
+      'Export to phone',
       'Delete from both',
     ]);
     await press('Close');
@@ -182,6 +265,29 @@ describe('actions', () => {
     await swipeTo(2);
     await press('More');
     expect(offered()).toEqual(['Delete from both']);
+  });
+
+  test('Export to phone from More saves the shown item and reports it', async () => {
+    seedItem({ id: 'u', name: 'u.jpg', ...uploaded });
+    await renderViewer('u', ['u']);
+
+    await press('More');
+    await pressText('Export to phone');
+
+    expect(exportedIds()).toEqual(['u']);
+    expect(screen.getByText('1 exported to phone')).toBeTruthy();
+  });
+
+  test('a failed export from More shows the reason', async () => {
+    seedItem({ id: 'p', name: 'p.jpg' });
+    failExport('p', 'Not enough storage');
+    await renderViewer('p', ['p']);
+
+    await press('More');
+    await pressText('Export to phone');
+
+    expect(exportedIds()).toEqual([]);
+    expect(screen.getByText('1 failed: Not enough storage')).toBeTruthy();
   });
 
   test('with two storage spaces Upload asks where and passes the chosen space', async () => {
@@ -335,6 +441,78 @@ describe('actions', () => {
     expect((await listLibrary()).items[0].state).toBe('cloudOnly');
     expect(screen.getByText('1 removed from phone')).toBeTruthy();
     expect(screen.getByLabelText('Download')).toBeTruthy();
+    expect(screen.getByLabelText('Cloud only')).toBeTruthy();
+    expect(screen.queryByLabelText('On phone and in cloud')).toBeNull();
+  });
+});
+
+describe('storage state in the bar', () => {
+  test('shows where the item is and says it in a toast when tapped', async () => {
+    seedItem({ id: 'p', name: 'p.jpg' });
+    seedItem({ id: 'u', name: 'u.jpg', ...uploaded });
+    seedItem({ id: 'c', name: 'c.jpg', state: 'cloudOnly' });
+    await renderViewer('p', ['p', 'u', 'c']);
+    expect(screen.getByLabelText('On this phone')).toBeTruthy();
+
+    await press('On this phone');
+    expect(screen.getAllByText('On this phone')).toHaveLength(1);
+
+    await swipeTo(1);
+    expect(screen.getByLabelText('On phone and in cloud')).toBeTruthy();
+    await swipeTo(2);
+    expect(screen.getByLabelText('Cloud only')).toBeTruthy();
+  });
+});
+
+describe('favourite and rename', () => {
+  test('the heart marks the item as a favourite and toggles back', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    await renderViewer('a', ['a']);
+
+    await press('Add to favourites');
+    expect((await listLibrary()).items[0].favourite).toBe(true);
+    expect(screen.queryByLabelText('Add to favourites')).toBeNull();
+
+    await press('Remove from favourites');
+    expect((await listLibrary()).items[0].favourite).toBe(false);
+    expect(screen.getByLabelText('Add to favourites')).toBeTruthy();
+  });
+
+  test('an item that is already a favourite opens with a filled heart', async () => {
+    seedItem({ id: 'a', name: 'a.jpg', favourite: true });
+    await renderViewer('a', ['a']);
+
+    expect(screen.getByLabelText('Remove from favourites')).toBeTruthy();
+  });
+
+  test('Rename opens with the current name, saves the new one and Details shows it', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    await renderViewer('a', ['a']);
+
+    await press('More');
+    await pressText('Rename');
+    expect(screen.getByLabelText('Name').props.value).toBe('a.jpg');
+    await typeName('  Beach  ');
+    await pressText('Save');
+
+    expect((await listLibrary()).items[0].name).toBe('Beach');
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    await press('Details');
+    expect(screen.getByText('Beach')).toBeTruthy();
+    expect(screen.queryByText('a.jpg')).toBeNull();
+  });
+
+  test('an empty name is refused and the old name is kept', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    await renderViewer('a', ['a']);
+
+    await press('More');
+    await pressText('Rename');
+    await typeName('   ');
+    await pressText('Save');
+
+    expect(screen.getByText('Enter a name')).toBeTruthy();
+    expect((await listLibrary()).items[0].name).toBe('a.jpg');
   });
 });
 

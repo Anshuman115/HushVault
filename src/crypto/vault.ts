@@ -168,6 +168,8 @@ export async function unlockRecovery(
   );
 }
 
+export const PASSWORD_NOT_ACCEPTED = 'Vault password was not accepted';
+
 export async function unlockVault(
   password: string,
   config: VaultConfig,
@@ -182,7 +184,7 @@ export async function unlockVault(
       'hushvault-vault-key',
     );
   } catch {
-    throw new Error('Vault password was not accepted');
+    throw new Error(PASSWORD_NOT_ACCEPTED);
   }
 }
 

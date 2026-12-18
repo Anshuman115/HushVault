@@ -1,10 +1,15 @@
-import { NativeModules } from 'react-native';
+import { DeviceEventEmitter, NativeModules } from 'react-native';
+import type { Rotation } from '../domain/rotation';
 import type { RemovalResult } from '../domain/removalResult';
 import { publishCatalog } from './cloudVault';
+import { withSystemDialog } from './systemDialog';
 
 export type LibraryItem = {
   id: string;
   name: string;
+  favourite: boolean;
+  /** Clockwise degrees a photo is shown turned; the file is unchanged. */
+  rotation: Rotation;
   kind: 'photo' | 'video';
   mimeType: string;
   size: number;
@@ -20,32 +25,90 @@ export type LibraryItem = {
 };
 
 /** An album; an item can be in any number of folders. */
-export type LibraryFolder = { id: string; name: string; itemIds: string[] };
+export type LibraryFolder = {
+  id: string;
+  name: string;
+  itemIds: string[];
+  /** The item shown as the folder's cover; null shows the newest item. */
+  coverId: string | null;
+};
 
 type NativeLocalLibrary = {
   importUris(
     uris: string[],
     folderId: string | null,
-  ): Promise<{ added: LibraryItem[]; skipped: number; failed: number }>;
+  ): Promise<{
+    added: LibraryItem[];
+    stored: string[];
+    skipped: number;
+    failed: number;
+  }>;
+  takeSharedUris(): Promise<string[]>;
+  deleteOriginals(
+    uris: string[],
+  ): Promise<{ deleted: number; notDeleted: number }>;
   list(): Promise<{
     items: LibraryItem[];
     order: string[];
     folders: LibraryFolder[];
   }>;
   setOrder(ids: string[]): Promise<void>;
+  setFavourite(id: string, favourite: boolean): Promise<void>;
+  rotateItem(id: string): Promise<void>;
+  renameItem(id: string, name: string): Promise<void>;
   removeFromPhone(ids: string[]): Promise<RemovalResult>;
+  exportToPhone(ids: string[]): Promise<RemovalResult>;
   createFolder(name: string): Promise<LibraryFolder>;
   renameFolder(id: string, name: string): Promise<void>;
   deleteFolder(id: string): Promise<void>;
   addToFolder(id: string, itemIds: string[]): Promise<void>;
   removeFromFolder(id: string, itemIds: string[]): Promise<void>;
+  moveToFolder(fromId: string, toId: string, itemIds: string[]): Promise<void>;
+  setFolderOrder(ids: string[]): Promise<void>;
+  setFolderCover(id: string, itemId: string): Promise<void>;
 };
 
 const native = NativeModules.LocalLibrary as NativeLocalLibrary;
 
-/** New items go into the folder `folderId` when it is given. */
+/**
+ * New items go into the folder `folderId` when it is given. `stored` lists the picked URIs whose content is in
+ * the vault, added now or already there; unsupported and unreadable ones are not in it.
+ */
 export function importMedia(uris: string[], folderId?: string) {
   return native.importUris(uris, folderId ?? null);
+}
+
+/** The photos and videos other apps shared to HushVault since the last call; they are forgotten once returned. */
+export function takeSharedUris() {
+  return native.takeSharedUris();
+}
+
+/** Calls `listener` when a new share arrives while the app runs; returns the way to stop. */
+export function onSharedUris(listener: () => void) {
+  const subscription = DeviceEventEmitter.addListener(
+    'HushVaultShared',
+    listener,
+  );
+  return () => subscription.remove();
+}
+
+/**
+ * Asks Android to delete the picked originals in one request that the user confirms. Originals that cannot be
+ * mapped to the media store are counted as not deleted; resolves null when the user declines the request.
+ */
+export async function deleteOriginals(uris: string[]) {
+  try {
+    return await withSystemDialog(() => native.deleteOriginals(uris));
+  } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'E_CANCELLED'
+    )
+      return null;
+    throw error;
+  }
 }
 
 export function listLibrary() {
@@ -61,12 +124,34 @@ export function removeFromPhone(ids: string[]) {
   return native.removeFromPhone(ids);
 }
 
-// A folder edit is on the phone once the native call resolves. The cloud copy follows at once when it can; when
+/**
+ * Saves copies of the items with a local copy to Pictures/HushVault (photos) or Movies/HushVault (videos); Cloud only
+ * items are skipped. A copy that fails leaves no file behind. The copies are outside the vault.
+ */
+export function exportToPhone(ids: string[]) {
+  return native.exportToPhone(ids);
+}
+
+// A catalog edit is on the phone once the native call resolves. The cloud copy follows at once when it can; when
 // that fails, the next catalog write sends it, so the failure is not the caller's to handle.
 async function edited<T>(edit: Promise<T>): Promise<T> {
   const result = await edit;
   publishCatalog().catch(() => undefined);
   return result;
+}
+
+export function setFavourite(id: string, favourite: boolean) {
+  return edited(native.setFavourite(id, favourite));
+}
+
+/** Turns a photo 90 degrees clockwise. */
+export function rotateItem(id: string) {
+  return edited(native.rotateItem(id));
+}
+
+/** The name is trimmed and must not be empty. */
+export function renameItem(id: string, name: string) {
+  return edited(native.renameItem(id, name));
 }
 
 /** The name is trimmed and must not be empty. */
@@ -89,4 +174,19 @@ export function addToFolder(id: string, itemIds: string[]) {
 
 export function removeFromFolder(id: string, itemIds: string[]) {
   return edited(native.removeFromFolder(id, itemIds));
+}
+
+/** One edit: the items leave `fromId` and join `toId`; the folders differ. */
+export function moveToFolder(fromId: string, toId: string, itemIds: string[]) {
+  return edited(native.moveToFolder(fromId, toId, itemIds));
+}
+
+/** The order of the folders is the Custom order; `ids` are all the folders, in the new order. */
+export function setFolderOrder(ids: string[]) {
+  return edited(native.setFolderOrder(ids));
+}
+
+/** The item must be in the folder. */
+export function setFolderCover(id: string, itemId: string) {
+  return edited(native.setFolderCover(id, itemId));
 }

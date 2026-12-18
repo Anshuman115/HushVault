@@ -18,8 +18,15 @@ import {
   THEME_MODES,
   lockTimeoutLabel,
 } from '../domain/preferences';
+import {
+  storageSummary,
+  usageLabel,
+  type StorageSummary,
+} from '../domain/storageSummary';
 import { ScreenProps } from '../navigation/types';
 import { listSpaces } from '../platform/cloudVault';
+import { listLibrary } from '../platform/localLibrary';
+import { errorText } from '../domain/errorText';
 
 const lockTimeoutOptions = LOCK_TIMEOUT_OPTIONS_MS.map(value => ({
   value,
@@ -45,12 +52,19 @@ export function SettingsScreen({
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [biometric, setBiometric] = useState(false);
   const [connected, setConnected] = useState<number | null>(null);
+  const [summary, setSummary] = useState<StorageSummary | null>(null);
   const [picker, setPicker] = useState<'timeout' | 'theme' | null>(null);
 
   const loadConnected = useCallback(() => {
     listSpaces()
       .then(spaces => setConnected(spaces.length))
       .catch(() => setConnected(null));
+  }, []);
+
+  const loadSummary = useCallback(() => {
+    listLibrary()
+      .then(library => setSummary(storageSummary(library.items)))
+      .catch(() => setSummary(null));
   }, []);
 
   useEffect(() => {
@@ -65,8 +79,13 @@ export function SettingsScreen({
   // Storage spaces can change on the screen this one opens.
   useEffect(() => {
     loadConnected();
-    return navigation.addListener('focus', loadConnected);
-  }, [navigation, loadConnected]);
+    loadSummary();
+    const removeFocusListener = navigation.addListener('focus', () => {
+      loadConnected();
+      loadSummary();
+    });
+    return removeFocusListener;
+  }, [navigation, loadConnected, loadSummary]);
 
   async function toggleBiometric(value: boolean) {
     try {
@@ -75,11 +94,7 @@ export function SettingsScreen({
       } else await disableBiometricUnlock();
       setBiometric(value);
     } catch (error) {
-      toast(
-        error instanceof Error
-          ? error.message
-          : 'Set up a screen lock on this device first.',
-      );
+      toast(errorText(error, 'Set up a screen lock on this device first.'));
     }
   }
 
@@ -98,6 +113,11 @@ export function SettingsScreen({
             onChange: toggleBiometric,
             disabled: !biometricAvailable,
           }}
+        />
+        <ListRow
+          title="Change password"
+          chevron
+          onPress={() => navigation.navigate('ChangePassword')}
         />
         <ListRow
           title="Auto-lock"
@@ -119,6 +139,18 @@ export function SettingsScreen({
           chevron
           onPress={() => navigation.navigate('StorageSpaces')}
         />
+        {summary && (
+          <>
+            <ListRow title="On this phone" value={usageLabel(summary.phone)} />
+            {summary.spaces.map(space => (
+              <ListRow
+                key={space.label}
+                title={space.label}
+                value={usageLabel(space)}
+              />
+            ))}
+          </>
+        )}
       </ListSection>
       <ListSection title="Appearance">
         <ListRow

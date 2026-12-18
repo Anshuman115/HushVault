@@ -204,11 +204,11 @@ test('the recovery path needs a new password that is long enough and confirmed',
   await enter('New vault password', 'short');
   await enter('Confirm new password', 'short');
   await press('Recover vault');
-  expect(has('Choose a password with at least 10 characters')).toBe(true);
+  expect(has('Use at least 10 characters.')).toBe(true);
 
   await enter('New vault password', 'new password long');
   await press('Recover vault');
-  expect(has('New passwords do not match')).toBe(true);
+  expect(has('Passwords do not match.')).toBe(true);
   expect(openedVault()).toBeNull();
 });
 

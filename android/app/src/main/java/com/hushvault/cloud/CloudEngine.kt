@@ -113,6 +113,12 @@ class CloudEngine(
     writeCatalog(library.state().items)
   }
 
+  /** [publishVault] for a new password, then deletes the old `vault.json` versions the spaces keep, so the old password no longer opens the cloud copy. */
+  fun changeVaultPassword() {
+    publishVault()
+    spaces.forEach { it.deleteOlderVersions("vault.json") }
+  }
+
   /**
    * The space [spaceKey] was just connected: adds its items that are missing from the phone's catalog,
    * then writes the catalog to every connected space so the new one holds it too.
@@ -218,8 +224,8 @@ class CloudEngine(
 
   /**
    * Writes the next rev of the catalog to every connected space; [items] not in the cloud are left out.
-   * The rev, spaces, order and folders are read from the library here, not taken from the caller's earlier
-   * snapshot: a folder edit made while an upload ran must not be overwritten.
+   * The rev, spaces, order, folders and each item's name, favourite and rotation are read from the library here, not taken
+   * from the caller's earlier snapshot: a folder or item edit made while an upload ran must not be overwritten.
    */
   private fun writeCatalog(items: List<CatalogItem>) {
     val connected = spaces.map { it.info }
@@ -227,7 +233,9 @@ class CloudEngine(
     val catalog = synchronized(library) {
       val state = library.state()
       val spacesNow = state.spaces.filter { known -> connected.none { it.key == known.key } } + connected
-      catalogOf(state, items, state.rev + 1, spacesNow).also(library::saveCatalog)
+      val edits = state.items.associateBy { it.id }
+      val current = items.map { item -> edits[item.id]?.let { item.copy(name = it.name, favourite = it.favourite, rotation = it.rotation) } ?: item }
+      catalogOf(state, current, state.rev + 1, spacesNow).also(library::saveCatalog)
     }
     // The rev advanced locally first: a partial publish followed by a retry then never reuses a rev.
     publish(catalog)
@@ -248,7 +256,10 @@ class CloudEngine(
       spaces,
       inCloud,
       state.order.filter { it in ids },
-      state.folders.map { it.copy(itemIds = it.itemIds.filter { id -> id in ids }) },
+      state.folders.map { folder ->
+        val itemIds = folder.itemIds.filter { id -> id in ids }
+        folder.copy(itemIds = itemIds, coverId = folder.coverId?.takeIf { it in itemIds })
+      },
     )
   }
 

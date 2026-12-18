@@ -20,13 +20,13 @@ type GalleryItem = {
   durationMs?: number | null;
 };
 
-function compareText(left: string, right: string): number {
+export function compareText(left: string, right: string): number {
   if (left < right) return -1;
   if (left > right) return 1;
   return 0;
 }
 
-function compareDates(left: string, right: string): number {
+export function compareDates(left: string, right: string): number {
   const leftTime = Date.parse(left);
   const rightTime = Date.parse(right);
   if (Number.isFinite(leftTime) && Number.isFinite(rightTime)) {
@@ -80,6 +80,20 @@ export function sortItems<T extends GalleryItem>(
       return comparison || left.index - right.index;
     })
     .map(value => value.item);
+}
+
+/** `ids` with `id` swapped with its neighbour in `direction`, or null when `id` has no such neighbour. */
+export function moveId(
+  ids: string[],
+  id: string,
+  direction: -1 | 1,
+): string[] | null {
+  const index = ids.indexOf(id);
+  const next = index + direction;
+  if (index < 0 || next < 0 || next >= ids.length) return null;
+  const moved = ids.slice();
+  [moved[index], moved[next]] = [moved[next], moved[index]];
+  return moved;
 }
 
 export function reorderVisible(

@@ -18,6 +18,7 @@ import {
   enableBiometricUnlock,
 } from '../src/domain/vaultSession';
 import { resetCloud, seedSpace } from './support/fakeCloudVault';
+import { resetLibrary, seedItem } from './support/fakeLocalLibrary';
 
 jest.mock('../src/domain/vaultSession', () => ({
   biometricsAreSupported: jest.fn(async () => false),
@@ -27,6 +28,9 @@ jest.mock('../src/domain/vaultSession', () => ({
 }));
 jest.mock('../src/platform/cloudVault', () =>
   require('./support/fakeCloudVault'),
+);
+jest.mock('../src/platform/localLibrary', () =>
+  require('./support/fakeLocalLibrary'),
 );
 let mockPreferencesFile: string | null = null;
 jest.mock('react-native-fs', () => ({
@@ -82,6 +86,7 @@ beforeEach(() => {
   mockPreferencesFile = null;
   focusListeners = [];
   resetCloud();
+  resetLibrary();
   jest.clearAllMocks();
 });
 
@@ -138,6 +143,51 @@ test('Lock now locks the vault', async () => {
   expect(onLock).toHaveBeenCalledTimes(1);
 });
 
+test('storage summary shows phone and catalogued space copies', async () => {
+  seedItem({ id: 'phone', name: 'Phone', size: 3 * 1024 * 1024 });
+  seedItem({
+    id: 'uploaded',
+    name: 'Uploaded',
+    size: 2 * 1024 * 1024,
+    state: 'uploaded',
+    spaceLabel: 'one@example.com',
+  });
+  seedItem({
+    id: 'cloud-only',
+    name: 'Cloud only',
+    size: 4 * 1024 * 1024,
+    state: 'cloudOnly',
+    spaceLabel: 'one@example.com',
+    spaceConnected: false,
+  });
+  seedItem({
+    id: 'other-space',
+    name: 'Other space',
+    size: 1024 * 1024,
+    state: 'uploaded',
+    spaceLabel: 'two@example.com',
+  });
+
+  await renderSettings();
+
+  expect(screen.getByText('On this phone')).toBeTruthy();
+  expect(screen.getByText('6.0 MB · 3 items')).toBeTruthy();
+  expect(screen.getByText('one@example.com')).toBeTruthy();
+  expect(screen.getByText('6.0 MB · 2 items')).toBeTruthy();
+  expect(screen.getByText('two@example.com')).toBeTruthy();
+  expect(screen.getByText('1.0 MB · 1 item')).toBeTruthy();
+});
+
+test('storage summary shows only the phone row when no copies are in spaces', async () => {
+  seedItem({ id: 'phone', name: 'Phone', size: 1024 });
+
+  await renderSettings();
+
+  expect(screen.getByText('On this phone')).toBeTruthy();
+  expect(screen.queryByText('None connected')).toBeTruthy();
+  expect(screen.queryByText('phone@example.com')).toBeNull();
+});
+
 test('storage spaces shows how many accounts are connected and refreshes on return', async () => {
   seedSpace({ label: 'one@example.com' });
   seedSpace({ label: 'two@example.com' });
@@ -150,6 +200,12 @@ test('storage spaces shows how many accounts are connected and refreshes on retu
 
   fireEvent.press(screen.getByText('Storage spaces'));
   expect(navigate).toHaveBeenCalledWith('StorageSpaces');
+});
+
+test('the Change password row opens the Change password screen', async () => {
+  await renderSettings();
+  fireEvent.press(screen.getByText('Change password'));
+  expect(navigate).toHaveBeenCalledWith('ChangePassword');
 });
 
 test('fingerprint unlock is disabled with a hint when the phone has no fingerprint', async () => {

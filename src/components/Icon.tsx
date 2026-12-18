@@ -23,6 +23,7 @@ export type IconName =
   | 'cloud'
   | 'cloudCheck'
   | 'upload'
+  | 'export'
   | 'clock'
   | 'alert'
   | 'cloudUpload'
@@ -31,7 +32,14 @@ export type IconName =
   | 'folder'
   | 'folderPlus'
   | 'folderMinus'
-  | 'filter';
+  | 'folderMove'
+  | 'filter'
+  | 'search'
+  | 'heart'
+  | 'heartFilled'
+  | 'rotate'
+  | 'volume'
+  | 'volumeOff';
 
 type Props = {
   name: IconName;
@@ -188,6 +196,16 @@ export function Icon({
           <Path d="M4.5 18.5h15" {...common} />
         </>
       ) : null}
+      {name === 'export' ? (
+        <>
+          <Path d="M12 14.5v-10" {...common} />
+          <Path d="m7.5 9 4.5-4.5L16.5 9" {...common} />
+          <Path
+            d="M5 13.5v4a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-4"
+            {...common}
+          />
+        </>
+      ) : null}
       {name === 'clock' ? (
         <>
           <Circle cx="12" cy="12" r="8.5" {...common} />
@@ -217,7 +235,10 @@ export function Icon({
           <Path d="M3 3 21 21" {...common} />
         </>
       ) : null}
-      {name === 'folder' || name === 'folderPlus' || name === 'folderMinus' ? (
+      {name === 'folder' ||
+      name === 'folderPlus' ||
+      name === 'folderMinus' ||
+      name === 'folderMove' ? (
         <Path
           d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z"
           {...common}
@@ -227,6 +248,37 @@ export function Icon({
         <Path d="M12 11.5v5M9.5 14h5" {...common} />
       ) : null}
       {name === 'folderMinus' ? <Path d="M9.5 14h5" {...common} /> : null}
+      {name === 'folderMove' ? (
+        <Path d="M9 14h6M12.5 11.5 15 14l-2.5 2.5" {...common} />
+      ) : null}
+      {name === 'heart' || name === 'heartFilled' ? (
+        <Path
+          d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.1a4.3 4.3 0 0 1 7.5 2.7C19.5 15.4 12 20 12 20z"
+          {...common}
+          fill={name === 'heartFilled' ? common.stroke : 'none'}
+        />
+      ) : null}
+      {name === 'search' ? (
+        <>
+          <Circle cx="11" cy="11" r="6.5" {...common} />
+          <Path d="m16 16 4.5 4.5" {...common} />
+        </>
+      ) : null}
+      {name === 'rotate' ? (
+        <>
+          <Path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" {...common} />
+          <Path d="M19.5 4.5v4h-4" {...common} />
+        </>
+      ) : null}
+      {name === 'volume' || name === 'volumeOff' ? (
+        <Path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z" {...common} />
+      ) : null}
+      {name === 'volume' ? (
+        <Path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" {...common} />
+      ) : null}
+      {name === 'volumeOff' ? (
+        <Path d="m15.5 9.5 5 5m0-5-5 5" {...common} />
+      ) : null}
       {name === 'filter' ? (
         <Path d="M4 5.5h16l-6.2 7.2V18l-3.6 1.8v-7.1z" {...common} />
       ) : null}

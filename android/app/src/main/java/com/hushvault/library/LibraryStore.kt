@@ -1,12 +1,14 @@
 package com.hushvault.library
 
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.media.ThumbnailUtils
 import android.net.Uri
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Size
 import android.webkit.MimeTypeMap
@@ -16,6 +18,7 @@ import com.hushvault.cloud.CloudCatalog
 import com.hushvault.cloud.CloudLibrary
 import com.hushvault.cloud.CloudState
 import com.hushvault.cloud.Pending
+import com.hushvault.cloud.RemovalFailure
 import com.hushvault.cloud.RemovalResult
 import com.hushvault.cloud.SpaceInfo
 import com.hushvault.cloud.UploadSession
@@ -44,6 +47,9 @@ private val EXTENSION = Regex("[a-z0-9]{1,8}")
 // Video containers without a real creation date report 1904 or 1970.
 private val EARLIEST_DATE: Instant = Instant.parse("1990-01-01T00:00:00Z")
 
+/** The outcome of importing one file: [item] is new when [added], else the stored item with the same content. */
+data class ImportedItem(val item: StoredItem, val added: Boolean)
+
 data class StoredItem(
   val id: String,
   val name: String,
@@ -58,6 +64,8 @@ data class StoredItem(
   val hasLocalCopy: Boolean = true,
   val spaceKey: String? = null,
   val pending: Pending? = null,
+  val favourite: Boolean = false,
+  val rotation: Int = 0,
 ) {
   fun toJson(): JSONObject = JSONObject()
     .put("id", id)
@@ -75,6 +83,8 @@ data class StoredItem(
     .put("pendingSpaceKey", pending?.spaceKey ?: JSONObject.NULL)
     .put("pendingSessionUrl", pending?.session?.url ?: JSONObject.NULL)
     .put("pendingOffset", pending?.session?.offset ?: JSONObject.NULL)
+    .put("favourite", favourite)
+    .put("rotation", rotation)
 
   companion object {
     fun fromJson(json: JSONObject) = StoredItem(
@@ -93,6 +103,10 @@ data class StoredItem(
       pending = json.stringOrNull("pendingSpaceKey")?.let { key ->
         Pending(key, json.stringOrNull("pendingSessionUrl")?.let { UploadSession(it, json.getLong("pendingOffset")) })
       },
+      // Absent means not a favourite.
+      favourite = json.optBoolean("favourite", false),
+      // Absent means not turned.
+      rotation = json.optInt("rotation", 0),
     )
 
     private fun JSONObject.stringOrNull(name: String) = if (isNull(name)) null else getString(name)
@@ -100,8 +114,8 @@ data class StoredItem(
 }
 
 /**
- * [rev] is that of the last cloud catalog made on this phone or the last folder edit, and [spaces] those of the last
- * cloud catalog; [publishedRev] is the last rev every space received. A folder edit raises [rev] so it is published.
+ * [rev] is that of the last cloud catalog made on this phone or the last folder or item edit, and [spaces] those of the last
+ * cloud catalog; [publishedRev] is the last rev every space received. A folder or item edit raises [rev] so it is published.
  */
 data class StoredCatalog(
   val items: List<StoredItem>,
@@ -153,7 +167,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
     catalog.publishedRev,
     catalog.spaces,
     catalog.items.map {
-      CatalogItem(it.id, it.name, it.kind, it.mimeType, it.size, it.takenAt, it.durationMs, it.spaceKey, it.digest)
+      CatalogItem(it.id, it.name, it.kind, it.mimeType, it.size, it.takenAt, it.durationMs, it.spaceKey, it.digest, it.favourite, it.rotation)
     },
     catalog.order,
     catalog.items.mapNotNull { item -> item.pending?.let { item.id to it } }.toMap(),
@@ -191,12 +205,15 @@ class LibraryStore(private val root: File) : CloudLibrary {
       own.copy(itemIds = own.itemIds + newItems)
     } + catalog.folders
       .filter { remote -> this.catalog.folders.none { it.id == remote.id } }
-      .map { remote -> remote.copy(itemIds = remote.itemIds.filter { it in known || it in addedIds }) }
+      .map { remote ->
+        val itemIds = remote.itemIds.filter { it in known || it in addedIds }
+        remote.copy(itemIds = itemIds, coverId = remote.coverId?.takeIf { it in itemIds })
+      }
     val now = Instant.now().toString()
     val items = added.map {
       StoredItem(
         it.id, it.name, it.kind, it.mimeType, it.size, it.takenAt, now, it.durationMs, it.digest,
-        extensionFor(it.name, it.mimeType), hasLocalCopy = false, spaceKey = it.spaceKey,
+        extensionFor(it.name, it.mimeType), hasLocalCopy = false, spaceKey = it.spaceKey, favourite = it.favourite, rotation = it.rotation,
       )
     }
     save(
@@ -220,6 +237,20 @@ class LibraryStore(private val root: File) : CloudLibrary {
   @Synchronized
   fun renameFolder(id: String, name: String) = editFolder(id) { it.copy(name = cleanName(name)) }
 
+  @Synchronized
+  fun setFavourite(id: String, favourite: Boolean) = editItem(id) { it.copy(favourite = favourite) }
+
+  /** Turns a photo 90 degrees clockwise; the file is not touched. */
+  @Synchronized
+  fun rotateItem(id: String) = editItem(id) {
+    require(it.kind == "photo") { "Only a photo can be rotated" }
+    it.copy(rotation = (it.rotation + 90) % 360)
+  }
+
+  /** The name is trimmed and must not be empty. */
+  @Synchronized
+  fun renameItem(id: String, name: String) = editItem(id) { it.copy(name = cleanName(name)) }
+
   /** Only an empty folder can be deleted. */
   @Synchronized
   fun deleteFolder(id: String) {
@@ -235,7 +266,43 @@ class LibraryStore(private val root: File) : CloudLibrary {
   }
 
   @Synchronized
-  fun removeFromFolder(id: String, itemIds: List<String>) = editFolder(id) { folder -> folder.copy(itemIds = folder.itemIds - itemIds.toSet()) }
+  fun removeFromFolder(id: String, itemIds: List<String>) = editFolder(id) { folder ->
+    folder.copy(itemIds = folder.itemIds - itemIds.toSet(), coverId = folder.coverId?.takeUnless { it in itemIds })
+  }
+
+  /** One edit: the items leave [fromId] and join [toId]; an item already in [toId] stays once. */
+  @Synchronized
+  fun moveToFolder(fromId: String, toId: String, itemIds: List<String>) {
+    require(fromId != toId) { "Choose another folder" }
+    val from = findFolder(fromId)
+    val to = findFolder(toId)
+    val known = catalog.items.map { it.id }.toSet()
+    val moved = itemIds.distinct().filter { it in known }
+    saveFolders(
+      catalog.folders.map {
+        when (it.id) {
+          fromId -> from.copy(itemIds = from.itemIds - moved.toSet(), coverId = from.coverId?.takeUnless { cover -> cover in moved })
+          toId -> to.copy(itemIds = to.itemIds + moved.filter { id -> id !in to.itemIds })
+          else -> it
+        }
+      },
+    )
+  }
+
+  /** [ids] must be the ids of the current folders in the new order; the order of the folders is the Custom order. */
+  @Synchronized
+  fun setFolderOrder(ids: List<String>) {
+    require(ids.size == catalog.folders.size && ids.toSet() == catalog.folders.map { it.id }.toSet()) { "Not the current folders" }
+    val byId = catalog.folders.associateBy { it.id }
+    saveFolders(ids.map { byId.getValue(it) })
+  }
+
+  /** The cover must be an item of the folder. */
+  @Synchronized
+  fun setFolderCover(folderId: String, itemId: String) {
+    require(itemId in findFolder(folderId).itemIds) { "The cover must be in the folder" }
+    editFolder(folderId) { it.copy(coverId = itemId) }
+  }
 
   @Synchronized
   override fun markDownloaded(id: String) = update(id) { it.copy(hasLocalCopy = true) }
@@ -259,9 +326,64 @@ class LibraryStore(private val root: File) : CloudLibrary {
     return RemovalResult(removed.map { it.id }, wanted.filter { it !in removedIds }, emptyList())
   }
 
-  /** Returns the new item, or null when the file is skipped (unsupported or already stored). A [folderId] receives the new item. */
+  /**
+   * Copies the media file of each item of [ids] into Pictures/HushVault (photos) or Movies/HushVault (videos) of the
+   * phone. Items without a local copy are skipped. Not synchronized: a copy of a video is long and must not block
+   * the other store calls. MediaProvider gives a display name that already exists in the folder a numbered one, so
+   * nothing is overwritten.
+   */
+  fun exportToPhone(resolver: ContentResolver, ids: List<String>): RemovalResult {
+    val items = catalog.items
+    val done = mutableListOf<String>()
+    val skipped = mutableListOf<String>()
+    val failed = mutableListOf<RemovalFailure>()
+    for (id in ids.distinct()) {
+      val item = items.firstOrNull { it.id == id }?.takeIf { it.hasLocalCopy }
+      if (item == null) {
+        skipped.add(id)
+        continue
+      }
+      try {
+        exportItem(resolver, item)
+        done.add(id)
+      } catch (e: Exception) {
+        failed.add(RemovalFailure(id, e.message ?: "Could not save to the phone"))
+      }
+    }
+    return RemovalResult(done, skipped, failed)
+  }
+
+  // The row stays pending until the file is complete, and is deleted on failure so no partial file is left.
+  private fun exportItem(resolver: ContentResolver, item: StoredItem) {
+    val photo = item.kind == "photo"
+    val collection = if (photo) {
+      MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    } else {
+      MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    }
+    val values = ContentValues().apply {
+      put(MediaStore.MediaColumns.DISPLAY_NAME, item.name)
+      put(MediaStore.MediaColumns.MIME_TYPE, item.mimeType)
+      put(MediaStore.MediaColumns.RELATIVE_PATH, if (photo) "Pictures/HushVault" else "Movies/HushVault")
+      put(MediaStore.MediaColumns.IS_PENDING, 1)
+    }
+    val uri = resolver.insert(collection, values) ?: throw IOException("The phone refused to create the file")
+    try {
+      val output = resolver.openOutputStream(uri) ?: throw IOException("The phone refused to open the file")
+      output.use { out -> mediaFile(item).inputStream().use { it.copyTo(out) } }
+      resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+    } catch (e: Exception) {
+      resolver.delete(uri, null, null)
+      throw e
+    }
+  }
+
+  /**
+   * Returns the new item, the item that already holds the same content with `added` false, or null when the file
+   * is unsupported. A [folderId] receives the new item.
+   */
   @Synchronized
-  fun importUri(resolver: ContentResolver, uri: Uri, folderId: String? = null): StoredItem? {
+  fun importUri(resolver: ContentResolver, uri: Uri, folderId: String? = null): ImportedItem? {
     val folder = folderId?.let(::findFolder)
     val mimeType = resolver.getType(uri) ?: return null
     val kind = when {
@@ -273,7 +395,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
     val temp = File(tmpDir, newId())
     try {
       val (digest, size) = copyWithDigest(resolver, uri, temp)
-      if (catalog.items.any { it.digest == digest }) return null
+      catalog.items.find { it.digest == digest }?.let { return ImportedItem(it, added = false) }
 
       val now = Instant.now().toString()
       val video = if (kind == "video") readVideoMetadata(temp) else null
@@ -304,7 +426,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
         thumbFile(item).delete()
         throw e
       }
-      return item
+      return ImportedItem(item, added = true)
     } finally {
       temp.delete()
     }
@@ -323,7 +445,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
       catalog.copy(
         items = catalog.items.filter { it.id != id },
         order = catalog.order.filter { it != id },
-        folders = catalog.folders.map { it.copy(itemIds = it.itemIds - id) },
+        folders = catalog.folders.map { it.copy(itemIds = it.itemIds - id, coverId = it.coverId?.takeUnless { cover -> cover == id }) },
       ),
     )
     mediaFile(item).delete()
@@ -336,7 +458,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
   private fun findFolder(id: String): CatalogFolder =
     catalog.folders.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown folder $id")
 
-  private fun cleanName(name: String) = name.trim().also { require(it.isNotEmpty()) { "A folder needs a name" } }
+  private fun cleanName(name: String) = name.trim().also { require(it.isNotEmpty()) { "A name is required" } }
 
   private fun editFolder(id: String, change: (CatalogFolder) -> CatalogFolder) {
     findFolder(id)
@@ -345,6 +467,11 @@ class LibraryStore(private val root: File) : CloudLibrary {
 
   // The rev goes up so the edit is published like any other catalog change.
   private fun saveFolders(folders: List<CatalogFolder>) = save(catalog.copy(folders = folders, rev = catalog.rev + 1))
+
+  private fun editItem(id: String, change: (StoredItem) -> StoredItem) {
+    find(id)
+    save(catalog.copy(items = catalog.items.map { if (it.id == id) change(it) else it }, rev = catalog.rev + 1))
+  }
 
   private fun update(id: String, change: (StoredItem) -> StoredItem) {
     find(id)
@@ -370,7 +497,12 @@ class LibraryStore(private val root: File) : CloudLibrary {
       List(folders.length()) {
         folders.getJSONObject(it).let { folder ->
           val ids = folder.getJSONArray("itemIds")
-          CatalogFolder(folder.getString("id"), folder.getString("name"), List(ids.length()) { index -> ids.getString(index) })
+          CatalogFolder(
+            folder.getString("id"),
+            folder.getString("name"),
+            List(ids.length()) { index -> ids.getString(index) },
+            if (folder.isNull("coverId")) null else folder.getString("coverId"),
+          )
         }
       },
     )
@@ -389,7 +521,9 @@ class LibraryStore(private val root: File) : CloudLibrary {
       )
       .put(
         "folders",
-        JSONArray(next.folders.map { JSONObject().put("id", it.id).put("name", it.name).put("itemIds", JSONArray(it.itemIds)) }),
+        JSONArray(
+          next.folders.map { JSONObject().put("id", it.id).put("name", it.name).put("itemIds", JSONArray(it.itemIds)).put("coverId", it.coverId) },
+        ),
       )
     val temp = File(root, "catalog.json.tmp")
     FileOutputStream(temp).use {

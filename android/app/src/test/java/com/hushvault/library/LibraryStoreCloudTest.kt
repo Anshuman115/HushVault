@@ -219,6 +219,68 @@ class LibraryStoreCloudTest {
   }
 
   @Test
+  fun aFolderOrderAndCoverSurviveRestartAndAreEditsLikeTheOthers() {
+    val store = LibraryStore(root)
+    val a = store.createFolder("A")
+    val b = store.createFolder("B")
+    store.addToFolder(a.id, listOf(ONE, TWO))
+
+    store.setFolderOrder(listOf(b.id, a.id))
+    store.setFolderCover(a.id, TWO)
+
+    val reopened = LibraryStore(root)
+    assertEquals(listOf(CatalogFolder(b.id, "B", emptyList()), CatalogFolder(a.id, "A", listOf(ONE, TWO), TWO)), reopened.catalog.folders)
+    assertEquals(5, reopened.catalog.rev)
+    assertThrows(IllegalArgumentException::class.java) { reopened.setFolderOrder(listOf(a.id)) }
+    assertThrows(IllegalArgumentException::class.java) { reopened.setFolderOrder(listOf(a.id, a.id)) }
+    assertThrows(IllegalArgumentException::class.java) { reopened.setFolderOrder(listOf(a.id, b.id, "other".padEnd(22, 'x'))) }
+    assertThrows(IllegalArgumentException::class.java) { reopened.setFolderCover(a.id, THREE) }
+    assertEquals(listOf(b.id, a.id), LibraryStore(root).catalog.folders.map { it.id })
+  }
+
+  @Test
+  fun moveToFolderIsOneEditThatKeepsItemsAlreadyInTheTargetOnceAndClearsALeavingCover() {
+    val store = LibraryStore(root)
+    val a = store.createFolder("A")
+    val b = store.createFolder("B")
+    store.addToFolder(a.id, listOf(ONE, TWO, THREE))
+    store.addToFolder(b.id, listOf(TWO))
+    store.setFolderCover(a.id, ONE)
+    val rev = store.catalog.rev
+
+    store.moveToFolder(a.id, b.id, listOf(ONE, TWO, TWO))
+
+    val reopened = LibraryStore(root)
+    assertEquals(rev + 1, reopened.catalog.rev)
+    assertEquals(listOf(CatalogFolder(a.id, "A", listOf(THREE)), CatalogFolder(b.id, "B", listOf(TWO, ONE))), reopened.catalog.folders)
+    assertThrows(IllegalArgumentException::class.java) { reopened.moveToFolder(a.id, a.id, listOf(THREE)) }
+    assertEquals(rev + 1, LibraryStore(root).catalog.rev)
+  }
+
+  @Test
+  fun theCoverIsClearedWhenItsItemLeavesTheFolderOrIsDeletedButNotWhenACopyIsRemoved() {
+    val store = LibraryStore(root)
+    val engine = engine(store)
+    val a = store.createFolder("A")
+    val b = store.createFolder("B")
+    store.addToFolder(a.id, listOf(ONE, TWO, THREE))
+    store.addToFolder(b.id, listOf(TWO))
+    store.setFolderCover(a.id, ONE)
+    store.setFolderCover(b.id, TWO)
+    engine.upload(IDS.toSet(), { false }, { _, _, _ -> })
+
+    engine.removeFromCloud(listOf(ONE))
+    store.removeLocalCopies(listOf(TWO))
+    assertEquals(listOf(ONE, TWO), store.catalog.folders.map { it.coverId })
+
+    store.removeFromFolder(a.id, listOf(ONE))
+    assertEquals(listOf(null, TWO), LibraryStore(root).catalog.folders.map { it.coverId })
+
+    engine.deleteFromBoth(listOf(TWO))
+    assertEquals(listOf(null, null), LibraryStore(root).catalog.folders.map { it.coverId })
+  }
+
+  @Test
   fun deleteFromBothRemovesTheItemFromEveryFolderButRemovingACopyKeepsFolders() {
     val store = LibraryStore(root)
     val engine = engine(store)
@@ -280,6 +342,106 @@ class LibraryStoreCloudTest {
     val restored = LibraryStore(phoneRoot).catalog.folders
     assertEquals(listOf("Trips" to listOf(ONE), "Empty" to emptyList()), restored.map { it.name to it.itemIds })
     assertEquals(trips.id, restored.first().id)
+  }
+
+  @Test
+  fun aFavouriteAndARenameSurviveRestartRaiseTheRevAndAnEmptyNameIsRejected() {
+    val store = LibraryStore(root)
+
+    store.setFavourite(TWO, true)
+    store.renameItem(TWO, "  Beach  ")
+
+    val reopened = LibraryStore(root)
+    assertEquals(listOf(false, true, false), reopened.catalog.items.map { it.favourite })
+    assertEquals("Beach", reopened.catalog.items.first { it.id == TWO }.name)
+    assertEquals(2, reopened.catalog.rev)
+    assertEquals(0, reopened.catalog.publishedRev)
+    assertThrows(IllegalArgumentException::class.java) { reopened.renameItem(TWO, "   ") }
+    assertThrows(IllegalArgumentException::class.java) { reopened.setFavourite("unknown".padEnd(22, 'x'), true) }
+    reopened.setFavourite(TWO, false)
+    assertEquals(listOf(false, false, false), LibraryStore(root).catalog.items.map { it.favourite })
+  }
+
+  @Test
+  fun aNewPhoneRestoresFavouritesAndEditedNamesFromTheCatalog() {
+    val store = LibraryStore(root)
+    store.setFavourite(TWO, true)
+    store.renameItem(TWO, "Beach.jpg")
+    engine(store).upload(IDS.toSet(), { false }, { _, _, _ -> })
+    val phoneRoot = tmp.newFolder("phone")
+
+    engine(LibraryStore(phoneRoot)).open()
+
+    val restored = LibraryStore(phoneRoot).catalog.items
+    assertEquals(listOf("$ONE.jpg", "Beach.jpg", "$THREE.jpg"), restored.map { it.name })
+    assertEquals(listOf(false, true, false), restored.map { it.favourite })
+  }
+
+  @Test
+  fun aFavouriteOrRenameMadeAfterTheUploadStartedIsPublishedByItsCatalogWrite() {
+    val store = LibraryStore(root)
+    val engine = engine(store)
+
+    engine.upload(IDS.toSet(), { false }, { id, sent, total ->
+      if (id == ONE && sent == total) {
+        store.setFavourite(ONE, true)
+        store.renameItem(ONE, "Edited")
+      }
+    })
+
+    val published = CloudCatalog.parse(CloudCrypto.decryptCatalog(key, VAULT, drive.file(VAULT, "catalog.enc")!!.bytes.toByteArray())).items
+    assertEquals(listOf("Edited", "$TWO.jpg", "$THREE.jpg"), published.map { it.name })
+    assertEquals(listOf(true, false, false), published.map { it.favourite })
+  }
+
+  @Test
+  fun aRotationTurnsInQuarterStepsRaisesTheRevAndSurvivesRestartAndRestore() {
+    val store = LibraryStore(root)
+
+    repeat(5) { store.rotateItem(TWO) }
+
+    assertEquals(90, LibraryStore(root).catalog.items.first { it.id == TWO }.rotation)
+    assertEquals(5, store.catalog.rev)
+    repeat(3) { store.rotateItem(TWO) }
+    assertEquals(listOf(0, 0, 0), LibraryStore(root).catalog.items.map { it.rotation })
+    store.rotateItem(TWO)
+    engine(store).upload(IDS.toSet(), { false }, { _, _, _ -> })
+    val phoneRoot = tmp.newFolder("phone")
+
+    engine(LibraryStore(phoneRoot)).open()
+
+    assertEquals(listOf(0, 90, 0), LibraryStore(phoneRoot).catalog.items.map { it.rotation })
+  }
+
+  @Test
+  fun aVideoCannotBeRotated() {
+    val videoRoot = tmp.newFolder("videos")
+    File(videoRoot, "catalog.json").writeText(
+      JSONObject()
+        .put("version", 1)
+        .put("items", JSONArray(listOf(StoredItem(ONE, "a.mp4", "video", "video/mp4", 1, "2024-05-01T10:00:00Z", "2024-05-02T10:00:00Z", 1000, sha256Hex(ONE.toByteArray()), "mp4").toJson())))
+        .put("order", JSONArray(listOf(ONE)))
+        .put("rev", 0)
+        .put("publishedRev", 0)
+        .put("spaces", JSONArray())
+        .toString(),
+    )
+
+    assertThrows(IllegalArgumentException::class.java) { LibraryStore(videoRoot).rotateItem(ONE) }
+    assertEquals(0, LibraryStore(videoRoot).catalog.rev)
+  }
+
+  @Test
+  fun aRotationMadeAfterTheUploadStartedIsPublishedByItsCatalogWrite() {
+    val store = LibraryStore(root)
+    val engine = engine(store)
+
+    engine.upload(IDS.toSet(), { false }, { id, sent, total ->
+      if (id == ONE && sent == total) store.rotateItem(ONE)
+    })
+
+    val published = CloudCatalog.parse(CloudCrypto.decryptCatalog(key, VAULT, drive.file(VAULT, "catalog.enc")!!.bytes.toByteArray())).items
+    assertEquals(listOf(90, 0, 0), published.map { it.rotation })
   }
 
   @Test

@@ -15,11 +15,15 @@ jest.mock('../src/platform/secureConfig', () => ({
 jest.mock('../src/platform/cloudVault', () =>
   require('./support/fakeCloudVault'),
 );
+jest.mock('../src/platform/localLibrary', () =>
+  require('./support/fakeLocalLibrary'),
+);
 jest.mock('../src/platform/preferences', () => ({
   loadPreferences: jest.fn().mockResolvedValue({
     lockTimeoutMs: 60000,
     galleryViews: {},
     themeMode: 'system',
+    galleryColumns: 3,
   }),
   savePreferences: jest.fn(),
 }));
@@ -153,6 +157,9 @@ test('the Immediately timeout never locks on a timer while the app is in use', a
     lockTimeoutMs: 0,
     galleryViews: {},
     themeMode: 'system',
+    galleryColumns: 3,
+    folderArrangement: 'custom',
+    muted: false,
   });
   const renderer = await renderUnlocked();
 
