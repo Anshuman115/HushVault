@@ -64,6 +64,22 @@ test('a Cloud only item without a thumbnail loads it as its tile appears', async
   });
 });
 
+test('a remounted tile reuses the thumbnail it already resolved', async () => {
+  const first = await render(item);
+  expect(requestedThumbnails()).toEqual(['one']);
+  expect(first.root.findByType(Image).props.source).toEqual({
+    uri: 'file:///library/thumbs/one.jpg',
+  });
+  await act(async () => first.unmount());
+
+  const second = await render(item);
+
+  expect(requestedThumbnails()).toEqual(['one']);
+  expect(second.root.findByType(Image).props.source).toEqual({
+    uri: 'file:///library/thumbs/one.jpg',
+  });
+});
+
 test('items that cannot or need not load a thumbnail make no request', async () => {
   await render({ ...item, spaceConnected: false });
   await render({ ...item, thumbUri: 'file:///library/thumbs/one.jpg' });
@@ -116,7 +132,7 @@ describe('thumbnail requests to the native module', () => {
     jest.resetModules();
   });
 
-  test('share one in-flight request per item and ask again after it settles', async () => {
+  test('share one in-flight request per item and reuse the resolved uri', async () => {
     const loadThumbnail = jest.fn().mockResolvedValue('file:///t.jpg');
     NativeModules.CloudVault = { loadThumbnail };
     const real = jest.requireActual(
@@ -128,9 +144,50 @@ describe('thumbnail requests to the native module', () => {
       real.loadThumbnail('a'),
       real.loadThumbnail('b'),
     ]);
-    await real.loadThumbnail('a');
+    const again = await real.loadThumbnail('a');
 
-    expect([first, second, other]).toEqual(Array(3).fill('file:///t.jpg'));
-    expect(loadThumbnail.mock.calls).toEqual([['a'], ['b'], ['a']]);
+    expect([first, second, other, again]).toEqual(
+      Array(4).fill('file:///t.jpg'),
+    );
+    expect(loadThumbnail.mock.calls).toEqual([['a'], ['b']]);
+    expect(real.cachedThumbnail('a')).toBe('file:///t.jpg');
+  });
+
+  test('runs at most four native thumbnail loads at once', async () => {
+    const resolvers = new Map<string, (uri: string) => void>();
+    let active = 0;
+    let most = 0;
+    const loadThumbnail = jest.fn(
+      (id: string) =>
+        new Promise<string>(resolve => {
+          active += 1;
+          most = Math.max(most, active);
+          resolvers.set(id, uri => {
+            active -= 1;
+            resolve(uri);
+          });
+        }),
+    );
+    NativeModules.CloudVault = { loadThumbnail };
+    const real = jest.requireActual(
+      '../src/platform/cloudVault',
+    ) as typeof import('../src/platform/cloudVault');
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+    const requests = ids.map(id => real.loadThumbnail(id));
+
+    expect(loadThumbnail.mock.calls.map(call => call[0])).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+    ]);
+    for (const id of ids) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      resolvers.get(id)!(`file:///${id}`);
+    }
+    await Promise.all(requests);
+
+    expect(loadThumbnail.mock.calls.map(call => call[0])).toEqual(ids);
+    expect(most).toBe(4);
   });
 });

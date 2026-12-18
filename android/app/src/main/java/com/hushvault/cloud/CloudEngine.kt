@@ -92,9 +92,12 @@ class CloudEngine(
     library.markDownloaded(id)
   }
 
-  /** Downloads and decrypts the thumbnail of a Cloud only item into its thumbnail file. */
+  /** Downloads and decrypts the thumbnail of a Cloud only item into its thumbnail file, or keeps the one on disk. */
   fun downloadThumbnail(id: String) {
-    fetch(spaceOf(item(library.state(), id)), "thumbs/$id.enc", id, library.thumbFile(id), thumbnail = true)
+    val item = item(library.state(), id)
+    val dest = library.thumbFile(id)
+    if (dest.exists()) return
+    fetch(spaceOf(item), "thumbs/$id.enc", id, dest, thumbnail = true)
   }
 
   /**

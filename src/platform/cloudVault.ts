@@ -148,15 +148,56 @@ export function publishCatalog() {
   return request;
 }
 
-const thumbnails = new Map<string, Promise<string>>();
+const MAX_THUMBNAIL_LOADS = 4;
+const resolvedThumbnails = new Map<string, string>();
+const pendingThumbnails = new Map<string, Promise<string>>();
+const thumbnailQueue: Array<() => void> = [];
+let activeThumbnailLoads = 0;
 
-/** Downloads and decrypts the thumbnail of a Cloud only item and resolves its file URI. One request runs per item. */
-export function loadThumbnail(id: string) {
-  let request = thumbnails.get(id);
-  if (!request) {
-    request = native.loadThumbnail(id).finally(() => thumbnails.delete(id));
-    thumbnails.set(id, request);
+/** The resolved thumbnail URI of an item, or null when it has not loaded yet. */
+export function cachedThumbnail(id: string) {
+  return resolvedThumbnails.get(id) ?? null;
+}
+
+function pumpThumbnailQueue() {
+  while (
+    activeThumbnailLoads < MAX_THUMBNAIL_LOADS &&
+    thumbnailQueue.length > 0
+  ) {
+    activeThumbnailLoads += 1;
+    thumbnailQueue.shift()!();
   }
+}
+
+/** Downloads and decrypts the thumbnail of a Cloud only item and resolves its file URI. At most four native loads run at once. */
+export function loadThumbnail(id: string) {
+  const cached = resolvedThumbnails.get(id);
+  if (cached) return Promise.resolve(cached);
+  const existing = pendingThumbnails.get(id);
+  if (existing) return existing;
+  const request = new Promise<string>((resolve, reject) => {
+    thumbnailQueue.push(() => {
+      native
+        .loadThumbnail(id)
+        .then(
+          uri => {
+            resolvedThumbnails.set(id, uri);
+            pendingThumbnails.delete(id);
+            resolve(uri);
+          },
+          error => {
+            pendingThumbnails.delete(id);
+            reject(error);
+          },
+        )
+        .finally(() => {
+          activeThumbnailLoads -= 1;
+          pumpThumbnailQueue();
+        });
+    });
+  });
+  pendingThumbnails.set(id, request);
+  pumpThumbnailQueue();
   return request;
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { loadThumbnail } from '../platform/cloudVault';
+import { cachedThumbnail, loadThumbnail } from '../platform/cloudVault';
 import { useLocked } from './useLocked';
 import type { LibraryItem } from '../platform/localLibrary';
 
@@ -21,10 +21,25 @@ export function useThumbnailUri(
   fetchThumb: boolean,
 ) {
   const locked = useLocked();
-  const [fetchedUri, setFetchedUri] = useState<string | null>(null);
+  const [fetched, setFetched] = useState<{ id: string; uri: string } | null>(
+    () => {
+      const uri = cachedThumbnail(id);
+      return uri ? { id, uri } : null;
+    },
+  );
+  const fetchedUri = fetched?.id === id ? fetched.uri : cachedThumbnail(id);
   useEffect(() => {
     if (!fetchThumb || locked || fetchedUri) return;
-    loadThumbnail(id).then(setFetchedUri, () => undefined);
+    let active = true;
+    loadThumbnail(id).then(
+      uri => {
+        if (active) setFetched({ id, uri });
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
   }, [fetchThumb, id, locked, fetchedUri]);
   return thumbUri ?? fetchedUri;
 }

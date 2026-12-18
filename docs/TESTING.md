@@ -17,12 +17,12 @@ Kotlin compile check, from `android/`: `./gradlew :app:compileDebugKotlin`. Kotl
 
 - Screens are rendered with `@testing-library/react-native`; native modules are replaced with `jest.mock` fakes.
 - `hushvault-vault-ui.test.tsx` drives import (including duplicates and a cancelled picker), sorting, custom order, opening photos and videos, upload progress and summaries, download, and the remove and delete actions through the in-memory library and cloud fakes.
-- `storage-spaces.test.tsx`, `open-vault.test.tsx` and `cloud-thumbnails.test.tsx` cover connecting and disconnecting accounts, opening an existing vault on a new phone, and Cloud only thumbnails.
+- `storage-spaces.test.tsx`, `open-vault.test.tsx` and `cloud-thumbnails.test.tsx` cover connecting and disconnecting accounts, opening an existing vault on a new phone, and Cloud only thumbnails (cached URIs and the four-load limit).
 - `catalog-publish.test.ts` covers the debounced catalog publish after edits and its flush when the app goes to the background.
 - `recovery-unlock.test.ts` covers unlocking with the recovery key and republishing `vault.json`.
 - `vault.test.ts`, `recovery-key.test.ts` and `recovery-key-export.test.ts` cover key wrapping, wrong passwords, tampered envelopes and the recovery key.
 - Lock behavior, lock preferences and gallery ordering have their own unit tests.
-- Kotlin unit tests (`android/app/src/test`): `CloudCryptoTest` (chunked encryption), `CloudEngineTest` with `FakeDrive` and `FakeLibrary` (upload, resume, download, remove, delete, catalog merge), `GoogleDriveSpaceTest` (Drive requests against a mock web server), `SigV4Test` (AWS published signing examples), `R2SpaceTest` and `R2CloudEngineTest` with `FakeR2` (S3 requests, multipart upload and resume, listings, key and bucket errors), `GoogleAccountTest`, `SpaceStoreTest`, `LibraryStoreCloudTest` (catalog changes for cloud state) and `VaultKdfTest`.
+- Kotlin unit tests (`android/app/src/test`): `CloudCryptoTest` (chunked encryption), `CloudEngineTest` with `FakeDrive` and `FakeLibrary` (upload, resume, download, remove, delete, catalog merge, Cloud only thumbnail disk reuse), `GoogleDriveSpaceTest` (Drive requests against a mock web server), `SigV4Test` (AWS published signing examples), `R2SpaceTest` and `R2CloudEngineTest` with `FakeR2` (S3 requests, multipart upload and resume, listings, key and bucket errors), `GoogleAccountTest`, `SpaceStoreTest`, `LibraryStoreCloudTest` (catalog changes for cloud state) and `VaultKdfTest`.
 
 ## Device-only checks
 

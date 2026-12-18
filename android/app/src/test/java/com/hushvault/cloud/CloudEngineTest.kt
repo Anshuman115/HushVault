@@ -703,6 +703,25 @@ class CloudEngineTest {
   }
 
   @Test
+  fun aThumbnailAlreadyOnThePhoneIsNotDownloadedAgain() {
+    val thumb = bytes(300, 5)
+    library.addItem(itemId("one"), "one.jpg", bytes(1000), thumb = thumb)
+    run(engineAB())
+    val dir = tmp.newFolder()
+    val phone = FakeLibrary(dir)
+    val engine = phoneEngine(phone, space(driveA, "a"))
+    engine.open()
+
+    engine.downloadThumbnail(itemId("one"))
+    val requests = driveA.requests.size
+
+    engine.downloadThumbnail(itemId("one"))
+
+    assertEquals(requests, driveA.requests.size)
+    assertArrayEquals(thumb, phone.thumbFile(itemId("one")).readBytes())
+  }
+
+  @Test
   fun findVaultConfigsReadsEachVaultJsonAndSkipsAnUnfinishedUpload() {
     val first = itemId("vault1")
     val second = itemId("vault2")

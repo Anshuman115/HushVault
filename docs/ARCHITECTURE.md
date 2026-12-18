@@ -63,6 +63,8 @@ Each space holds `HushVault/<vaultId>/` with `items/<id>.enc`, `thumbs/<id>.enc`
 
 Every catalog write takes the rev, spaces, order, folders and each item's name, favourite flag and rotation from the library at write time, so an edit made while an upload runs is in the run's catalog write. After a folder or item edit, `src/platform/localLibrary.ts` marks the catalog dirty and `publishCatalog` sends the stale catalog to the connected spaces about 3 seconds after the last edit, or at once when the app goes to the background or the vault locks, unless an upload runs.
 
+A Cloud only thumbnail downloads once into the item's plain thumbnail file under `thumbs/` in app-private storage; `downloadThumbnail` returns that file without a request when it is already on disk. The TypeScript loader keeps resolved thumbnail URIs in memory, so a remounted tile uses the cached URI, and runs at most four native loads at once.
+
 ## Tests
 
 Jest replaces native modules with fakes. `__tests__/support/fakeLocalLibrary.ts` and `__tests__/support/fakeCloudVault.ts` are in-memory stand-ins for the library and cloud facades used by the screen tests. Kotlin unit tests cover the cloud engine and the stores; see `docs/TESTING.md`.

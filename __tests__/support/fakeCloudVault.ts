@@ -50,6 +50,7 @@ let opened: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
 let published: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
 let passwordChange: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
 let thumbnailRequests: string[] = [];
+let thumbnailCache = new Map<string, string>();
 let catalogPublishCount = 0;
 let removalFailures = new Map<string, string>();
 let removalGate: Promise<void> | null = null;
@@ -64,6 +65,7 @@ export function resetCloud() {
   nextConnectError = null;
   r2Connection = null;
   thumbnailRequests = [];
+  thumbnailCache = new Map();
   catalogPublishCount = 0;
   spaces = [];
   nextConnect = null;
@@ -219,9 +221,15 @@ export async function changeCloudVaultPassword(
   passwordChange = { vaultKey, config };
 }
 
+export function cachedThumbnail(id: string) {
+  return thumbnailCache.get(id) ?? null;
+}
+
 export async function loadThumbnail(id: string) {
   thumbnailRequests.push(id);
-  return `file:///library/thumbs/${id}.jpg`;
+  const uri = `file:///library/thumbs/${id}.jpg`;
+  thumbnailCache.set(id, uri);
+  return uri;
 }
 
 export async function publishCatalog() {
