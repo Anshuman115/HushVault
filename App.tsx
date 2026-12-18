@@ -31,6 +31,7 @@ import { MediaDetailScreen } from './src/screens/MediaDetailScreen';
 import { SearchScreen } from './src/screens/SearchScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { OpenVaultScreen } from './src/screens/OpenVaultScreen';
+import { FingerprintOfferScreen } from './src/screens/FingerprintOfferScreen';
 import { RecoveryKeyScreen } from './src/screens/RecoveryKeyScreen';
 import { StorageSpacesScreen } from './src/screens/StorageSpacesScreen';
 import { ChangePasswordScreen } from './src/screens/ChangePasswordScreen';
@@ -44,6 +45,7 @@ import {
   biometricUnlockIsAvailable,
   createVaultSession,
   saveNewVault,
+  shouldOfferBiometricUnlock,
   unlockVaultSession,
   unlockVaultSessionWithRecovery,
   unlockWithBiometrics,
@@ -83,6 +85,8 @@ function App() {
     session: VaultSession;
     recoveryKey: string;
   } | null>(null);
+  // The session that is being offered fingerprint unlock before Home.
+  const [offerFor, setOfferFor] = useState<VaultSession | null>(null);
   const [opening, setOpening] = useState(false);
   const [locked, setLocked] = useState(false);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
@@ -183,13 +187,18 @@ function App() {
   // The vault is stored only once the user has seen its recovery key.
   async function finishCreate(created: VaultSession) {
     await saveNewVault(created);
+    await start(created);
     setNewVault(null);
-    setLocked(false);
-    setSession(created);
   }
-  function opened(next: VaultSession) {
+  async function opened(next: VaultSession) {
+    await start(next);
     setOpening(false);
+  }
+  // A new, opened or recovered vault offers fingerprint unlock first; a locked one just unlocks.
+  async function start(next: VaultSession) {
+    const offer = await shouldOfferBiometricUnlock().catch(() => false);
     setLocked(false);
+    setOfferFor(offer ? next : null);
     setSession(next);
   }
   async function unlock(password: string) {
@@ -215,8 +224,7 @@ function App() {
     const next = await unlockVaultSessionWithRecovery(recoveryKey, newPassword);
     if (!lockGate.canAccept(attempt, foreground.current))
       throw new Error('Unlock was interrupted. Try again.');
-    setLocked(false);
-    setSession(next);
+    await start(next);
   }
 
   function lock() {
@@ -276,6 +284,11 @@ function App() {
             <WelcomeScreen
               onOpenExisting={() => setOpening(true)}
               onCreate={create}
+            />
+          ) : offerFor === session ? (
+            <FingerprintOfferScreen
+              vaultKey={session.vaultKey}
+              onDone={() => setOfferFor(null)}
             />
           ) : (
             <NavigationContainer ref={navigationRef} theme={navigationTheme}>

@@ -193,6 +193,15 @@ export function biometricUnlockIsEnabled(): Promise<boolean> {
   return platformBiometricUnlockIsEnabled();
 }
 
+/** Fingerprint unlock is worth offering when the phone supports it and it is not on yet. */
+export async function shouldOfferBiometricUnlock(): Promise<boolean> {
+  const [supported, enabled] = await Promise.all([
+    platformBiometricsAreSupported(),
+    platformBiometricUnlockIsEnabled(),
+  ]);
+  return supported && !enabled;
+}
+
 export function biometricUnlockIsAvailable(): Promise<boolean> {
   return platformBiometricUnlockIsAvailable();
 }
