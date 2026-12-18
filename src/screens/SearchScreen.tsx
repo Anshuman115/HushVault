@@ -119,6 +119,7 @@ export function SearchScreen({ onBack, onOpenFolder, onOpenItem }: Props) {
               }`}
               kind={item.kind}
               thumbUri={item.thumbUri}
+              rotation={item.rotation}
               fetchThumb={needsCloudThumbnail(item)}
               durationMs={
                 item.kind === 'video' && item.durationMs !== undefined
