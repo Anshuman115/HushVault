@@ -65,7 +65,7 @@ it('lists matching folders then items and opens the viewer over the results', as
   const { onOpenItem } = await renderSearch();
   type('BEACH');
   expect(screen.getByText('Beach trips')).toBeTruthy();
-  expect(screen.getByText('1 items')).toBeTruthy();
+  expect(screen.getByText('1 item')).toBeTruthy();
   expect(screen.queryByLabelText('Photo: Cat.jpg')).toBeNull();
   fireEvent.press(screen.getByLabelText('Photo: Beach.jpg'));
   expect(onOpenItem).toHaveBeenCalledWith('p1', ['p2', 'p1']);

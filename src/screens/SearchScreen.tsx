@@ -16,6 +16,7 @@ import { ListRow } from '../components/ListRow';
 import { ListSection } from '../components/ListSection';
 import { needsCloudThumbnail } from '../components/useThumbnailUri';
 import { useStyles, useTheme } from '../components/useTheme';
+import { countText } from '../domain/itemActions';
 import { GalleryScope } from '../domain/galleryView';
 import { searchLibrary } from '../domain/search';
 import {
@@ -96,7 +97,7 @@ export function SearchScreen({ onBack, onOpenFolder, onOpenItem }: Props) {
                     <ListRow
                       key={folder.id}
                       title={folder.name}
-                      secondary={`${folder.itemIds.length} items`}
+                      secondary={countText(folder.itemIds.length)}
                       leading={<Icon name="folder" color={colors.textMuted} />}
                       onPress={() =>
                         onOpenFolder({ kind: 'folder', id: folder.id })
