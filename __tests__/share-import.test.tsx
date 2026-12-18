@@ -1,4 +1,5 @@
 import React from 'react';
+import { AppState, AppStateStatus } from 'react-native';
 import {
   act,
   fireEvent,
@@ -134,4 +135,27 @@ test('shares in a row leave one All items gallery above Home', async () => {
   const hidden = { includeHiddenElements: true };
   expect(screen.getAllByText('gallery: all', hidden)).toHaveLength(1);
   expect(screen.getAllByText('home', hidden)).toHaveLength(1);
+});
+
+test('items shared while the lock screen covers the open vault wait for unlock', async () => {
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_, handler) => {
+    const listener = handler as (state: AppStateStatus) => void;
+    listeners.add(listener);
+    return { remove: () => listeners.delete(listener) } as never;
+  });
+  await renderAsync(<App />);
+  await unlock();
+
+  await act(async () => listeners.forEach(listener => listener('background')));
+  await act(async () => {
+    shareUris(['content://a']);
+  });
+  expect(screen.getByText('locked')).toBeTruthy();
+  expect(await itemNames()).toEqual([]);
+
+  await act(async () => listeners.forEach(listener => listener('active')));
+  await unlock();
+  expect(await itemNames()).toEqual(['a.jpg']);
+  jest.restoreAllMocks();
 });

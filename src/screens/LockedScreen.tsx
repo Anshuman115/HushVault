@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  AppState,
   KeyboardAvoidingView,
   ScrollView,
   StyleSheet,
@@ -32,6 +33,24 @@ export function LockedScreen({
   const [recovering, setRecovering] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [foreground, setForeground] = useState(
+    AppState.currentState === 'active',
+  );
+  const prompted = useRef(false);
+
+  useEffect(() => {
+    const state = AppState.addEventListener('change', next =>
+      setForeground(next === 'active'),
+    );
+    return () => state.remove();
+  }, []);
+
+  // The fingerprint prompt cannot show while the app is in the background, so it waits for the user to return.
+  useEffect(() => {
+    if (!biometricAvailable || !foreground || prompted.current) return;
+    prompted.current = true;
+    run(onBiometric);
+  });
 
   async function run(attempt: () => Promise<void>) {
     setBusy(true);

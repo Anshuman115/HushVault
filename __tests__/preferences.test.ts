@@ -10,6 +10,7 @@ describe('preferences', () => {
   it('defaults to five minutes and newest first when nothing is stored', () => {
     expect(parsePreferences(null)).toEqual({
       lockTimeoutMs: 5 * 60 * 1000,
+      lockWhenLeaving: true,
       galleryViews: {},
       themeMode: 'system',
       galleryColumns: 3,
@@ -21,6 +22,7 @@ describe('preferences', () => {
   it('round trips allowed values', () => {
     const preferences = {
       lockTimeoutMs: 0,
+      lockWhenLeaving: false,
       galleryViews: {
         all: { type: 'video', state: 'cloudOnly', sort: 'name-asc' },
       },

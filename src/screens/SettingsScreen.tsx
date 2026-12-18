@@ -43,9 +43,13 @@ export function SettingsScreen({
   session,
   timeoutMs,
   onTimeoutChange,
+  lockWhenLeaving,
+  onLockWhenLeavingChange,
 }: ScreenProps<'Settings'> & {
   timeoutMs: number;
   onTimeoutChange: (timeoutMs: number) => void;
+  lockWhenLeaving: boolean;
+  onLockWhenLeavingChange: (lockWhenLeaving: boolean) => void;
 }) {
   const { mode, setMode } = useTheme();
   const toast = useToast();
@@ -88,6 +92,7 @@ export function SettingsScreen({
   }, [navigation, loadConnected, loadSummary]);
 
   async function toggleBiometric(value: boolean) {
+    if (!session) return;
     try {
       if (value) {
         if (!(await enableBiometricUnlock(session.vaultKey))) return;
@@ -123,6 +128,15 @@ export function SettingsScreen({
           title="Auto-lock"
           value={lockTimeoutLabel(timeoutMs)}
           onPress={() => setPicker('timeout')}
+        />
+        <ListRow
+          title="Lock when leaving the app"
+          secondary="When off, the vault stays open while you use other apps until auto-lock."
+          toggle={{
+            value: lockWhenLeaving,
+            onChange: onLockWhenLeavingChange,
+            disabled: timeoutMs === 0,
+          }}
         />
         <ListRow title="Lock now" onPress={onLock} />
       </ListSection>

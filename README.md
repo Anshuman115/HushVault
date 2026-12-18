@@ -6,7 +6,7 @@ HushVault is a private photo and video vault for Android 14 and later. Media is 
 
 - Create a vault with a password; the recovery key is shown once at the end. On a new phone, open an existing vault from a Google Drive account or a Cloudflare R2 bucket with the password or the recovery key.
 - Unlock with a recovery key, or with Android biometrics when the device and Keystore support it.
-- Auto-lock after a configurable timeout, and whenever the app leaves the foreground.
+- Auto-lock after a configurable timeout, and whenever the app leaves the foreground unless you turn that off in Settings. The lock screen covers the app, so unlocking returns to where you were.
 - Import photos and videos from the Android document picker, or receive them from other apps through Android's Share menu (imported into All items once the vault is unlocked).
 - Store each import as a plain file in app-private storage with a thumbnail, and skip duplicate content (matched by SHA-256). After a picker import you can delete the originals that are in the vault from the phone, through one Android confirmation.
 - Browse the vault from a folders grid with All items and Favourites first. Folders are albums: an item can be in several, and the folders are restored from the cloud catalog on a new phone. Arrange the folders and pick their covers; create, rename and delete folders.
@@ -19,7 +19,7 @@ HushVault is a private photo and video vault for Android 14 and later. Media is 
 - Items show their state: On phone, Uploaded, or Cloud only.
 - Download a Cloud only item again by tapping it.
 - Remove an item from the phone (it stays in the cloud as Cloud only), remove it from the cloud (it stays on the phone), or delete it from both.
-- Settings for the lock timeout, the biometrics toggle, the storage spaces and a storage summary, and Change password.
+- Settings for the lock timeout, locking when leaving the app, the biometrics toggle, the storage spaces and a storage summary, and Change password.
 - Sign release builds with a dedicated, gitignored release keystore.
 
 ## Run

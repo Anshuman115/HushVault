@@ -1,8 +1,9 @@
 import React from 'react';
-import { Image } from 'react-native';
+import { AppState, Image } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { MediaDetailScreen } from '../src/screens/MediaDetailScreen';
 import { ToastProvider } from '../src/components/Toast';
+import { LockedContext } from '../src/components/useLocked';
 import * as cloud from './support/fakeCloudVault';
 import {
   listLibrary,
@@ -139,4 +140,57 @@ test('mute is shared by every video and survives a restart', async () => {
 
   expect(screen.UNSAFE_getByType('Video' as never).props.muted).toBe(true);
   expect(screen.getByLabelText('Unmute')).toBeTruthy();
+});
+
+test('a video pauses while the vault is locked and plays on only if it was playing', async () => {
+  seedItem({ id: 'v', name: 'v.mp4', kind: 'video' });
+  const route = { params: { id: 'v', ids: ['v'], folderId: null } } as never;
+  const viewer = (locked: boolean) => (
+    <LockedContext.Provider value={locked}>
+      <ToastProvider>
+        <MediaDetailScreen
+          route={route}
+          navigation={{ goBack: jest.fn() } as never}
+        />
+      </ToastProvider>
+    </LockedContext.Provider>
+  );
+  const { rerender } = render(viewer(false));
+  await settle();
+  act(() => {
+    fireEvent(screen.root!, 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } },
+    });
+  });
+  await settle();
+  const video = () => screen.UNSAFE_getByType('Video' as never);
+  // The jest AppState mock has no current state; the app is in front when it is 'active'.
+  Object.assign(AppState, { currentState: 'active' });
+
+  expect(video().props.paused).toBe(false);
+  rerender(viewer(true));
+  act(() =>
+    video().props.onPlaybackStateChanged({
+      isPlaying: false,
+      isSeeking: false,
+    }),
+  );
+  expect(video().props.paused).toBe(true);
+  rerender(viewer(false));
+  expect(video().props.paused).toBe(false);
+
+  act(() =>
+    video().props.onPlaybackStateChanged({
+      isPlaying: false,
+      isSeeking: false,
+    }),
+  );
+  rerender(viewer(true));
+  rerender(viewer(false));
+  expect(video().props.paused).toBe(true);
+
+  act(() =>
+    video().props.onPlaybackStateChanged({ isPlaying: true, isSeeking: false }),
+  );
+  expect(video().props.paused).toBe(false);
 });

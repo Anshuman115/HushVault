@@ -58,6 +58,7 @@ const navigation = {
 
 function Host({ onLock }: { onLock: () => void }) {
   const [timeoutMs, setTimeoutMs] = useState(300000);
+  const [lockWhenLeaving, setLockWhenLeaving] = useState(true);
   return (
     <SafeAreaInsetsContext.Provider
       value={{ top: 24, right: 0, bottom: 24, left: 0 }}
@@ -71,6 +72,8 @@ function Host({ onLock }: { onLock: () => void }) {
             onLock={onLock}
             timeoutMs={timeoutMs}
             onTimeoutChange={setTimeoutMs}
+            lockWhenLeaving={lockWhenLeaving}
+            onLockWhenLeavingChange={setLockWhenLeaving}
           />
         </ToastProvider>
       </ThemeProvider>

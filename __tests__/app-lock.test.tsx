@@ -21,6 +21,7 @@ jest.mock('../src/platform/localLibrary', () =>
 jest.mock('../src/platform/preferences', () => ({
   loadPreferences: jest.fn().mockResolvedValue({
     lockTimeoutMs: 60000,
+    lockWhenLeaving: true,
     galleryViews: {},
     themeMode: 'system',
     galleryColumns: 3,
@@ -89,14 +90,21 @@ function texts(renderer: ReactTestRenderer.ReactTestRenderer) {
   return renderer.root.findAllByType(Text).map(node => node.props.children);
 }
 
+function pressLocked(renderer: ReactTestRenderer.ReactTestRenderer) {
+  return ReactTestRenderer.act(async () => {
+    renderer.root
+      .findAllByType(Text)
+      .find(node => node.props.children === 'locked')!
+      .props.onPress();
+  });
+}
+
 async function renderUnlocked() {
   let renderer!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     renderer = mounted = ReactTestRenderer.create(<App />);
   });
-  await ReactTestRenderer.act(async () => {
-    renderer.root.findByType(Text).props.onPress();
-  });
+  await pressLocked(renderer);
   expect(texts(renderer)).toContain('vault open');
   return renderer;
 }
@@ -155,6 +163,7 @@ test('the Immediately timeout never locks on a timer while the app is in use', a
   });
   jest.mocked(loadPreferences).mockResolvedValueOnce({
     lockTimeoutMs: 0,
+    lockWhenLeaving: true,
     galleryViews: {},
     themeMode: 'system',
     galleryColumns: 3,
@@ -177,8 +186,55 @@ test('password unlock succeeds after the vault locked from the background', asyn
   expect(texts(renderer)).toContain('locked');
 
   await ReactTestRenderer.act(async () => emit('active'));
-  await ReactTestRenderer.act(async () => {
-    renderer.root.findByType(Text).props.onPress();
-  });
+  await pressLocked(renderer);
   expect(texts(renderer)).toContain('vault open');
+  expect(texts(renderer)).not.toContain('locked');
+});
+
+const LEAVING_OFF = {
+  lockTimeoutMs: 60000,
+  lockWhenLeaving: false,
+  galleryViews: {},
+  themeMode: 'system',
+  galleryColumns: 3,
+  folderArrangement: 'custom',
+  muted: false,
+} as const;
+
+test('with Lock when leaving off, leaving and returning keeps the vault open', async () => {
+  jest.mocked(loadPreferences).mockResolvedValueOnce(LEAVING_OFF);
+  const renderer = await renderUnlocked();
+
+  await ReactTestRenderer.act(async () => emit('background'));
+  await ReactTestRenderer.act(async () => emit('active'));
+  expect(texts(renderer)).not.toContain('locked');
+});
+
+test('with Lock when leaving off, an absence longer than the timeout locks on return', async () => {
+  jest.useFakeTimers({
+    doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
+  });
+  jest.mocked(loadPreferences).mockResolvedValueOnce(LEAVING_OFF);
+  const renderer = await renderUnlocked();
+
+  await ReactTestRenderer.act(async () => emit('background'));
+  jest.setSystemTime(Date.now() + 30000);
+  await ReactTestRenderer.act(async () => emit('active'));
+  expect(texts(renderer)).not.toContain('locked');
+
+  await ReactTestRenderer.act(async () => emit('background'));
+  jest.setSystemTime(Date.now() + 61000);
+  await ReactTestRenderer.act(async () => emit('active'));
+  expect(texts(renderer)).toContain('locked');
+  jest.useRealTimers();
+});
+
+test('the Immediately timeout locks on leaving even with Lock when leaving off', async () => {
+  jest
+    .mocked(loadPreferences)
+    .mockResolvedValueOnce({ ...LEAVING_OFF, lockTimeoutMs: 0 });
+  const renderer = await renderUnlocked();
+
+  await ReactTestRenderer.act(async () => emit('background'));
+  expect(texts(renderer)).toContain('locked');
 });

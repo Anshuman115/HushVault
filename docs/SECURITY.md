@@ -31,7 +31,7 @@ Remove from cloud and Delete from both send delete requests to Drive for the enc
 
 ## Key storage
 
-The password-derived key exists only during unlock. The vault key exists in memory while the vault is open. While the vault is unlocked the app also gives a copy of the vault key to the Kotlin `CloudSession`, so uploads and downloads can encrypt and decrypt. Locking clears the session, but an upload that is already running keeps its own reference to that copy until the run ends, so a running upload continues after the vault locks. It then holds the vault key in process memory for that time. The optional biometric item is stored through `react-native-keychain`, which delegates to Android Keystore-backed protection. Password fallback is not removed.
+The password-derived key exists only during unlock. The vault key exists in memory while the vault is open; locking sets the app session to null, and the screens, which stay mounted under the lock screen, hold no copy of it. While the vault is unlocked the app also gives a copy of the vault key to the Kotlin `CloudSession`, so uploads and downloads can encrypt and decrypt. Locking clears the session, but an upload that is already running keeps its own reference to that copy until the run ends, so a running upload continues after the vault locks. It then holds the vault key in process memory for that time. The optional biometric item is stored through `react-native-keychain`, which delegates to Android Keystore-backed protection. Password fallback is not removed.
 
 ## Failure behavior
 
