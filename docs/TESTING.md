@@ -18,6 +18,7 @@ Kotlin compile check, from `android/`: `./gradlew :app:compileDebugKotlin`. Kotl
 - Screens are rendered with `@testing-library/react-native`; native modules are replaced with `jest.mock` fakes.
 - `hushvault-vault-ui.test.tsx` drives import (including duplicates and a cancelled picker), sorting, custom order, opening photos and videos, upload progress and summaries, download, and the remove and delete actions through the in-memory library and cloud fakes.
 - `storage-spaces.test.tsx`, `open-vault.test.tsx` and `cloud-thumbnails.test.tsx` cover connecting and disconnecting accounts, opening an existing vault on a new phone, and Cloud only thumbnails.
+- `catalog-publish.test.ts` covers the debounced catalog publish after edits and its flush when the app goes to the background.
 - `recovery-unlock.test.ts` covers unlocking with the recovery key and republishing `vault.json`.
 - `vault.test.ts`, `recovery-key.test.ts` and `recovery-key-export.test.ts` cover key wrapping, wrong passwords, tampered envelopes and the recovery key.
 - Lock behavior, lock preferences and gallery ordering have their own unit tests.

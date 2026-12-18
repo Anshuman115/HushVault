@@ -79,13 +79,25 @@ type NativeCloudVault = {
 
 const native = NativeModules.CloudVault as NativeCloudVault;
 
+// A catalog publish that is still running while the vault locks must keep the native session and its key.
+let sessionGeneration = 0;
+const publishing = new Set<Promise<void>>();
+
 /** Gives the native side the vault key for uploads. The vault config becomes `vault.json` in the cloud. */
 export function setCloudSession(vaultKey: Uint8Array, config: VaultConfig) {
+  sessionGeneration += 1;
   return native.setSession(bytesToBase64(vaultKey), JSON.stringify(config));
 }
 
 export function clearCloudSession() {
-  return native.clearSession();
+  const generation = sessionGeneration;
+  const wait =
+    publishing.size === 0
+      ? Promise.resolve()
+      : Promise.all([...publishing]).then(() => undefined);
+  return wait.then(() => {
+    if (generation === sessionGeneration) return native.clearSession();
+  });
 }
 
 /** The `vault.json` text of every HushVault vault in a connected account. */
@@ -126,7 +138,14 @@ export function changeCloudVaultPassword(
  * without a connected account or while an upload runs, whose own catalog write carries the edit.
  */
 export function publishCatalog() {
-  return native.publishCatalog();
+  const request = native.publishCatalog();
+  const settled = request.then(
+    () => undefined,
+    () => undefined,
+  );
+  publishing.add(settled);
+  settled.then(() => publishing.delete(settled));
+  return request;
 }
 
 const thumbnails = new Map<string, Promise<string>>();

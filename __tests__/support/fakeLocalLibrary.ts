@@ -193,6 +193,8 @@ export function removeItems(
   return result;
 }
 
+export function flushCatalogPublish() {}
+
 export async function setFavourite(id: string, favourite: boolean) {
   setState(id, { favourite });
 }

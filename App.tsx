@@ -62,6 +62,7 @@ import { createLockGeneration } from './src/domain/lockGeneration';
 import { markActivity, msSinceActivity } from './src/domain/activity';
 import { systemDialogIsOpen } from './src/platform/systemDialog';
 import { clearCloudSession, setCloudSession } from './src/platform/cloudVault';
+import { flushCatalogPublish } from './src/platform/localLibrary';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
@@ -117,6 +118,7 @@ function App() {
   // The key leaves memory; Settings can have turned biometrics on or off meanwhile, so re-read them.
   const lock = useCallback(() => {
     Keyboard.dismiss();
+    flushCatalogPublish();
     lockGate.lock();
     setLocked(true);
     setSession(null);

@@ -61,7 +61,7 @@ The cloud package (Kotlin) keeps encrypted copies of items in connected storage 
 
 Each space holds `HushVault/<vaultId>/` with `items/<id>.enc`, `thumbs/<id>.enc`, `catalog.enc` and `vault.json`. The encrypted catalog holds `rev`, `spaces`, the items in the cloud (each with its name, favourite flag and rotation; an item without the flag is not a favourite and one without a rotation is not turned), the custom order and the folders; each folder lists only its items that are in the cloud (and its cover only if that item is), and a catalog without `folders` has none. On a new phone, Open existing vault connects an account, finds the vault ids, unlocks one with the password or recovery key and reads the newest catalog; every item then shows as Cloud only, in the folders the catalog lists.
 
-Every catalog write takes the rev, spaces, order, folders and each item's name, favourite flag and rotation from the library at write time, so an edit made while an upload runs is in the run's catalog write. After a folder or item edit, `publishCatalog` sends the stale catalog to the connected spaces unless an upload runs.
+Every catalog write takes the rev, spaces, order, folders and each item's name, favourite flag and rotation from the library at write time, so an edit made while an upload runs is in the run's catalog write. After a folder or item edit, `src/platform/localLibrary.ts` marks the catalog dirty and `publishCatalog` sends the stale catalog to the connected spaces about 3 seconds after the last edit, or at once when the app goes to the background or the vault locks, unless an upload runs.
 
 ## Tests
 

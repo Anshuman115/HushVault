@@ -1,4 +1,4 @@
-import { DeviceEventEmitter, NativeModules } from 'react-native';
+import { AppState, DeviceEventEmitter, NativeModules } from 'react-native';
 import type { Rotation } from '../domain/rotation';
 import type { RemovalResult } from '../domain/removalResult';
 import { publishCatalog } from './cloudVault';
@@ -132,11 +132,35 @@ export function exportToPhone(ids: string[]) {
   return native.exportToPhone(ids);
 }
 
-// A catalog edit is on the phone once the native call resolves. The cloud copy follows at once when it can; when
-// that fails, the next catalog write sends it, so the failure is not the caller's to handle.
+const PUBLISH_DELAY_MS = 3000;
+let publishTimer: ReturnType<typeof setTimeout> | undefined;
+let publishPending = false;
+
+function scheduleCatalogPublish() {
+  publishPending = true;
+  clearTimeout(publishTimer);
+  publishTimer = setTimeout(flushCatalogPublish, PUBLISH_DELAY_MS);
+}
+
+/** Publishes a pending catalog edit at once, for example when the app goes to the background or the vault locks. */
+export function flushCatalogPublish() {
+  clearTimeout(publishTimer);
+  publishTimer = undefined;
+  if (!publishPending) return;
+  publishPending = false;
+  publishCatalog().catch(() => undefined);
+}
+
+AppState.addEventListener('change', state => {
+  if (state !== 'active') flushCatalogPublish();
+});
+
+// A catalog edit is on the phone once the native call resolves. The cloud copy follows about 3 seconds after the
+// last edit, or at once when the app goes to the background or the vault locks. A publish that fails is sent by
+// the next catalog write, so the failure is not the caller's to handle.
 async function edited<T>(edit: Promise<T>): Promise<T> {
   const result = await edit;
-  publishCatalog().catch(() => undefined);
+  scheduleCatalogPublish();
   return result;
 }
 
