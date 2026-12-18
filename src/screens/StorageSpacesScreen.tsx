@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Dialog } from '../components/Dialog';
 import { Icon } from '../components/Icon';
+import { SpaceIcon } from '../components/SpaceIcon';
 import { ListRow } from '../components/ListRow';
 import { ListSection } from '../components/ListSection';
 import { ScrollPage } from '../components/ScrollPage';
@@ -114,9 +115,7 @@ export function StorageSpacesScreen({
           {spaces.map(storageSpace => (
             <ListRow
               key={storageSpace.key}
-              leading={
-                <Icon name="drive" size={size.icon} color={colors.textMuted} />
-              }
+              leading={<SpaceIcon type={storageSpace.type} />}
               title={storageSpace.label}
               secondary={formatFree(storageSpace.freeBytes)}
               value={
