@@ -51,7 +51,7 @@ export function SearchScreen({ onBack, onOpenFolder, onOpenItem }: Props) {
 
   useFocusEffect(
     useCallback(() => {
-      listLibrary().then(setLibrary);
+      listLibrary().then(setLibrary).catch(noop);
     }, []),
   );
 

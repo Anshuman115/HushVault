@@ -31,6 +31,7 @@ let deleteRequests: string[][] = [];
 
 export function resetLibrary() {
   sharedUris = [];
+  sharedListeners.clear();
   mediaStoreUris = new Set();
   declineDelete = false;
   deleteRequests = [];
@@ -310,6 +311,9 @@ export async function moveToFolder(
   itemIds: string[],
 ) {
   if (fromId === toId) throw new Error('Choose another folder');
+  for (const id of [fromId, toId])
+    if (!folders.some(folder => folder.id === id))
+      throw new Error(`Unknown folder ${id}`);
   await removeFromFolder(fromId, itemIds);
   await addToFolder(toId, itemIds);
 }

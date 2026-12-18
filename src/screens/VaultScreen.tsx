@@ -196,9 +196,11 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
 
   const scopeKey = viewKey(scope);
   useEffect(() => {
-    loadPreferences().then(preferences =>
-      setView(preferences.galleryViews[scopeKey] ?? DEFAULT_VIEW),
-    );
+    loadPreferences()
+      .then(preferences =>
+        setView(preferences.galleryViews[scopeKey] ?? DEFAULT_VIEW),
+      )
+      .catch(() => undefined);
   }, [scopeKey]);
 
   function changeView(changes: Partial<GalleryView>) {
@@ -252,9 +254,9 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   useFocusEffect(
     useCallback(() => {
       refresh();
-      loadPreferences().then(preferences =>
-        setColumns(preferences.galleryColumns),
-      );
+      loadPreferences()
+        .then(preferences => setColumns(preferences.galleryColumns))
+        .catch(() => undefined);
       uploadStatus().then(next => {
         setUpload(next);
         if (!next.running && uploadSummary(next)) showFinishedUpload(next);

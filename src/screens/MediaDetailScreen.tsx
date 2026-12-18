@@ -165,7 +165,7 @@ export function MediaDetailScreen({
 
   function toggleMuted() {
     setMuted(!muted);
-    savePreferences({ muted: !muted });
+    savePreferences({ muted: !muted }).catch(() => undefined);
   }
 
   async function setCover() {
