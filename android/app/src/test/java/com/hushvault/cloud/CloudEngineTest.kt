@@ -752,6 +752,34 @@ class CloudEngineTest {
   }
 
   @Test
+  fun changeVaultPasswordWritesTheNewVaultJsonAndDeletesTheOlderVersionsInEveryConnectedSpace() {
+    library.addItem(itemId("one"), "one.jpg", bytes(100))
+    run(engineAB())
+    library.addItem(itemId("two"), "two.jpg", bytes(100))
+    run(engineAB())
+    for (drive in listOf(driveA, driveB)) assertEquals(2, drive.file(VAULT, "vault.json")!!.revisions.size)
+    val changed = """{"vaultId":"$VAULT","wrappedVaultKey":"new"}""".toByteArray()
+
+    CloudEngine(VAULT, key, changed, library, listOf(space(driveA, "a"), space(driveB, "b")), tempDir).changeVaultPassword()
+
+    for (drive in listOf(driveA, driveB)) {
+      val vaultFile = drive.file(VAULT, "vault.json")!!
+      assertArrayEquals(changed, vaultFile.bytes.toByteArray())
+      assertEquals(1, vaultFile.revisions.size)
+      assertEquals(3, catalog(drive).getLong("rev"))
+    }
+  }
+
+  @Test
+  fun changeVaultPasswordWithNoConnectedSpaceChangesNothing() {
+    library.addItem(itemId("one"), "one.jpg", bytes(100))
+
+    phoneEngine(library).changeVaultPassword()
+
+    assertEquals(0, library.rev)
+  }
+
+  @Test
   fun publishVaultWithNoConnectedSpaceChangesNothing() {
     library.addItem(itemId("one"), "one.jpg", bytes(100))
 

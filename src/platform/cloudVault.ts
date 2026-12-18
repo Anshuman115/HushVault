@@ -45,6 +45,10 @@ type NativeCloudVault = {
   findVaults(spaceKey: string): Promise<string[]>;
   openVault(vaultKeyBase64: string, vaultConfigJson: string): Promise<void>;
   publishVault(vaultKeyBase64: string, vaultConfigJson: string): Promise<void>;
+  changeVaultPassword(
+    vaultKeyBase64: string,
+    vaultConfigJson: string,
+  ): Promise<void>;
   publishCatalog(): Promise<void>;
   loadThumbnail(id: string): Promise<string>;
   listSpaces(): Promise<StorageSpace[]>;
@@ -88,6 +92,21 @@ export function openCloudVault(vaultKey: Uint8Array, config: VaultConfig) {
 /** Writes a changed vault config as `vault.json`, with the catalog, to every connected account; does nothing when none is connected. */
 export function publishCloudVault(vaultKey: Uint8Array, config: VaultConfig) {
   return native.publishVault(bytesToBase64(vaultKey), JSON.stringify(config));
+}
+
+/**
+ * Makes a config with a new password the native session's config and writes it as `vault.json` to every connected
+ * account, then deletes the account's older `vault.json` versions so the old password stops opening the cloud copy.
+ * Rejects while an upload runs.
+ */
+export function changeCloudVaultPassword(
+  vaultKey: Uint8Array,
+  config: VaultConfig,
+) {
+  return native.changeVaultPassword(
+    bytesToBase64(vaultKey),
+    JSON.stringify(config),
+  );
 }
 
 /**

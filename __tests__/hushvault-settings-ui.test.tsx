@@ -202,6 +202,12 @@ test('storage spaces shows how many accounts are connected and refreshes on retu
   expect(navigate).toHaveBeenCalledWith('StorageSpaces');
 });
 
+test('the Change password row opens the Change password screen', async () => {
+  await renderSettings();
+  fireEvent.press(screen.getByText('Change password'));
+  expect(navigate).toHaveBeenCalledWith('ChangePassword');
+});
+
 test('fingerprint unlock is disabled with a hint when the phone has no fingerprint', async () => {
   await renderSettings();
   expect(

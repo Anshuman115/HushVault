@@ -118,6 +118,11 @@ export function SettingsScreen({
           }}
         />
         <ListRow
+          title="Change password"
+          chevron
+          onPress={() => navigation.navigate('ChangePassword')}
+        />
+        <ListRow
           title="Auto-lock"
           value={lockTimeoutLabel(timeoutMs)}
           onPress={() => setPicker('timeout')}

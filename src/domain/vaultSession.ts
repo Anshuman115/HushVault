@@ -7,7 +7,12 @@ import {
 } from '../crypto/vault';
 import { loadVaultConfig, saveVaultConfig } from '../platform/secureConfig';
 import { formatRecoveryKey, parseRecoveryKey } from '../crypto/recovery';
-import { openCloudVault, publishCloudVault } from '../platform/cloudVault';
+import {
+  changeCloudVaultPassword,
+  openCloudVault,
+  publishCloudVault,
+  uploadStatus,
+} from '../platform/cloudVault';
 import {
   biometricsAreSupported as platformBiometricsAreSupported,
   biometricUnlockIsAvailable as platformBiometricUnlockIsAvailable,
@@ -69,6 +74,39 @@ export async function unlockVaultSessionWithRecovery(
   await publishCloudVault(vaultKey, nextConfig);
   await saveVaultConfig(nextConfig);
   return { vaultKey, config: nextConfig };
+}
+
+/**
+ * Wraps the same vault key under [next] with a fresh salt; the recovery key and fingerprint unlock are untouched.
+ * [onChanged] gets the new config as soon as it is saved on this phone, before the cloud copy is updated.
+ */
+export async function changeVaultPassword(
+  current: string,
+  next: string,
+  onChanged: (config: VaultConfig) => void,
+): Promise<void> {
+  if ((await uploadStatus()).running)
+    throw new Error('Wait for the upload to finish.');
+  const config = await loadVaultConfig();
+  if (!config) throw new Error('No vault has been created yet');
+  const vaultKey = await unlockVault(current, config);
+  const nextConfig = await createVaultConfigForKey(
+    next,
+    vaultKey,
+    config.vaultId,
+    config.recovery,
+  );
+  await saveVaultConfig(nextConfig);
+  onChanged(nextConfig);
+  try {
+    await changeCloudVaultPassword(vaultKey, nextConfig);
+  } catch (error) {
+    throw new Error(
+      `Password changed on this phone. Could not update the cloud copy: ${
+        error instanceof Error ? error.message : 'Try again.'
+      }`,
+    );
+  }
 }
 
 /** The first config, among those found in the account, that the secret unlocks. */

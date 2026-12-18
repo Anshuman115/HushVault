@@ -46,6 +46,7 @@ let downloadProgress: DownloadStatus = { receivedBytes: 0, totalBytes: 0 };
 let vaults = new Map<string, string[]>();
 let opened: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
 let published: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
+let passwordChange: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
 let thumbnailRequests: string[] = [];
 let removalFailures = new Map<string, string>();
 let removalGate: Promise<void> | null = null;
@@ -56,6 +57,7 @@ export function resetCloud() {
   vaults = new Map();
   opened = null;
   published = null;
+  passwordChange = null;
   nextConnectError = null;
   thumbnailRequests = [];
   spaces = [];
@@ -80,6 +82,11 @@ export function openedVault() {
 /** What the last publishCloudVault call received. */
 export function publishedVault() {
   return published;
+}
+
+/** What the last changeCloudVaultPassword call received. */
+export function changedPassword() {
+  return passwordChange;
 }
 
 /** Makes the next Connect Google Drive fail as an authorization error does. */
@@ -187,6 +194,14 @@ export async function publishCloudVault(
   config: VaultConfig,
 ) {
   published = { vaultKey, config };
+}
+
+export async function changeCloudVaultPassword(
+  vaultKey: Uint8Array,
+  config: VaultConfig,
+) {
+  requireNoUpload();
+  passwordChange = { vaultKey, config };
 }
 
 export async function loadThumbnail(id: string) {

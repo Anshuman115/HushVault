@@ -25,6 +25,7 @@ import { SettingsScreen } from './src/screens/SettingsScreen';
 import { OpenVaultScreen } from './src/screens/OpenVaultScreen';
 import { RecoveryKeyScreen } from './src/screens/RecoveryKeyScreen';
 import { StorageSpacesScreen } from './src/screens/StorageSpacesScreen';
+import { ChangePasswordScreen } from './src/screens/ChangePasswordScreen';
 import { BrandMark } from './src/components/BrandMark';
 import { ThemeProvider } from './src/components/ThemeProvider';
 import { useStyles, useTheme } from './src/components/useTheme';
@@ -301,6 +302,16 @@ function App() {
                 </Stack.Screen>
                 <Stack.Screen name="StorageSpaces">
                   {props => <StorageSpacesScreen {...props} />}
+                </Stack.Screen>
+                <Stack.Screen name="ChangePassword">
+                  {props => (
+                    <ChangePasswordScreen
+                      {...props}
+                      onPasswordChanged={config =>
+                        setSession({ ...session, config })
+                      }
+                    />
+                  )}
                 </Stack.Screen>
               </Stack.Navigator>
             </NavigationContainer>

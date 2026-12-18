@@ -113,6 +113,12 @@ class CloudEngine(
     writeCatalog(library.state().items)
   }
 
+  /** [publishVault] for a new password, then deletes the old `vault.json` versions the spaces keep, so the old password no longer opens the cloud copy. */
+  fun changeVaultPassword() {
+    publishVault()
+    spaces.forEach { it.deleteOlderVersions("vault.json") }
+  }
+
   /**
    * The space [spaceKey] was just connected: adds its items that are missing from the phone's catalog,
    * then writes the catalog to every connected space so the new one holds it too.
