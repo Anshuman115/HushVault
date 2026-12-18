@@ -15,6 +15,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.net.UnknownHostException
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -58,6 +59,14 @@ data class R2Credential(
 
 fun r2SpaceInfo(credential: R2Credential) = SpaceInfo("r2:${credential.accountId}/${credential.bucket}", "r2", credential.bucket)
 
+/** The size limit of an R2 space; null for any other space. */
+val SpaceRecord.r2LimitBytes: Long?
+  get() = if (info.type == "r2") R2Credential.fromJson(credential).limitBytes else null
+
+/** This R2 space with a new size limit and the same keys. */
+fun SpaceRecord.withR2Limit(limitBytes: Long) =
+  copy(credential = R2Credential.fromJson(credential).copy(limitBytes = limitBytes).toJson())
+
 /**
  * A Cloudflare R2 bucket over the S3 API, signed with [SigV4] (region `auto`), path style, unsigned payloads.
  * Objects live at `HushVault/<vaultId>/...`. Files up to one part are one PUT; larger ones are a multipart
@@ -75,10 +84,18 @@ class R2Space(
 
   /** One signed request that fails with a message the user can act on when the keys or the bucket are wrong. */
   fun verify() {
-    call("GET", null, listOf("list-type" to "2", "max-keys" to "1")).use {
+    // A wrong account id is a host name that does not exist.
+    val response = try {
+      call("GET", null, listOf("list-type" to "2", "max-keys" to "1"))
+    } catch (_: UnknownHostException) {
+      throw IOException("Check the Account ID.")
+    }
+    response.use {
       when {
         it.isSuccessful -> Unit
-        it.code == 401 || it.code == 403 -> throw IOException("Cloudflare rejected these keys.")
+        it.code == 401 -> throw IOException("Cloudflare rejected these keys.")
+        // A token limited to one bucket gets 403 for a bucket it does not cover, whether or not that bucket exists.
+        it.code == 403 -> throw IOException("Cloudflare refused access. Check the keys and that the token covers bucket ${credential.bucket}.")
         it.code == 404 -> throw IOException("Bucket ${credential.bucket} was not found.")
         else -> throw IOException("Cloudflare answered with status ${it.code}.")
       }

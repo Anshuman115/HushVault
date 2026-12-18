@@ -1,5 +1,7 @@
 package com.hushvault.cloud
 
+import okhttp3.Dns
+import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -14,6 +16,8 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.net.InetAddress
+import java.net.UnknownHostException
 import java.util.Random
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -185,7 +189,7 @@ class R2SpaceTest {
     r2.space("vault").verify()
 
     val wrongKeys = assertThrows(IOException::class.java) { r2.space("vault", r2.keys(secret = "wrong")).verify() }
-    assertEquals("Cloudflare rejected these keys.", wrongKeys.message)
+    assertEquals("Cloudflare refused access. Check the keys and that the token covers bucket vault-bucket.", wrongKeys.message)
 
     val noBucket = assertThrows(IOException::class.java) { r2.space("vault", r2.keys(bucket = "gone")).verify() }
     assertEquals("Bucket gone was not found.", noBucket.message)
@@ -193,6 +197,31 @@ class R2SpaceTest {
     r2.fail = { true }
     val broken = assertThrows(IOException::class.java) { r2.space("vault").verify() }
     assertEquals("Cloudflare answered with status 500.", broken.message)
+  }
+
+  @Test
+  fun verifyNamesAnAccountIdThatDoesNotResolve() {
+    val credential = r2.keys()
+    val noHost = OkHttpClient.Builder().dns(object : Dns {
+      override fun lookup(hostname: String): List<InetAddress> = throw UnknownHostException(hostname)
+    }).build()
+    val space = R2Space(r2SpaceInfo(credential), "vault", credential, r2.endpoint(), noHost)
+
+    assertEquals("Check the Account ID.", assertThrows(IOException::class.java) { space.verify() }.message)
+  }
+
+  @Test
+  fun changingTheLimitKeepsTheKeysAndTheSpaceKey() {
+    val credential = R2Credential("acc", "key-id", "very-secret", "bucket", R2_DEFAULT_LIMIT_BYTES)
+    val record = SpaceRecord(r2SpaceInfo(credential), credential.toJson())
+
+    val changed = record.withR2Limit(2_500_000_000L)
+
+    assertEquals(R2_DEFAULT_LIMIT_BYTES, record.r2LimitBytes)
+    assertEquals(2_500_000_000L, changed.r2LimitBytes)
+    assertEquals(record.info, changed.info)
+    assertEquals(credential.copy(limitBytes = 2_500_000_000L), R2Credential.fromJson(changed.credential))
+    assertNull(SpaceRecord(SpaceInfo("gdrive:1", "gdrive", "me@example.com"), "me@example.com").r2LimitBytes)
   }
 
   @Test
