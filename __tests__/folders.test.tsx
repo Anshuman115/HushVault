@@ -161,6 +161,25 @@ async function folderItems(id: string) {
 }
 
 describe('home', () => {
+  test('a library file that cannot be read shows its message and Try again loads it', async () => {
+    const message =
+      'HushVault could not read its library file. Your photos were not touched.';
+    const list = jest
+      .spyOn(fakeLibrary, 'listLibrary')
+      .mockRejectedValueOnce(new Error(message));
+    await renderHome();
+    expect(screen.getByText(message)).toBeTruthy();
+
+    await press('Try again');
+
+    expect(
+      screen
+        .queryAllByLabelText(/, \d+ items?$/)
+        .map(tile => tile.props.accessibilityLabel),
+    ).toContain('All items, 3 items');
+    list.mockRestore();
+  });
+
   test('shows All items and Favourites first, then each folder with its item count', async () => {
     await renderHome();
 

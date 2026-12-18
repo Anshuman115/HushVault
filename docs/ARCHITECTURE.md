@@ -30,7 +30,7 @@ thumbs/<id>.jpg  thumbnail, at most 512 px on the long side
 tmp/             import staging, emptied on start
 ```
 
-Import streams each picked content URI into `tmp/` while computing SHA-256, skips content already in the catalog, makes the thumbnail, reads the photo or video date and video duration, moves the files into place and then writes the catalog. The catalog write is the commit point; files without a catalog entry are removed on start.
+Import streams each picked content URI into `tmp/` while computing SHA-256, skips content already in the catalog, makes the thumbnail, reads the photo or video date and video duration, moves the files into place and then writes the catalog. The catalog write is the commit point. On start, when the catalog is readable, `tmp/` is cleared and files without a catalog entry are removed. When the catalog is missing or unreadable and `media/` or `thumbs/` hold any files, nothing is deleted and startup fails with "HushVault could not read its library file. Your photos were not touched.", which the Home screen shows. A fresh install with no catalog and no media starts with an empty library.
 
 Other apps can share photos and videos to HushVault (`SEND` and `SEND_MULTIPLE` on `MainActivity`). `MainActivity` hands the `EXTRA_STREAM` URIs of a launch or new intent to `SharedMedia`, a process-level holder, and the module emits `HushVaultShared` when the app is running. While the vault is unlocked, `SharedImport` takes them with `takeSharedUris`, imports them into All items, shows the result toast and opens All items; while it is locked they stay in the holder, so a vault that is never unlocked imports nothing. Shared items are never offered for deletion.
 

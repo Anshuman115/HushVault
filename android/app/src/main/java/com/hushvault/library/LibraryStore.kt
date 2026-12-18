@@ -46,6 +46,7 @@ private val VIDEO_DATE = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")
 private val EXTENSION = Regex("[a-z0-9]{1,8}")
 // Video containers without a real creation date report 1904 or 1970.
 private val EARLIEST_DATE: Instant = Instant.parse("1990-01-01T00:00:00Z")
+private const val UNREADABLE_LIBRARY = "HushVault could not read its library file. Your photos were not touched."
 
 /** The outcome of importing one file: [item] is new when [added], else the stored item with the same content. */
 data class ImportedItem(val item: StoredItem, val added: Boolean)
@@ -144,12 +145,27 @@ class LibraryStore(private val root: File) : CloudLibrary {
 
   init {
     listOf(mediaDir, thumbsDir, tmpDir).forEach { it.mkdirs() }
+    catalog = readCatalog()
     tmpDir.listFiles()?.forEach { it.delete() }
-    catalog = load()
     // A crash between moving files and writing the catalog leaves files without an item.
     val known = catalog.items.map { it.id }.toSet()
     listOf(mediaDir, thumbsDir).forEach { dir ->
       dir.listFiles()?.filter { it.nameWithoutExtension !in known }?.forEach { it.delete() }
+    }
+  }
+
+  private fun readCatalog(): StoredCatalog {
+    if (!catalogFile.exists()) {
+      // Without a catalog, files in media or thumbs may belong to a library whose catalog was lost.
+      if (listOf(mediaDir, thumbsDir).any { it.listFiles()?.isNotEmpty() == true }) {
+        throw IllegalStateException(UNREADABLE_LIBRARY)
+      }
+      return StoredCatalog(emptyList(), emptyList())
+    }
+    return try {
+      load()
+    } catch (e: Exception) {
+      throw IllegalStateException(UNREADABLE_LIBRARY, e)
     }
   }
 
@@ -479,7 +495,6 @@ class LibraryStore(private val root: File) : CloudLibrary {
   }
 
   private fun load(): StoredCatalog {
-    if (!catalogFile.exists()) return StoredCatalog(emptyList(), emptyList())
     val json = JSONObject(catalogFile.readText())
     val items = json.getJSONArray("items")
     val order = json.getJSONArray("order")

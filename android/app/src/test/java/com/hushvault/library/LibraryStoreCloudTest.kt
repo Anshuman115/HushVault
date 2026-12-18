@@ -79,6 +79,68 @@ class LibraryStoreCloudTest {
   )
 
   @Test
+  fun missingCatalogWithMediaKeepsFilesAndFailsStartup() {
+    File(root, "catalog.json").delete()
+    File(root, "thumbs").mkdirs()
+    File(root, "thumbs/$ONE.jpg").writeBytes(ByteArray(10))
+    val staged = File(root, "tmp").apply { mkdirs() }.let { File(it, "staged.jpg").apply { writeBytes(ByteArray(4)) } }
+
+    val error = assertThrows(IllegalStateException::class.java) { LibraryStore(root) }
+
+    assertEquals("HushVault could not read its library file. Your photos were not touched.", error.message)
+    assertTrue(IDS.all { File(root, "media/$it.jpg").exists() })
+    assertTrue(File(root, "thumbs/$ONE.jpg").exists())
+    assertTrue(staged.exists())
+    assertFalse(File(root, "catalog.json").exists())
+  }
+
+  @Test
+  fun corruptCatalogWithMediaKeepsFilesAndFailsStartup() {
+    val corrupt = "{not json"
+    File(root, "catalog.json").writeText(corrupt)
+    File(root, "thumbs").mkdirs()
+    File(root, "thumbs/$TWO.jpg").writeBytes(ByteArray(10))
+    val staged = File(root, "tmp").apply { mkdirs() }.let { File(it, "staged.jpg").apply { writeBytes(ByteArray(4)) } }
+
+    val error = assertThrows(IllegalStateException::class.java) { LibraryStore(root) }
+
+    assertEquals("HushVault could not read its library file. Your photos were not touched.", error.message)
+    assertTrue(IDS.all { File(root, "media/$it.jpg").exists() })
+    assertTrue(File(root, "thumbs/$TWO.jpg").exists())
+    assertTrue(staged.exists())
+    assertEquals(corrupt, File(root, "catalog.json").readText())
+  }
+
+  @Test
+  fun freshInstallWithNoCatalogOrMediaStartsEmpty() {
+    val fresh = tmp.newFolder("fresh")
+
+    val store = LibraryStore(fresh)
+
+    assertTrue(store.catalog.items.isEmpty())
+    assertTrue(store.catalog.order.isEmpty())
+    assertFalse(File(fresh, "catalog.json").exists())
+  }
+
+  @Test
+  fun readableCatalogRemovesOrphanFilesAndClearsTmpOnStartup() {
+    val orphanMedia = File(root, "media/orphan.jpg").apply { writeBytes(ByteArray(10)) }
+    File(root, "thumbs").mkdirs()
+    val orphanThumb = File(root, "thumbs/orphan.jpg").apply { writeBytes(ByteArray(10)) }
+    val keptThumb = File(root, "thumbs/$TWO.jpg").apply { writeBytes(ByteArray(10)) }
+    val staged = File(root, "tmp").apply { mkdirs() }.let { File(it, "staged.jpg").apply { writeBytes(ByteArray(4)) } }
+
+    val store = LibraryStore(root)
+
+    assertFalse(orphanMedia.exists())
+    assertFalse(orphanThumb.exists())
+    assertFalse(staged.exists())
+    assertTrue(keptThumb.exists())
+    assertTrue(IDS.all { File(root, "media/$it.jpg").exists() })
+    assertEquals(IDS, store.catalog.items.map { it.id })
+  }
+
+  @Test
   fun uploadedItemsKeepTheirSpaceAndLabelAcrossRestart() {
     val store = LibraryStore(root)
     val result = engine(store).upload(IDS.toSet(), { false }, { _, _, _ -> })
