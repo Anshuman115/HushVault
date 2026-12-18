@@ -220,7 +220,7 @@ export function MediaDetailScreen({
       style={styles.root}
       onLayout={event => setViewport(event.nativeEvent.layout)}
     >
-      <StatusBar barStyle="light-content" backgroundColor={media.background} />
+      <StatusBar barStyle="light-content" />
       {viewport ? (
         <FlatList
           ref={list}

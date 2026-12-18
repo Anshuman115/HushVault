@@ -299,7 +299,9 @@ test('hardware Back goes back and disconnects the account', async () => {
 
   const hardwareBack = subscribe.mock.calls.at(-1)![1];
   await act(async () => {
-    expect(hardwareBack()).toBe(true);
+    expect(hardwareBack({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(
+      true,
+    );
   });
   subscribe.mockRestore();
 

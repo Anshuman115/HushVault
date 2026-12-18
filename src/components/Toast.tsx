@@ -97,7 +97,7 @@ export function ToastProvider({ children }: PropsWithChildren) {
 const makeStyles = (c: Colors) =>
   StyleSheet.create({
     host: {
-      ...StyleSheet.absoluteFillObject,
+      ...StyleSheet.absoluteFill,
       justifyContent: 'flex-end',
       alignItems: 'center',
       paddingHorizontal: space.lg,

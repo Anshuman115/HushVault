@@ -285,7 +285,6 @@ function App() {
         >
           <StatusBar
             barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'}
-            backgroundColor={theme.background}
           />
           {!ready ? (
             <Loading />

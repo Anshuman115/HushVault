@@ -1,10 +1,10 @@
 # HushVault
 
-Private photo and video vault for Android, built with React Native 0.81 and TypeScript, with Kotlin native modules. Media lives on the phone in app-private storage behind an app lock (password or fingerprint). Uploaded items also live as encrypted copies in Google Drive accounts the user connects. There is no HushVault backend and no HushVault account.
+Private photo and video vault for Android, built with React Native 0.89 (new architecture) and TypeScript, with Kotlin native modules. Media lives on the phone in app-private storage behind an app lock (password or fingerprint). Uploaded items also live as encrypted copies in Google Drive accounts the user connects. There is no HushVault backend and no HushVault account.
 
 ## Commands
 
-- Install: `npm install` (Node 20+)
+- Install: `npm install` (Node 22.11+)
 - Run: `npm start`, then `npm run android` with a device or emulator connected
 - Typecheck: `npm run typecheck`
 - Lint: `npm run lint`

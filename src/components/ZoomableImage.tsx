@@ -3,11 +3,11 @@ import { Image, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { Rotation, rotationStyle, turnsSideways } from '../domain/rotation';
 import Animated, {
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 const MAX_SCALE = 4;
 const DOUBLE_TAP_SCALE = 2.5;
@@ -140,7 +140,7 @@ export function ZoomableImage({
       y.value = offset.y;
     })
     .onFinalize(() => {
-      runOnJS(changeZoom)(scale.value > 1);
+      scheduleOnRN(changeZoom, scale.value > 1);
     });
 
   // Only enabled while zoomed, so a pan at 1x reaches the pager's swipe.
@@ -182,11 +182,11 @@ export function ZoomableImage({
       scale.value = withTiming(next);
       x.value = withTiming(offset.x);
       y.value = withTiming(offset.y);
-      runOnJS(changeZoom)(next > 1);
+      scheduleOnRN(changeZoom, next > 1);
     });
 
   const singleTap = Gesture.Tap().onEnd((_event, success) => {
-    if (success) runOnJS(onTap)();
+    if (success) scheduleOnRN(onTap);
   });
 
   return (

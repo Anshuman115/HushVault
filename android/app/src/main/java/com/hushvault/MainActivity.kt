@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.view.WindowManager
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
-import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 import com.hushvault.library.SharedMedia
 
@@ -23,14 +22,8 @@ class MainActivity : ReactActivity() {
     SharedMedia.add(intent)
   }
 
-  // ReactActivity's version disables its back callback and never re-enables it, so after one back that
-  // JS leaves unhandled (Home, lock screen) every later back skips JS and leaves the app.
-  override fun invokeDefaultOnBackPressed() {
-    moveTaskToBack(true)
-  }
-
   override fun getMainComponentName(): String = "HushVault"
 
   override fun createReactActivityDelegate(): ReactActivityDelegate =
-      DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
+      DefaultReactActivityDelegate(this, mainComponentName)
 }

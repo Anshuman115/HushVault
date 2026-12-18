@@ -120,7 +120,7 @@ export const GalleryTile = memo(function GalleryTile({
 const makeStyles = (c: Colors) =>
   StyleSheet.create({
     tile: { backgroundColor: c.surface },
-    frame: { ...StyleSheet.absoluteFillObject, overflow: 'hidden' },
+    frame: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
     inset: { margin: space.sm, borderRadius: space.xs, opacity: 0.8 },
     image: { width: '100%', height: '100%' },
     placeholder: { flex: 1, alignItems: 'center', justifyContent: 'center' },

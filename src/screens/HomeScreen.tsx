@@ -176,7 +176,7 @@ export function HomeScreen({ onSearch, onSettings, onOpen }: Props) {
                   onDone={() => setReordering(false)}
                 />
               </View>
-            ) : null
+            ) : undefined
           }
           renderItem={({ item: tile }) => (
             <FolderTile

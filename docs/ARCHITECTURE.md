@@ -1,6 +1,6 @@
 # Architecture
 
-HushVault is a React Native 0.81 TypeScript app for Android 14 and later, with Kotlin native modules. There is no HushVault backend; encrypted copies of items go to Google Drive accounts the user connects.
+HushVault is a React Native 0.89 TypeScript app on the new architecture for Android 14 and later, with Kotlin native modules. There is no HushVault backend; encrypted copies of items go to Google Drive accounts the user connects.
 
 ## Layers
 

@@ -2,8 +2,8 @@ import React from 'react';
 import { BackHandler, Dimensions, StyleSheet, Vibration } from 'react-native';
 import {
   GestureDetector,
-  PanGesture,
-  PinchGesture,
+  LegacyPanGesture,
+  LegacyPinchGesture,
   State,
 } from 'react-native-gesture-handler';
 import { fireGestureHandler } from 'react-native-gesture-handler/jest-utils';
@@ -150,13 +150,13 @@ async function longPress(label: string) {
 
 function gridGestures() {
   const { gestures } = screen.UNSAFE_getByType(GestureDetector).props
-    .gesture as unknown as { gestures: [PinchGesture, PanGesture] };
+    .gesture as unknown as { gestures: [LegacyPinchGesture, LegacyPanGesture] };
   return { pinch: gestures[0], pan: gestures[1] };
 }
 
 async function pinchBy(scale: number) {
   await act(async () => {
-    fireGestureHandler<PinchGesture>(gridGestures().pinch, [
+    fireGestureHandler<LegacyPinchGesture>(gridGestures().pinch, [
       { state: State.BEGAN, scale: 1 },
       { state: State.ACTIVE, scale: 1 },
       { scale },
@@ -167,7 +167,7 @@ async function pinchBy(scale: number) {
 
 async function dragAcross(points: Array<[number, number]>) {
   await act(async () => {
-    fireGestureHandler<PanGesture>(gridGestures().pan, [
+    fireGestureHandler<LegacyPanGesture>(gridGestures().pan, [
       { state: State.BEGAN, x: points[0][0], y: points[0][1] },
       { state: State.ACTIVE, x: points[0][0], y: points[0][1] },
       ...points.slice(1).map(([x, y]) => ({ x, y })),

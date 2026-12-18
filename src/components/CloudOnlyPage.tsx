@@ -123,7 +123,7 @@ export function CloudOnlyPage({ item, active, width, height }: Props) {
 
 const styles = StyleSheet.create({
   thumbnail: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
   },
