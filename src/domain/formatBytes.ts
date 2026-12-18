@@ -6,6 +6,7 @@ export const GB = 1000 * MB;
 /** What a storage space has left: unknown when the account could not be reached, unlimited at 2^60 bytes or more. */
 export function formatFree(freeBytes: number | null): string {
   if (freeBytes === null) return 'Free space unknown';
+  if (freeBytes === 0) return 'Full';
   return freeBytes >= 2 ** 60
     ? 'Unlimited free space'
     : `${formatBytes(freeBytes)} free`;
