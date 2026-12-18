@@ -123,6 +123,12 @@ async function press(label: string | RegExp) {
   });
 }
 
+async function pressText(text: string) {
+  await act(async () => {
+    fireEvent.press(screen.getByText(text));
+  });
+}
+
 async function filterBy(label: string) {
   await act(async () => {
     fireEvent.press(screen.getByRole('radio', { name: label }));
@@ -585,6 +591,96 @@ describe('selection', () => {
     expect(isDisabled('Remove from phone')).toBe(false);
     expect(isDisabled('Remove from cloud')).toBe(true);
     expect(isDisabled('Delete')).toBe(true);
+  });
+
+  test('the bar shows the four primary actions and More, which lists the folder actions and Export', async () => {
+    await renderGallery();
+    await longPress('Photo: p1.jpg');
+
+    expect(
+      screen
+        .getAllByRole('button')
+        .map(button => button.props.accessibilityLabel)
+        .filter(label =>
+          [
+            'Upload',
+            'Remove from phone',
+            'Remove from cloud',
+            'Delete',
+            'More',
+            'Add to folder',
+            'Export to phone',
+          ].includes(label),
+        ),
+    ).toEqual([
+      'Upload',
+      'Remove from phone',
+      'Remove from cloud',
+      'Delete',
+      'More',
+    ]);
+
+    await press('More');
+    expect(screen.getByText('Add to folder')).toBeTruthy();
+    expect(screen.getByText('Export to phone')).toBeTruthy();
+    expect(screen.queryByText('Move to folder')).toBeNull();
+    expect(screen.queryByText('Remove from folder')).toBeNull();
+  });
+
+  test('Export to phone saves the items with a local copy, skips Cloud only ones with a count and ends the selection', async () => {
+    seedItem({ id: 'up', name: 'up.jpg', ...connected });
+    seedItem({
+      id: 'away',
+      name: 'away.jpg',
+      state: 'cloudOnly',
+      spaceLabel: 'me',
+    });
+    await renderGallery();
+    await longPress('Photo: p1.jpg');
+    await press('Photo: up.jpg');
+    await press('Photo: away.jpg');
+
+    await press('More');
+    await pressText('Export to phone');
+
+    expect(library.exportedIds()).toEqual(['p1', 'up']);
+    expect(
+      screen.getByText('2 exported to phone, 1 skipped: download first'),
+    ).toBeTruthy();
+    expect(screen.queryByText('3 selected')).toBeNull();
+  });
+
+  test('a failed export reports done and failed with the reason', async () => {
+    library.failExport('p2', 'Not enough storage');
+    await renderGallery();
+    await longPress('Photo: p1.jpg');
+    await press('Photo: p2.jpg');
+
+    await press('More');
+    await pressText('Export to phone');
+
+    expect(library.exportedIds()).toEqual(['p1']);
+    expect(
+      screen.getByText('1 exported to phone, 1 failed: Not enough storage'),
+    ).toBeTruthy();
+  });
+
+  test('Export to phone is disabled when every selected item is Cloud only', async () => {
+    seedItem({
+      id: 'away',
+      name: 'away.jpg',
+      state: 'cloudOnly',
+      spaceLabel: 'me',
+    });
+    await renderGallery();
+    await longPress('Photo: away.jpg');
+
+    await press('More');
+
+    expect(
+      screen.getByRole('button', { name: 'Export to phone' }).props
+        .accessibilityState.disabled,
+    ).toBe(true);
   });
 
   test('Delete on a mixed selection says how many items are skipped and deletes only the eligible ones', async () => {

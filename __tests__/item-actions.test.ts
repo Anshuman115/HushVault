@@ -22,11 +22,11 @@ function offered(state: State, run = idle, spaceConnected = true): string[] {
 
 describe('availability by state', () => {
   test.each([
-    ['onPhone', true, ['upload', 'deleteFromBoth']],
+    ['onPhone', true, ['upload', 'exportToPhone', 'deleteFromBoth']],
     [
       'uploaded',
       true,
-      ['removeFromPhone', 'removeFromCloud', 'deleteFromBoth'],
+      ['removeFromPhone', 'removeFromCloud', 'exportToPhone', 'deleteFromBoth'],
     ],
     ['cloudOnly', true, ['deleteFromBoth']],
     ['cloudOnly', false, []],
@@ -37,17 +37,24 @@ describe('availability by state', () => {
     },
   );
 
-  test('an Uploaded item on a disconnected space can only have its phone copy removed', () => {
-    expect(offered('uploaded', idle, false)).toEqual(['removeFromPhone']);
+  test('an Uploaded item on a disconnected space can only have its phone copy removed or exported', () => {
+    expect(offered('uploaded', idle, false)).toEqual([
+      'removeFromPhone',
+      'exportToPhone',
+    ]);
   });
 });
 
 describe('while an upload runs', () => {
   test.each(['onPhone', 'uploaded', 'cloudOnly'] as const)(
-    'a %s item outside the run can only have its phone copy removed',
+    'a %s item outside the run can only have its phone copy removed or exported',
     state => {
       expect(offered(state, running)).toEqual(
-        state === 'uploaded' ? ['removeFromPhone'] : [],
+        {
+          onPhone: ['exportToPhone'],
+          uploaded: ['removeFromPhone', 'exportToPhone'],
+          cloudOnly: [],
+        }[state],
       );
     },
   );
@@ -77,6 +84,7 @@ describe('a selection', () => {
       ['up'],
       { notInCloud: 1, notConnected: 1, notOnPhone: 2 },
     ],
+    ['exportToPhone', ['phone', 'up', 'upAway'], { notOnPhone: 2 }],
     ['deleteFromBoth', ['phone', 'up', 'cloud'], { notConnected: 2 }],
   ] as const)(
     '%s keeps %j and names why it skips the rest',
@@ -88,7 +96,7 @@ describe('a selection', () => {
     },
   );
 
-  test('items in the run are skipped as uploading and nothing else is allowed but Remove from phone', () => {
+  test('items in the run are skipped as uploading and nothing else is allowed but Remove from phone and Export', () => {
     const run = new Set(['phone']);
     const all = (action: ItemAction) =>
       eligibility([...items], action, true, run);
@@ -100,6 +108,7 @@ describe('a selection', () => {
       uploading: 1,
       notOnPhone: 2,
     });
+    expect(all('exportToPhone').ids).toEqual(['up', 'upAway']);
   });
 });
 
@@ -164,6 +173,30 @@ describe('wording', () => {
         failed: [],
       }),
     ).toBe('1 skipped');
+  });
+
+  test('an export toast reports done, failed with reason, and skipped as download first', () => {
+    expect(
+      removalMessage('exportToPhone', {
+        done: ['a', 'b', 'c'],
+        skipped: [],
+        failed: [],
+      }),
+    ).toBe('3 exported to phone');
+    expect(
+      removalMessage('exportToPhone', {
+        done: ['a', 'b'],
+        skipped: ['c'],
+        failed: [],
+      }),
+    ).toBe('2 exported to phone, 1 skipped: download first');
+    expect(
+      removalMessage('exportToPhone', {
+        done: ['a'],
+        skipped: [],
+        failed: [{ id: 'b', reason: 'No space left' }],
+      }),
+    ).toBe('1 exported to phone, 1 failed: No space left');
   });
 });
 

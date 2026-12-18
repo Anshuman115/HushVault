@@ -21,6 +21,8 @@ let order: string[] = [];
 let folders: LibraryFolder[] = [];
 let digests = new Map<string, string>();
 let counter = 0;
+let exported: string[] = [];
+let exportFailures = new Map<string, string>();
 
 export function resetLibrary() {
   sources = new Map();
@@ -29,6 +31,8 @@ export function resetLibrary() {
   folders = [];
   digests = new Map();
   counter = 0;
+  exported = [];
+  exportFailures = new Map();
 }
 
 export function seedFolder(id: string, name: string, itemIds: string[] = []) {
@@ -267,4 +271,30 @@ export async function setLibraryOrder(ids: string[]) {
 
 export async function removeFromPhone(ids: string[]) {
   return removeItems(ids, 'phone');
+}
+
+/** The ids exported to the phone since the last reset, in order. */
+export function exportedIds() {
+  return exported.slice();
+}
+
+/** Makes exporting `id` fail with `reason`. */
+export function failExport(id: string, reason: string) {
+  exportFailures.set(id, reason);
+}
+
+/** Exports the way the native side does: Cloud only ids are skipped, failing ids report their reason. */
+export async function exportToPhone(ids: string[]): Promise<RemovalResult> {
+  const result: RemovalResult = { done: [], skipped: [], failed: [] };
+  for (const id of new Set(ids)) {
+    const item = items.find(value => value.id === id);
+    if (!item || item.state === 'cloudOnly') result.skipped.push(id);
+    else if (exportFailures.has(id))
+      result.failed.push({ id, reason: exportFailures.get(id)! });
+    else {
+      exported.push(id);
+      result.done.push(id);
+    }
+  }
+  return result;
 }

@@ -1,12 +1,14 @@
 package com.hushvault.library
 
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.media.ThumbnailUtils
 import android.net.Uri
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Size
 import android.webkit.MimeTypeMap
@@ -16,6 +18,7 @@ import com.hushvault.cloud.CloudCatalog
 import com.hushvault.cloud.CloudLibrary
 import com.hushvault.cloud.CloudState
 import com.hushvault.cloud.Pending
+import com.hushvault.cloud.RemovalFailure
 import com.hushvault.cloud.RemovalResult
 import com.hushvault.cloud.SpaceInfo
 import com.hushvault.cloud.UploadSession
@@ -318,6 +321,58 @@ class LibraryStore(private val root: File) : CloudLibrary {
       removed.forEach { mediaFile(it).delete() }
     }
     return RemovalResult(removed.map { it.id }, wanted.filter { it !in removedIds }, emptyList())
+  }
+
+  /**
+   * Copies the media file of each item of [ids] into Pictures/HushVault (photos) or Movies/HushVault (videos) of the
+   * phone. Items without a local copy are skipped. Not synchronized: a copy of a video is long and must not block
+   * the other store calls. MediaProvider gives a display name that already exists in the folder a numbered one, so
+   * nothing is overwritten.
+   */
+  fun exportToPhone(resolver: ContentResolver, ids: List<String>): RemovalResult {
+    val items = catalog.items
+    val done = mutableListOf<String>()
+    val skipped = mutableListOf<String>()
+    val failed = mutableListOf<RemovalFailure>()
+    for (id in ids.distinct()) {
+      val item = items.firstOrNull { it.id == id }?.takeIf { it.hasLocalCopy }
+      if (item == null) {
+        skipped.add(id)
+        continue
+      }
+      try {
+        exportItem(resolver, item)
+        done.add(id)
+      } catch (e: Exception) {
+        failed.add(RemovalFailure(id, e.message ?: "Could not save to the phone"))
+      }
+    }
+    return RemovalResult(done, skipped, failed)
+  }
+
+  // The row stays pending until the file is complete, and is deleted on failure so no partial file is left.
+  private fun exportItem(resolver: ContentResolver, item: StoredItem) {
+    val photo = item.kind == "photo"
+    val collection = if (photo) {
+      MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    } else {
+      MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    }
+    val values = ContentValues().apply {
+      put(MediaStore.MediaColumns.DISPLAY_NAME, item.name)
+      put(MediaStore.MediaColumns.MIME_TYPE, item.mimeType)
+      put(MediaStore.MediaColumns.RELATIVE_PATH, if (photo) "Pictures/HushVault" else "Movies/HushVault")
+      put(MediaStore.MediaColumns.IS_PENDING, 1)
+    }
+    val uri = resolver.insert(collection, values) ?: throw IOException("The phone refused to create the file")
+    try {
+      val output = resolver.openOutputStream(uri) ?: throw IOException("The phone refused to open the file")
+      output.use { out -> mediaFile(item).inputStream().use { it.copyTo(out) } }
+      resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+    } catch (e: Exception) {
+      resolver.delete(uri, null, null)
+      throw e
+    }
   }
 
   /** Returns the new item, or null when the file is skipped (unsupported or already stored). A [folderId] receives the new item. */

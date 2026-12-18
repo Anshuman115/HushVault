@@ -5,6 +5,7 @@ export type ItemAction =
   | 'upload'
   | 'removeFromPhone'
   | 'removeFromCloud'
+  | 'exportToPhone'
   | 'deleteFromBoth';
 
 /** Why an action does not apply to an item. */
@@ -32,17 +33,21 @@ function skipReason(
   run: RunState,
 ): SkipReason | null {
   if (run.inRun) return 'uploading';
-  // One cloud writer at a time; only removing the phone copy leaves the cloud alone.
-  if (run.active && action !== 'removeFromPhone') return 'uploadRunning';
+  // One cloud writer at a time; removing the phone copy and exporting leave the cloud alone.
+  const readsLocalOnly =
+    action === 'removeFromPhone' || action === 'exportToPhone';
+  if (run.active && !readsLocalOnly) return 'uploadRunning';
   switch (item.state) {
     case 'onPhone':
-      return action === 'upload' || action === 'deleteFromBoth'
+      return action === 'upload' ||
+        action === 'deleteFromBoth' ||
+        action === 'exportToPhone'
         ? null
         : 'notInCloud';
     case 'uploaded':
       if (action === 'upload') return 'alreadyInCloud';
       // The cloud copy can only be deleted through a connected space.
-      if (action === 'removeFromPhone') return null;
+      if (readsLocalOnly) return null;
       return item.spaceConnected ? null : 'notConnected';
     case 'cloudOnly':
       if (action === 'deleteFromBoth') {
@@ -61,6 +66,7 @@ export function availableActions(
     upload: skipReason('upload', item, run) === null,
     removeFromPhone: skipReason('removeFromPhone', item, run) === null,
     removeFromCloud: skipReason('removeFromCloud', item, run) === null,
+    exportToPhone: skipReason('exportToPhone', item, run) === null,
     deleteFromBoth: skipReason('deleteFromBoth', item, run) === null,
     cancelUpload: run.inRun,
   };
@@ -122,7 +128,7 @@ export function skippedText({ skipped, reasons }: Eligibility) {
   } skipped because ${because.join(' and ')}.`;
 }
 
-/** The toast shown while a removal runs. */
+/** The toast shown while a removal or an export runs. */
 export function workingMessage(
   action: Exclude<ItemAction, 'upload'>,
   count: number,
@@ -131,11 +137,12 @@ export function workingMessage(
   return {
     removeFromPhone: `Removing ${items} from phone`,
     removeFromCloud: `Removing ${items} from cloud`,
+    exportToPhone: `Exporting ${items}`,
     deleteFromBoth: `Deleting ${items}`,
   }[action];
 }
 
-/** The toast after a removal. */
+/** The toast after a removal or an export. */
 export function removalMessage(
   action: Exclude<ItemAction, 'upload'>,
   { done, skipped, failed }: RemovalResult,
@@ -146,6 +153,7 @@ export function removalMessage(
   const doneText = {
     removeFromPhone: `${done.length} removed from phone`,
     removeFromCloud: `${done.length} removed from cloud`,
+    exportToPhone: `${done.length} exported to phone`,
     deleteFromBoth: `${done.length} deleted`,
   }[action];
   return [
@@ -155,7 +163,11 @@ export function removalMessage(
           ...new Set(failed.map(entry => entry.reason)),
         ].join('; ')}`
       : '',
-    skipped.length ? `${skipped.length} skipped` : '',
+    skipped.length
+      ? `${skipped.length} skipped${
+          action === 'exportToPhone' ? ': download first' : ''
+        }`
+      : '',
   ]
     .filter(Boolean)
     .join(', ');
@@ -163,7 +175,7 @@ export function removalMessage(
 
 /** The dialog before Remove from phone, Remove from cloud or Delete; `skipped` is the `skippedText` sentence. */
 export function confirmation(
-  action: Exclude<ItemAction, 'upload'>,
+  action: Exclude<ItemAction, 'upload' | 'exportToPhone'>,
   count: number,
   skipped: string,
 ) {

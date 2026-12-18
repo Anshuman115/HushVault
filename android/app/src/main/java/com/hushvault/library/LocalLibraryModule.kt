@@ -163,6 +163,13 @@ class LocalLibraryModule(
     run(promise) { store.removeLocalCopies(list).toMap() }
   }
 
+  /** Resolves `{ done, skipped, failed }`; items without a local copy are skipped. */
+  @ReactMethod
+  fun exportToPhone(ids: ReadableArray, promise: Promise) {
+    val list = List(ids.size()) { ids.getString(it)!! }
+    run(promise) { store.exportToPhone(reactApplicationContext.contentResolver, list).toMap() }
+  }
+
   // Blocks must return null, not Unit: the bridge cannot convert kotlin.Unit and the promise would never settle.
   private fun run(promise: Promise, block: () -> Any?) {
     executor.execute {

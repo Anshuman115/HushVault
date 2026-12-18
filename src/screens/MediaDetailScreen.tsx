@@ -45,6 +45,7 @@ const ACTION_LABELS: Record<RunnableAction, string> = {
   upload: 'Upload',
   removeFromPhone: 'Remove from phone',
   removeFromCloud: 'Remove from cloud',
+  exportToPhone: 'Export to phone',
   deleteFromBoth: 'Delete from both',
 };
 const actions = Object.keys(ACTION_LABELS) as RunnableAction[];

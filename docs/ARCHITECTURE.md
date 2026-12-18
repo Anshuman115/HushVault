@@ -11,7 +11,7 @@ src/components       shared UI built on the tokens in src/theme.ts
 src/domain           pure logic: vault session, gallery order and filters, lock preferences, lock generation, upload summary
 src/crypto           scrypt key derivation, AES-256-GCM envelopes, recovery key
 src/platform         thin wrappers over native modules and React Native libraries
-android/.../library  LibraryStore and the LocalLibrary native module: import, thumbnails, catalog, remove from phone
+android/.../library  LibraryStore and the LocalLibrary native module: import, thumbnails, catalog, remove from phone, export to phone
 android/.../cloud    CloudVault native module, CloudEngine, storage spaces, upload job
 ```
 
@@ -37,6 +37,8 @@ Import streams each picked content URI into `tmp/` while computing SHA-256, skip
 `catalog.json` holds the items, the custom order and the folders. Each item records its name, kind, MIME type, size, dates, SHA-256 digest, whether a local copy exists, the key of the storage space that holds its cloud copy, whether it is a favourite, its rotation (0, 90, 180 or 270 degrees; absent is 0; a photo is shown turned and the file never changes), and any pending upload (target space and resumable session). A folder is an id, a name, the ids of its items and an optional cover item; the order of the folders is their Custom order; an item can be in any number of folders, and deleting an item removes it from all of them (and clears a cover that was that item). The file also holds `rev` and `spaces` of the last cloud catalog made on this phone and `publishedRev`, the last rev every connected space received. A folder edit, a favourite change or an item rename raises `rev`, which marks the catalog as not yet published.
 
 The home screen lists All items, Favourites and the folders; each opens the gallery screen, which takes a scope: all, favourites or a folder id. Favourites is not a folder, so it has no folder options and no import. Type, State and Sort are kept per gallery in the phone preferences (`galleryViews`, keyed by folder id, `all` or `favourites`), not in the catalog. The home arrangement of the folders (`folderArrangement`: Name, Newest, Most items or Custom) is a phone preference too; Custom is the catalog order. So is `muted`, shared by every video in the viewer.
+
+Export to phone copies the media file of each item with a local copy into the phone's shared storage through MediaStore: `Pictures/HushVault` for photos and `Movies/HushVault` for videos, with the item name and MIME type. The row is inserted pending, the file is streamed in, and the row is then made visible; when a copy fails the row is deleted, so no partial file stays. MediaProvider gives a name that already exists in the folder a numbered one, so nothing is overwritten. Cloud only items are skipped. The call returns the same `{ done, skipped, failed }` result as a removal, and the same message formatter turns it into a toast. The copy is not synchronized with the catalog, so a long video copy does not block other library calls. Exported files leave the vault and its protection.
 
 `src/platform/localLibrary.ts` is the only TypeScript code that calls the module. Screens show thumbnails and media straight from their `file://` URIs, so photos open and videos play and seek without a copy.
 

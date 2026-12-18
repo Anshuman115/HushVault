@@ -47,6 +47,7 @@ type NativeLocalLibrary = {
   rotateItem(id: string): Promise<void>;
   renameItem(id: string, name: string): Promise<void>;
   removeFromPhone(ids: string[]): Promise<RemovalResult>;
+  exportToPhone(ids: string[]): Promise<RemovalResult>;
   createFolder(name: string): Promise<LibraryFolder>;
   renameFolder(id: string, name: string): Promise<void>;
   deleteFolder(id: string): Promise<void>;
@@ -75,6 +76,14 @@ export function setLibraryOrder(ids: string[]) {
 /** Deletes the local file of Uploaded items and keeps their thumbnails; they become Cloud only. */
 export function removeFromPhone(ids: string[]) {
   return native.removeFromPhone(ids);
+}
+
+/**
+ * Saves copies of the items with a local copy to Pictures/HushVault (photos) or Movies/HushVault (videos); Cloud only
+ * items are skipped. A copy that fails leaves no file behind. The copies are outside the vault.
+ */
+export function exportToPhone(ids: string[]) {
+  return native.exportToPhone(ids);
 }
 
 // A catalog edit is on the phone once the native call resolves. The cloud copy follows at once when it can; when

@@ -406,7 +406,8 @@ describe('inside a folder', () => {
 
     await longPress('Photo: p2.jpg');
     await press('Video: v1.mp4');
-    await press('Add to folder');
+    await press('More');
+    await pressText('Add to folder');
     expect(screen.getByText('Trips')).toBeTruthy();
     await pressText('Empty');
 
@@ -419,7 +420,8 @@ describe('inside a folder', () => {
     await renderGallery(ALL);
 
     await longPress('Photo: p2.jpg');
-    await press('Add to folder');
+    await press('More');
+    await pressText('Add to folder');
     await pressText('New folder');
     await typeName('Pets');
     await pressText('Create');
@@ -437,12 +439,15 @@ describe('inside a folder', () => {
   test('Remove from folder is offered only inside a folder and keeps the item in the vault', async () => {
     const all = await renderGallery(ALL);
     await longPress('Photo: p1.jpg');
-    expect(screen.queryByLabelText('Remove from folder')).toBeNull();
+    await press('More');
+    expect(screen.getByText('Add to folder')).toBeTruthy();
+    expect(screen.queryByText('Remove from folder')).toBeNull();
     all.unmount();
 
     await renderGallery(inFolder('trips'));
     await longPress('Photo: p1.jpg');
-    await press('Remove from folder');
+    await press('More');
+    await pressText('Remove from folder');
 
     expect(tiles()).toEqual(['Video: v1.mp4']);
     expect(await folderItems('trips')).toEqual(['v1']);
@@ -457,7 +462,8 @@ describe('inside a folder', () => {
       const moveToFolder = jest.spyOn(fakeLibrary, 'moveToFolder');
       await renderGallery(inFolder('trips'));
       await longPress('Photo: p1.jpg');
-      await press('Move to folder');
+      await press('More');
+      await pressText('Move to folder');
       await pressText('Empty');
 
       expect(moveToFolder).toHaveBeenCalledTimes(1);
@@ -470,7 +476,8 @@ describe('inside a folder', () => {
     test('the sheet does not offer the folder the items are in, and New folder creates then moves', async () => {
       await renderGallery(inFolder('trips'));
       await longPress('Photo: p1.jpg');
-      await press('Move to folder');
+      await press('More');
+      await pressText('Move to folder');
       expect(screen.queryByText('2 items')).toBeNull();
       await pressText('New folder');
       await typeName('Pets');
@@ -486,7 +493,8 @@ describe('inside a folder', () => {
       await renderGallery(inFolder('trips'));
       await longPress('Photo: p1.jpg');
       await press('Video: v1.mp4');
-      await press('Move to folder');
+      await press('More');
+      await pressText('Move to folder');
       await pressText('Both');
       expect(await folderItems('trips')).toEqual([]);
       expect(await sorted('both')).toEqual(['p1', 'v1']);
@@ -503,7 +511,8 @@ describe('inside a folder', () => {
       await renderGallery(ALL);
       await longPress('Photo: p1.jpg');
       await press('Photo: p2.jpg');
-      await press('Add to folder');
+      await press('More');
+      await pressText('Add to folder');
       await pressText('Trips');
       expect(await sorted('trips')).toEqual(['p1', 'p2', 'v1']);
 
@@ -516,7 +525,8 @@ describe('inside a folder', () => {
     test('Undo after Remove from folder puts the items back', async () => {
       await renderGallery(inFolder('trips'));
       await longPress('Photo: p1.jpg');
-      await press('Remove from folder');
+      await press('More');
+      await pressText('Remove from folder');
       expect(tiles()).toEqual(['Video: v1.mp4']);
 
       await press('Undo');
@@ -529,7 +539,8 @@ describe('inside a folder', () => {
       jest.useFakeTimers();
       await renderGallery(inFolder('trips'));
       await longPress('Photo: p1.jpg');
-      await press('Remove from folder');
+      await press('More');
+      await pressText('Remove from folder');
       expect(screen.getByLabelText('Undo')).toBeTruthy();
 
       act(() => jest.advanceTimersByTime(5100));
@@ -600,15 +611,18 @@ describe('favourites', () => {
     expect(screen.queryByLabelText('Add media')).toBeNull();
     expect(screen.queryByLabelText('Folder options')).toBeNull();
     await longPress('Photo: p2.jpg');
-    expect(screen.getByLabelText('Add to folder')).toBeTruthy();
-    expect(screen.queryByLabelText('Remove from folder')).toBeNull();
+    await press('More');
+    expect(screen.getByText('Add to folder')).toBeTruthy();
+    expect(screen.queryByText('Move to folder')).toBeNull();
+    expect(screen.queryByText('Remove from folder')).toBeNull();
   });
 
   test('is not listed in the Add to folder sheet but its items can join a real folder', async () => {
     await renderGallery(FAVOURITES);
 
     await longPress('Photo: p2.jpg');
-    await press('Add to folder');
+    await press('More');
+    await pressText('Add to folder');
     expect(screen.queryByText('Favourites')).toBeNull();
     await pressText('Empty');
 

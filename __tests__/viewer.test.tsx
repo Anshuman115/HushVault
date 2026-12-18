@@ -5,6 +5,8 @@ import { MediaDetailScreen } from '../src/screens/MediaDetailScreen';
 import { ToastProvider } from '../src/components/Toast';
 import * as cloud from './support/fakeCloudVault';
 import {
+  exportedIds,
+  failExport,
   listLibrary,
   resetLibrary,
   seedFolder,
@@ -38,6 +40,7 @@ const ACTIONS = [
   'Upload',
   'Remove from phone',
   'Remove from cloud',
+  'Export to phone',
   'Delete from both',
 ];
 
@@ -242,7 +245,11 @@ describe('actions', () => {
     await renderViewer('p', ['p', 'u', 'c']);
 
     await press('More');
-    expect(offered()).toEqual(['Upload', 'Delete from both']);
+    expect(offered()).toEqual([
+      'Upload',
+      'Export to phone',
+      'Delete from both',
+    ]);
     await press('Close');
 
     await swipeTo(1);
@@ -250,6 +257,7 @@ describe('actions', () => {
     expect(offered()).toEqual([
       'Remove from phone',
       'Remove from cloud',
+      'Export to phone',
       'Delete from both',
     ]);
     await press('Close');
@@ -257,6 +265,29 @@ describe('actions', () => {
     await swipeTo(2);
     await press('More');
     expect(offered()).toEqual(['Delete from both']);
+  });
+
+  test('Export to phone from More saves the shown item and reports it', async () => {
+    seedItem({ id: 'u', name: 'u.jpg', ...uploaded });
+    await renderViewer('u', ['u']);
+
+    await press('More');
+    await pressText('Export to phone');
+
+    expect(exportedIds()).toEqual(['u']);
+    expect(screen.getByText('1 exported to phone')).toBeTruthy();
+  });
+
+  test('a failed export from More shows the reason', async () => {
+    seedItem({ id: 'p', name: 'p.jpg' });
+    failExport('p', 'Not enough storage');
+    await renderViewer('p', ['p']);
+
+    await press('More');
+    await pressText('Export to phone');
+
+    expect(exportedIds()).toEqual([]);
+    expect(screen.getByText('1 failed: Not enough storage')).toBeTruthy();
   });
 
   test('with two storage spaces Upload asks where and passes the chosen space', async () => {

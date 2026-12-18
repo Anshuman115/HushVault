@@ -319,6 +319,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
       upload: applies('upload'),
       removeFromPhone: applies('removeFromPhone'),
       removeFromCloud: applies('removeFromCloud'),
+      exportToPhone: applies('exportToPhone'),
       deleteFromBoth: applies('deleteFromBoth'),
     };
   }, [selectedItems, uploading, runIds]);
@@ -425,6 +426,11 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
           `${countText(ids.length)} removed from ${folder!.name}`,
         ),
       );
+      return;
+    }
+    // The native call skips Cloud only items, so the toast counts them.
+    if (action === 'exportToPhone') {
+      runAction(action, [...selected]);
       return;
     }
     const result = eligibility(selectedItems, action, uploading, runIds);

@@ -23,6 +23,7 @@ export type IconName =
   | 'cloud'
   | 'cloudCheck'
   | 'upload'
+  | 'export'
   | 'clock'
   | 'alert'
   | 'cloudUpload'
@@ -193,6 +194,16 @@ export function Icon({
           <Path d="M12 15.5v-11" {...common} />
           <Path d="m7.5 9 4.5-4.5L16.5 9" {...common} />
           <Path d="M4.5 18.5h15" {...common} />
+        </>
+      ) : null}
+      {name === 'export' ? (
+        <>
+          <Path d="M12 14.5v-10" {...common} />
+          <Path d="m7.5 9 4.5-4.5L16.5 9" {...common} />
+          <Path
+            d="M5 13.5v4a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-4"
+            {...common}
+          />
         </>
       ) : null}
       {name === 'clock' ? (

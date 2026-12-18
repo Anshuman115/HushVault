@@ -39,6 +39,7 @@ The password-derived key exists only during unlock. The vault key exists in memo
 - The catalog is written to a temporary file and renamed, and an item exists only once it is in the catalog. Imports stream into `tmp/` first; `tmp/` is emptied and files without a catalog entry are removed when the library starts, so an interrupted import leaves no partial item.
 - Duplicate content is detected by a SHA-256 digest computed while the file is copied, before it joins the library.
 - Delete removes the catalog entry, the media file and the thumbnail, and for an item in the cloud also its encrypted copy. Flash storage remnants cannot be guaranteed to be unrecoverable.
+- Export to phone saves plain copies in `Pictures/HushVault` or `Movies/HushVault`, where the gallery and other apps with media access can read them. Exported copies are outside the app lock and are not removed when the item is deleted from the vault.
 - Items in the cloud catalog read from a storage space are validated (ids, kinds, digests) before they reach a path or a Drive query.
 
 ## Limits
