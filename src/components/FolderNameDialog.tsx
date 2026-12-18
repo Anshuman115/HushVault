@@ -6,6 +6,8 @@ type Props = {
   visible: boolean;
   title: string;
   confirmLabel: string;
+  /** The field's label; defaults to the folder name label. */
+  label?: string;
   initialName?: string;
   /** Gets the trimmed, non-empty name. A rejection shows under the field; the caller closes the dialog on success. */
   onSubmit: (name: string) => Promise<void>;
@@ -16,6 +18,7 @@ export function FolderNameDialog({
   visible,
   title,
   confirmLabel,
+  label = 'Folder name',
   initialName = '',
   onSubmit,
   onClose,
@@ -52,7 +55,7 @@ export function FolderNameDialog({
       onClose={onClose}
     >
       <TextField
-        label="Folder name"
+        label={label}
         value={name}
         onChangeText={setName}
         error={error}

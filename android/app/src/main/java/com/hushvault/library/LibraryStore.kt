@@ -58,6 +58,7 @@ data class StoredItem(
   val hasLocalCopy: Boolean = true,
   val spaceKey: String? = null,
   val pending: Pending? = null,
+  val favourite: Boolean = false,
 ) {
   fun toJson(): JSONObject = JSONObject()
     .put("id", id)
@@ -75,6 +76,7 @@ data class StoredItem(
     .put("pendingSpaceKey", pending?.spaceKey ?: JSONObject.NULL)
     .put("pendingSessionUrl", pending?.session?.url ?: JSONObject.NULL)
     .put("pendingOffset", pending?.session?.offset ?: JSONObject.NULL)
+    .put("favourite", favourite)
 
   companion object {
     fun fromJson(json: JSONObject) = StoredItem(
@@ -93,6 +95,8 @@ data class StoredItem(
       pending = json.stringOrNull("pendingSpaceKey")?.let { key ->
         Pending(key, json.stringOrNull("pendingSessionUrl")?.let { UploadSession(it, json.getLong("pendingOffset")) })
       },
+      // A catalog.json made before favourites existed has none.
+      favourite = json.optBoolean("favourite", false),
     )
 
     private fun JSONObject.stringOrNull(name: String) = if (isNull(name)) null else getString(name)
@@ -100,8 +104,8 @@ data class StoredItem(
 }
 
 /**
- * [rev] is that of the last cloud catalog made on this phone or the last folder edit, and [spaces] those of the last
- * cloud catalog; [publishedRev] is the last rev every space received. A folder edit raises [rev] so it is published.
+ * [rev] is that of the last cloud catalog made on this phone or the last folder or item edit, and [spaces] those of the last
+ * cloud catalog; [publishedRev] is the last rev every space received. A folder or item edit raises [rev] so it is published.
  */
 data class StoredCatalog(
   val items: List<StoredItem>,
@@ -153,7 +157,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
     catalog.publishedRev,
     catalog.spaces,
     catalog.items.map {
-      CatalogItem(it.id, it.name, it.kind, it.mimeType, it.size, it.takenAt, it.durationMs, it.spaceKey, it.digest)
+      CatalogItem(it.id, it.name, it.kind, it.mimeType, it.size, it.takenAt, it.durationMs, it.spaceKey, it.digest, it.favourite)
     },
     catalog.order,
     catalog.items.mapNotNull { item -> item.pending?.let { item.id to it } }.toMap(),
@@ -199,7 +203,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
     val items = added.map {
       StoredItem(
         it.id, it.name, it.kind, it.mimeType, it.size, it.takenAt, now, it.durationMs, it.digest,
-        extensionFor(it.name, it.mimeType), hasLocalCopy = false, spaceKey = it.spaceKey,
+        extensionFor(it.name, it.mimeType), hasLocalCopy = false, spaceKey = it.spaceKey, favourite = it.favourite,
       )
     }
     save(
@@ -222,6 +226,13 @@ class LibraryStore(private val root: File) : CloudLibrary {
 
   @Synchronized
   fun renameFolder(id: String, name: String) = editFolder(id) { it.copy(name = cleanName(name)) }
+
+  @Synchronized
+  fun setFavourite(id: String, favourite: Boolean) = editItem(id) { it.copy(favourite = favourite) }
+
+  /** The name is trimmed and must not be empty. */
+  @Synchronized
+  fun renameItem(id: String, name: String) = editItem(id) { it.copy(name = cleanName(name)) }
 
   /** Only an empty folder can be deleted. */
   @Synchronized
@@ -356,7 +367,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
   private fun findFolder(id: String): CatalogFolder =
     catalog.folders.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown folder $id")
 
-  private fun cleanName(name: String) = name.trim().also { require(it.isNotEmpty()) { "A folder needs a name" } }
+  private fun cleanName(name: String) = name.trim().also { require(it.isNotEmpty()) { "A name is required" } }
 
   private fun editFolder(id: String, change: (CatalogFolder) -> CatalogFolder) {
     findFolder(id)
@@ -365,6 +376,11 @@ class LibraryStore(private val root: File) : CloudLibrary {
 
   // The rev goes up so the edit is published like any other catalog change.
   private fun saveFolders(folders: List<CatalogFolder>) = save(catalog.copy(folders = folders, rev = catalog.rev + 1))
+
+  private fun editItem(id: String, change: (StoredItem) -> StoredItem) {
+    find(id)
+    save(catalog.copy(items = catalog.items.map { if (it.id == id) change(it) else it }, rev = catalog.rev + 1))
+  }
 
   private fun update(id: String, change: (StoredItem) -> StoredItem) {
     find(id)

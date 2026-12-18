@@ -31,7 +31,9 @@ export type IconName =
   | 'folder'
   | 'folderPlus'
   | 'folderMinus'
-  | 'filter';
+  | 'filter'
+  | 'heart'
+  | 'heartFilled';
 
 type Props = {
   name: IconName;
@@ -227,6 +229,13 @@ export function Icon({
         <Path d="M12 11.5v5M9.5 14h5" {...common} />
       ) : null}
       {name === 'folderMinus' ? <Path d="M9.5 14h5" {...common} /> : null}
+      {name === 'heart' || name === 'heartFilled' ? (
+        <Path
+          d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.1a4.3 4.3 0 0 1 7.5 2.7C19.5 15.4 12 20 12 20z"
+          {...common}
+          fill={name === 'heartFilled' ? common.stroke : 'none'}
+        />
+      ) : null}
       {name === 'filter' ? (
         <Path d="M4 5.5h16l-6.2 7.2V18l-3.6 1.8v-7.1z" {...common} />
       ) : null}

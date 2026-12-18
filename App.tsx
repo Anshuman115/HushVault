@@ -261,8 +261,8 @@ function App() {
                     <HomeScreen
                       {...props}
                       onSettings={() => props.navigation.navigate('Settings')}
-                      onOpen={folderId =>
-                        props.navigation.navigate('Gallery', { folderId })
+                      onOpen={scope =>
+                        props.navigation.navigate('Gallery', { scope })
                       }
                     />
                   )}
@@ -270,13 +270,16 @@ function App() {
                 <Stack.Screen name="Gallery">
                   {props => (
                     <VaultScreen
-                      folderId={props.route.params.folderId}
+                      scope={props.route.params.scope}
                       onBack={props.navigation.goBack}
                       onOpen={(id, ids) =>
                         props.navigation.navigate('MediaDetail', {
                           id,
                           ids,
-                          folderId: props.route.params.folderId,
+                          folderId:
+                            props.route.params.scope.kind === 'folder'
+                              ? props.route.params.scope.id
+                              : null,
                         })
                       }
                     />

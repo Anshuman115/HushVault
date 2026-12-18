@@ -90,6 +90,12 @@ async function press(label: string) {
   await settle();
 }
 
+async function typeName(name: string) {
+  await act(async () => {
+    fireEvent.changeText(screen.getByLabelText('Name'), name);
+  });
+}
+
 async function pressText(text: string) {
   await act(async () => {
     fireEvent.press(screen.getByText(text));
@@ -356,6 +362,58 @@ describe('actions', () => {
     expect((await listLibrary()).items[0].state).toBe('cloudOnly');
     expect(screen.getByText('1 removed from phone')).toBeTruthy();
     expect(screen.getByLabelText('Download')).toBeTruthy();
+  });
+});
+
+describe('favourite and rename', () => {
+  test('the heart marks the item as a favourite and toggles back', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    await renderViewer('a', ['a']);
+
+    await press('Add to favourites');
+    expect((await listLibrary()).items[0].favourite).toBe(true);
+    expect(screen.queryByLabelText('Add to favourites')).toBeNull();
+
+    await press('Remove from favourites');
+    expect((await listLibrary()).items[0].favourite).toBe(false);
+    expect(screen.getByLabelText('Add to favourites')).toBeTruthy();
+  });
+
+  test('an item that is already a favourite opens with a filled heart', async () => {
+    seedItem({ id: 'a', name: 'a.jpg', favourite: true });
+    await renderViewer('a', ['a']);
+
+    expect(screen.getByLabelText('Remove from favourites')).toBeTruthy();
+  });
+
+  test('Rename opens with the current name, saves the new one and Details shows it', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    await renderViewer('a', ['a']);
+
+    await press('More');
+    await pressText('Rename');
+    expect(screen.getByLabelText('Name').props.value).toBe('a.jpg');
+    await typeName('  Beach  ');
+    await pressText('Save');
+
+    expect((await listLibrary()).items[0].name).toBe('Beach');
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    await press('Details');
+    expect(screen.getByText('Beach')).toBeTruthy();
+    expect(screen.queryByText('a.jpg')).toBeNull();
+  });
+
+  test('an empty name is refused and the old name is kept', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    await renderViewer('a', ['a']);
+
+    await press('More');
+    await pressText('Rename');
+    await typeName('   ');
+    await pressText('Save');
+
+    expect(screen.getByText('Enter a name')).toBeTruthy();
+    expect((await listLibrary()).items[0].name).toBe('a.jpg');
   });
 });
 

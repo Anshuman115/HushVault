@@ -72,6 +72,18 @@ class LocalLibraryModule(
   }
 
   @ReactMethod
+  fun setFavourite(id: String, favourite: Boolean, promise: Promise) = run(promise) {
+    store.setFavourite(id, favourite)
+    null
+  }
+
+  @ReactMethod
+  fun renameItem(id: String, name: String, promise: Promise) = run(promise) {
+    store.renameItem(id, name)
+    null
+  }
+
+  @ReactMethod
   fun createFolder(name: String, promise: Promise) = run(promise) { store.createFolder(name).toMap() }
 
   @ReactMethod
@@ -162,6 +174,7 @@ class LocalLibraryModule(
     val thumb = store.thumbFile(this@toMap)
     putString("id", id)
     putString("name", name)
+    putBoolean("favourite", favourite)
     putString("kind", kind)
     putString("mimeType", mimeType)
     putDouble("size", size.toDouble())

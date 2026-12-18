@@ -9,6 +9,7 @@ const item = (
 ): LibraryItem => ({
   id,
   name: id,
+  favourite: false,
   kind: 'photo',
   mimeType: 'image/jpeg',
   size,

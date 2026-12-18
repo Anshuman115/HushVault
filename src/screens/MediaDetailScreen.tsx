@@ -13,6 +13,7 @@ import Video from 'react-native-video';
 import { CloudOnlyPage } from '../components/CloudOnlyPage';
 import { DetailsSheet } from '../components/DetailsSheet';
 import { Dialog } from '../components/Dialog';
+import { FolderNameDialog } from '../components/FolderNameDialog';
 import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
 import { ListRow } from '../components/ListRow';
@@ -29,6 +30,8 @@ import { UploadStatus, uploadStatus } from '../platform/cloudVault';
 import {
   LibraryItem,
   listLibrary,
+  renameItem,
+  setFavourite,
   setFolderCover,
 } from '../platform/localLibrary';
 import type { RunnableAction } from '../platform/runItemAction';
@@ -69,6 +72,7 @@ export function MediaDetailScreen({
   const [barVisible, setBarVisible] = useState(true);
   const [sheet, setSheet] = useState<'actions' | 'details' | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -129,6 +133,15 @@ export function MediaDetailScreen({
     }
     await refresh();
     setBusy(false);
+  }
+
+  async function toggleFavourite() {
+    try {
+      await setFavourite(currentId, !current!.favourite);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Try again.');
+    }
+    await refresh();
   }
 
   async function setCover() {
@@ -238,6 +251,17 @@ export function MediaDetailScreen({
           />
           <View style={styles.spacer} />
           <IconButton
+            icon={current?.favourite ? 'heartFilled' : 'heart'}
+            label={
+              current?.favourite
+                ? 'Remove from favourites'
+                : 'Add to favourites'
+            }
+            color={media.foreground}
+            disabled={!current}
+            onPress={toggleFavourite}
+          />
+          <IconButton
             icon="info"
             label="Details"
             color={media.foreground}
@@ -270,6 +294,13 @@ export function MediaDetailScreen({
                   chooseFolder([currentId]);
                 }}
               />
+              <ListRow
+                title="Rename"
+                onPress={() => {
+                  setSheet(null);
+                  setRenaming(true);
+                }}
+              />
               {route.params.folderId ? (
                 <ListRow title="Set as folder cover" onPress={setCover} />
               ) : null}
@@ -285,6 +316,19 @@ export function MediaDetailScreen({
                 ))}
             </View>
           </Sheet>
+          <FolderNameDialog
+            visible={renaming}
+            title="Rename"
+            confirmLabel="Save"
+            label="Name"
+            initialName={current.name}
+            onSubmit={async name => {
+              await renameItem(currentId, name);
+              setRenaming(false);
+              await refresh();
+            }}
+            onClose={() => setRenaming(false)}
+          />
           {uploadTargetSheet}
           {addToFolderSheet}
           <Dialog

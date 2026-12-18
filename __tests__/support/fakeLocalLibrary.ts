@@ -43,6 +43,7 @@ export function seedItem(
   partial: Pick<LibraryItem, 'id' | 'name'> & Partial<LibraryItem>,
 ) {
   items.push({
+    favourite: false,
     kind: 'photo',
     mimeType: 'image/jpeg',
     size: 1024,
@@ -132,6 +133,15 @@ export function removeItems(
     }
   }
   return result;
+}
+
+export async function setFavourite(id: string, favourite: boolean) {
+  setState(id, { favourite });
+}
+
+export async function renameItem(id: string, name: string) {
+  if (!name.trim()) throw new Error('A name is required');
+  setState(id, { name: name.trim() });
 }
 
 export async function importMedia(uris: string[], folderId?: string) {

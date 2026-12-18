@@ -16,6 +16,7 @@ data class CatalogItem(
   val spaceKey: String?,
   /** SHA-256 hex of the media content, so a restored item still blocks a duplicate import. */
   val digest: String,
+  val favourite: Boolean = false,
 )
 
 /**
@@ -51,6 +52,7 @@ data class CloudCatalog(
             .put("durationMs", it.durationMs ?: JSONObject.NULL)
             .put("spaceKey", it.spaceKey)
             .put("digest", it.digest)
+            .put("favourite", it.favourite)
         },
       ),
     )
@@ -84,6 +86,8 @@ data class CloudCatalog(
           if (it.isNull("durationMs")) null else it.getLong("durationMs"),
           it.string("spaceKey"),
           it.string("digest").also { digest -> require(DIGEST.matches(digest)) { "Not a content digest" } },
+          // A catalog made before favourites existed has none.
+          it.optBoolean("favourite", false),
         )
       }
       val order = root.getJSONArray("order").ids()

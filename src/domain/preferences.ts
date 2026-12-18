@@ -33,7 +33,7 @@ export const THEME_MODE_LABELS: Record<ThemeMode, string> = {
 
 export type Preferences = {
   lockTimeoutMs: number;
-  /** The view of each gallery, by folder id or `ALL_ITEMS_KEY`; a gallery without an entry uses `DEFAULT_VIEW`. */
+  /** The view of each gallery, by `viewKey`; a gallery without an entry uses `DEFAULT_VIEW`. */
   galleryViews: Record<string, GalleryView>;
   themeMode: ThemeMode;
   /** Tiles per row, shared by every gallery. */

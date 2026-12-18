@@ -24,8 +24,23 @@ export const DEFAULT_VIEW: GalleryView = {
   sort: 'date-desc',
 };
 
-/** The key of All items among the folder ids. */
-export const ALL_ITEMS_KEY = 'all';
+/** What a gallery lists: every item, the favourite items, or the items of one folder. */
+export type GalleryScope =
+  | { kind: 'all' }
+  | { kind: 'favourites' }
+  | { kind: 'folder'; id: string };
+
+/** The key a gallery's view is remembered under: `all`, `favourites` or the folder id. */
+export function viewKey(scope: GalleryScope): string {
+  switch (scope.kind) {
+    case 'all':
+      return 'all';
+    case 'favourites':
+      return 'favourites';
+    case 'folder':
+      return scope.id;
+  }
+}
 
 type Viewable = {
   kind: 'photo' | 'video';

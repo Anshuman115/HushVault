@@ -12,6 +12,7 @@ jest.mock('../src/platform/cloudVault', () =>
 const item: LibraryItem = {
   id: 'one',
   name: 'one.jpg',
+  favourite: false,
   kind: 'photo',
   mimeType: 'image/jpeg',
   size: 100,

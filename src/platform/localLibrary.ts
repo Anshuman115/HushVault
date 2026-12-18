@@ -5,6 +5,7 @@ import { publishCatalog } from './cloudVault';
 export type LibraryItem = {
   id: string;
   name: string;
+  favourite: boolean;
   kind: 'photo' | 'video';
   mimeType: string;
   size: number;
@@ -39,6 +40,8 @@ type NativeLocalLibrary = {
     folders: LibraryFolder[];
   }>;
   setOrder(ids: string[]): Promise<void>;
+  setFavourite(id: string, favourite: boolean): Promise<void>;
+  renameItem(id: string, name: string): Promise<void>;
   removeFromPhone(ids: string[]): Promise<RemovalResult>;
   createFolder(name: string): Promise<LibraryFolder>;
   renameFolder(id: string, name: string): Promise<void>;
@@ -69,12 +72,21 @@ export function removeFromPhone(ids: string[]) {
   return native.removeFromPhone(ids);
 }
 
-// A folder edit is on the phone once the native call resolves. The cloud copy follows at once when it can; when
+// A catalog edit is on the phone once the native call resolves. The cloud copy follows at once when it can; when
 // that fails, the next catalog write sends it, so the failure is not the caller's to handle.
 async function edited<T>(edit: Promise<T>): Promise<T> {
   const result = await edit;
   publishCatalog().catch(() => undefined);
   return result;
+}
+
+export function setFavourite(id: string, favourite: boolean) {
+  return edited(native.setFavourite(id, favourite));
+}
+
+/** The name is trimmed and must not be empty. */
+export function renameItem(id: string, name: string) {
+  return edited(native.renameItem(id, name));
 }
 
 /** The name is trimmed and must not be empty. */

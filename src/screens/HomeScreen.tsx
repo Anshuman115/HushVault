@@ -14,6 +14,7 @@ import { useToast } from '../components/Toast';
 import { useStyles } from '../components/useTheme';
 import { arrangeFolders, FolderArrangement } from '../domain/folderOrder';
 import { sortItems } from '../domain/galleryOrder';
+import { GalleryScope, viewKey } from '../domain/galleryView';
 import {
   createFolder,
   LibraryFolder,
@@ -26,8 +27,14 @@ import { Colors, space } from '../theme';
 
 type Props = {
   onSettings: () => void;
-  /** The id of the folder to open, or null for All items. */
-  onOpen: (folderId: string | null) => void;
+  onOpen: (scope: GalleryScope) => void;
+};
+
+type Tile = {
+  scope: GalleryScope;
+  name: string;
+  count: number;
+  cover: LibraryItem | null;
 };
 
 type Library = { items: LibraryItem[]; folders: LibraryFolder[] };
@@ -42,7 +49,7 @@ const arrangeOptions: Array<{ label: string; value: FolderArrangement }> = [
 const WIDE_SCREEN_DP = 600;
 const GAP = space.lg;
 
-/** The folders as a grid, with All items first. */
+/** The folders as a grid, with All items and Favourites first. */
 export function HomeScreen({ onSettings, onOpen }: Props) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -100,7 +107,7 @@ export function HomeScreen({ onSettings, onOpen }: Props) {
     }, [refresh]),
   );
 
-  const tiles = useMemo(() => {
+  const tiles = useMemo((): Tile[] => {
     if (!library) return [];
     const newest = (items: LibraryItem[]) =>
       sortItems(items, 'date-desc')[0] ?? null;
@@ -109,19 +116,26 @@ export function HomeScreen({ onSettings, onOpen }: Props) {
       const items = folder.itemIds.map(id => byId.get(id)!);
       const newestItem = newest(items);
       return {
-        id: folder.id,
+        scope: { kind: 'folder', id: folder.id } as const,
         name: folder.name,
         count: items.length,
         newest: newestItem,
         cover: (folder.coverId && byId.get(folder.coverId)) || newestItem,
       };
     });
+    const favourites = library.items.filter(item => item.favourite);
     return [
       {
-        id: null,
+        scope: { kind: 'all' },
         name: 'All items',
         count: library.items.length,
         cover: newest(library.items),
+      },
+      {
+        scope: { kind: 'favourites' },
+        name: 'Favourites',
+        count: favourites.length,
+        cover: newest(favourites),
       },
       ...arrangeFolders(folders, arrangement),
     ];
@@ -155,7 +169,7 @@ export function HomeScreen({ onSettings, onOpen }: Props) {
         <FlatList
           key={columns}
           data={tiles}
-          keyExtractor={tile => tile.id ?? 'all'}
+          keyExtractor={tile => viewKey(tile.scope)}
           numColumns={columns}
           columnWrapperStyle={styles.row}
           contentContainerStyle={[
@@ -180,7 +194,7 @@ export function HomeScreen({ onSettings, onOpen }: Props) {
               count={tile.count}
               cover={tile.cover}
               edge={edge}
-              onPress={() => onOpen(tile.id)}
+              onPress={() => onOpen(tile.scope)}
             />
           )}
         />

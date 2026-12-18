@@ -8,6 +8,7 @@ import {
   within,
 } from '@testing-library/react-native';
 import { NavigationContext } from '@react-navigation/native';
+import type { GalleryScope } from '../src/domain/galleryView';
 import { HomeScreen } from '../src/screens/HomeScreen';
 import { VaultScreen } from '../src/screens/VaultScreen';
 import { ToastProvider } from '../src/components/Toast';
@@ -19,6 +20,7 @@ import {
   resetLibrary,
   seedFolder,
   seedItem,
+  setFavourite,
   setFolderCover,
 } from './support/fakeLocalLibrary';
 
@@ -95,11 +97,14 @@ async function renderHome(onOpen = jest.fn()) {
 }
 
 const onBack = jest.fn();
+const ALL: GalleryScope = { kind: 'all' };
+const FAVOURITES: GalleryScope = { kind: 'favourites' };
+const inFolder = (id: string): GalleryScope => ({ kind: 'folder', id });
 
-async function renderGallery(folderId: string | null) {
+async function renderGallery(scope: GalleryScope) {
   const onOpen = jest.fn();
   const view = render(
-    wrap(<VaultScreen folderId={folderId} onBack={onBack} onOpen={onOpen} />),
+    wrap(<VaultScreen scope={scope} onBack={onBack} onOpen={onOpen} />),
   );
   await settle();
   return { ...view, onOpen };
@@ -149,14 +154,19 @@ async function folderItems(id: string) {
 }
 
 describe('home', () => {
-  test('shows All items first, then each folder with its item count', async () => {
+  test('shows All items and Favourites first, then each folder with its item count', async () => {
     await renderHome();
 
     expect(
       screen
         .queryAllByLabelText(/, \d+ items?$/)
         .map(tile => tile.props.accessibilityLabel),
-    ).toEqual(['All items, 3 items', 'Trips, 2 items', 'Empty, 0 items']);
+    ).toEqual([
+      'All items, 3 items',
+      'Favourites, 0 items',
+      'Trips, 2 items',
+      'Empty, 0 items',
+    ]);
   });
 
   test('a folder tile shows the newest item of the folder as its cover', async () => {
@@ -182,13 +192,30 @@ describe('home', () => {
     ).toEqual({ uri: 'file:///library/thumbs/v1.jpg' });
   });
 
-  test('tapping a tile opens All items with a null id and a folder with its id', async () => {
+  test('tapping a tile opens All items, Favourites or a folder by its scope', async () => {
     const { onOpen } = await renderHome();
 
     await press('All items, 3 items');
+    await press('Favourites, 0 items');
     await press('Trips, 2 items');
 
-    expect(onOpen.mock.calls).toEqual([[null], ['trips']]);
+    expect(onOpen.mock.calls).toEqual([
+      [ALL],
+      [FAVOURITES],
+      [inFolder('trips')],
+    ]);
+  });
+
+  test('the Favourites tile counts the favourite items and shows the newest one as its cover', async () => {
+    await setFavourite('p2', true);
+    await setFavourite('v1', true);
+    await renderHome();
+
+    expect(
+      within(screen.getByLabelText('Favourites, 2 items')).UNSAFE_getByType(
+        Image,
+      ).props.source,
+    ).toEqual({ uri: 'file:///library/thumbs/p2.jpg' });
   });
 
   test('creating a folder adds its tile and a blank name is refused', async () => {
@@ -222,23 +249,53 @@ describe('arranging folders', () => {
 
   test('Name, Newest and Most items reorder the tiles after All items, Custom is the catalog order', async () => {
     await renderHome();
-    expect(folderTiles()).toEqual(['All items', 'Trips', 'Empty', 'animals']);
+    expect(folderTiles()).toEqual([
+      'All items',
+      'Favourites',
+      'Trips',
+      'Empty',
+      'animals',
+    ]);
 
     await press('Arrange folders');
     await pickOption('Name');
-    expect(folderTiles()).toEqual(['All items', 'animals', 'Empty', 'Trips']);
+    expect(folderTiles()).toEqual([
+      'All items',
+      'Favourites',
+      'animals',
+      'Empty',
+      'Trips',
+    ]);
 
     await press('Arrange folders');
     await pickOption('Newest');
-    expect(folderTiles()).toEqual(['All items', 'Trips', 'animals', 'Empty']);
+    expect(folderTiles()).toEqual([
+      'All items',
+      'Favourites',
+      'Trips',
+      'animals',
+      'Empty',
+    ]);
 
     await press('Arrange folders');
     await pickOption('Most items');
-    expect(folderTiles()).toEqual(['All items', 'animals', 'Trips', 'Empty']);
+    expect(folderTiles()).toEqual([
+      'All items',
+      'Favourites',
+      'animals',
+      'Trips',
+      'Empty',
+    ]);
 
     await press('Arrange folders');
     await pickOption('Custom');
-    expect(folderTiles()).toEqual(['All items', 'Trips', 'Empty', 'animals']);
+    expect(folderTiles()).toEqual([
+      'All items',
+      'Favourites',
+      'Trips',
+      'Empty',
+      'animals',
+    ]);
   });
 
   test('the arrangement is remembered after a restart', async () => {
@@ -249,7 +306,13 @@ describe('arranging folders', () => {
 
     await renderHome();
 
-    expect(folderTiles()).toEqual(['All items', 'animals', 'Empty', 'Trips']);
+    expect(folderTiles()).toEqual([
+      'All items',
+      'Favourites',
+      'animals',
+      'Empty',
+      'Trips',
+    ]);
   });
 
   test('Done closes the Custom order panel and keeps the order', async () => {
@@ -261,7 +324,13 @@ describe('arranging folders', () => {
     await press('Done');
 
     expect(screen.queryByText('Custom order')).toBeNull();
-    expect(folderTiles()).toEqual(['All items', 'Trips', 'Empty', 'animals']);
+    expect(folderTiles()).toEqual([
+      'All items',
+      'Favourites',
+      'Trips',
+      'Empty',
+      'animals',
+    ]);
   });
 
   test('Up and Down in Custom order move a folder and the order is kept in the library', async () => {
@@ -272,7 +341,13 @@ describe('arranging folders', () => {
     await press('Move animals earlier');
     await press('Move Trips later');
 
-    expect(folderTiles()).toEqual(['All items', 'animals', 'Trips', 'Empty']);
+    expect(folderTiles()).toEqual([
+      'All items',
+      'Favourites',
+      'animals',
+      'Trips',
+      'Empty',
+    ]);
     expect((await listLibrary()).folders.map(folder => folder.id)).toEqual([
       'animals',
       'trips',
@@ -281,20 +356,26 @@ describe('arranging folders', () => {
     first.unmount();
 
     await renderHome();
-    expect(folderTiles()).toEqual(['All items', 'animals', 'Trips', 'Empty']);
+    expect(folderTiles()).toEqual([
+      'All items',
+      'Favourites',
+      'animals',
+      'Trips',
+      'Empty',
+    ]);
   });
 });
 
 describe('inside a folder', () => {
   test('shows only the items of the folder, under its name', async () => {
-    await renderGallery('trips');
+    await renderGallery(inFolder('trips'));
 
     expect(screen.getByText('Trips')).toBeTruthy();
     expect(tiles().sort()).toEqual(['Photo: p1.jpg', 'Video: v1.mp4']);
   });
 
   test('All items shows every item', async () => {
-    await renderGallery(null);
+    await renderGallery(ALL);
 
     expect(screen.getByText('All items')).toBeTruthy();
     expect(tiles()).toHaveLength(3);
@@ -302,7 +383,7 @@ describe('inside a folder', () => {
 
   test('an empty folder says so and importing there adds to the folder only', async () => {
     addSource('content://a', { name: 'a.jpg', kind: 'photo', digest: 'da' });
-    await renderGallery('empty');
+    await renderGallery(inFolder('empty'));
     expect(screen.getByText('This folder is empty')).toBeTruthy();
 
     jest.mocked(pickMedia).mockResolvedValueOnce(['content://a']);
@@ -314,7 +395,7 @@ describe('inside a folder', () => {
   });
 
   test('Add to folder from a selection adds the items and ends the selection', async () => {
-    await renderGallery(null);
+    await renderGallery(ALL);
 
     await longPress('Photo: p2.jpg');
     await press('Video: v1.mp4');
@@ -328,7 +409,7 @@ describe('inside a folder', () => {
   });
 
   test('New folder in the Add to folder sheet creates the folder and adds the selection', async () => {
-    await renderGallery(null);
+    await renderGallery(ALL);
 
     await longPress('Photo: p2.jpg');
     await press('Add to folder');
@@ -347,12 +428,12 @@ describe('inside a folder', () => {
   });
 
   test('Remove from folder is offered only inside a folder and keeps the item in the vault', async () => {
-    const all = await renderGallery(null);
+    const all = await renderGallery(ALL);
     await longPress('Photo: p1.jpg');
     expect(screen.queryByLabelText('Remove from folder')).toBeNull();
     all.unmount();
 
-    await renderGallery('trips');
+    await renderGallery(inFolder('trips'));
     await longPress('Photo: p1.jpg');
     await press('Remove from folder');
 
@@ -363,13 +444,13 @@ describe('inside a folder', () => {
   });
 
   test('Delete folder is offered only while the folder is empty', async () => {
-    const full = await renderGallery('trips');
+    const full = await renderGallery(inFolder('trips'));
     await press('Folder options');
     expect(screen.getByText('Rename folder')).toBeTruthy();
     expect(screen.queryByText('Delete folder')).toBeNull();
     full.unmount();
 
-    await renderGallery('empty');
+    await renderGallery(inFolder('empty'));
     await press('Folder options');
     await pressText('Delete folder');
     await pressText('Delete');
@@ -381,7 +462,7 @@ describe('inside a folder', () => {
   });
 
   test('renaming a folder changes its title', async () => {
-    await renderGallery('trips');
+    await renderGallery(inFolder('trips'));
 
     await press('Folder options');
     await pressText('Rename folder');
@@ -390,6 +471,65 @@ describe('inside a folder', () => {
 
     expect(screen.getByText('Holidays')).toBeTruthy();
     expect(screen.queryByText('Trips')).toBeNull();
+  });
+});
+
+describe('favourites', () => {
+  beforeEach(async () => {
+    await setFavourite('p2', true);
+    await setFavourite('v1', true);
+  });
+
+  test('lists only the favourite items under its own title', async () => {
+    await renderGallery(FAVOURITES);
+
+    expect(screen.getByText('Favourites')).toBeTruthy();
+    expect(tiles().sort()).toEqual(['Photo: p2.jpg', 'Video: v1.mp4']);
+  });
+
+  test('says so when nothing is a favourite', async () => {
+    await setFavourite('p2', false);
+    await setFavourite('v1', false);
+
+    await renderGallery(FAVOURITES);
+
+    expect(screen.getByText('No favourites yet')).toBeTruthy();
+    expect(screen.queryByText('Add photos and videos')).toBeNull();
+  });
+
+  test('is not a folder: no import, no Folder options, no Remove from folder', async () => {
+    await renderGallery(FAVOURITES);
+
+    expect(screen.queryByLabelText('Add media')).toBeNull();
+    expect(screen.queryByLabelText('Folder options')).toBeNull();
+    await longPress('Photo: p2.jpg');
+    expect(screen.getByLabelText('Add to folder')).toBeTruthy();
+    expect(screen.queryByLabelText('Remove from folder')).toBeNull();
+  });
+
+  test('is not listed in the Add to folder sheet but its items can join a real folder', async () => {
+    await renderGallery(FAVOURITES);
+
+    await longPress('Photo: p2.jpg');
+    await press('Add to folder');
+    expect(screen.queryByText('Favourites')).toBeNull();
+    await pressText('Empty');
+
+    expect(await folderItems('empty')).toEqual(['p2']);
+  });
+
+  test('keeps its own filters, apart from All items and the folders', async () => {
+    const favourites = await renderGallery(FAVOURITES);
+    await pickOption('Videos');
+    expect(tiles()).toEqual(['Video: v1.mp4']);
+    favourites.unmount();
+
+    const all = await renderGallery(ALL);
+    expect(tiles()).toHaveLength(3);
+    all.unmount();
+
+    await renderGallery(FAVOURITES);
+    expect(tiles()).toEqual(['Video: v1.mp4']);
   });
 });
 
@@ -419,7 +559,7 @@ describe('filters', () => {
   }
 
   test('the State filter shows On phone, Uploaded or Cloud only items', async () => {
-    await renderGallery(null);
+    await renderGallery(ALL);
 
     await chooseState('Cloud only');
     expect(tiles()).toEqual(['Photo: c1.jpg']);
@@ -436,7 +576,7 @@ describe('filters', () => {
   });
 
   test('State combines with Type and a filter with no match says so', async () => {
-    await renderGallery(null);
+    await renderGallery(ALL);
 
     await chooseState('On phone');
     await pickOption('Videos');
@@ -446,19 +586,19 @@ describe('filters', () => {
   });
 
   test('each folder and All items remember their own filters', async () => {
-    const trips = await renderGallery('trips');
+    const trips = await renderGallery(inFolder('trips'));
     await pickOption('Videos');
     await chooseState('On phone');
     await press('Arrange');
     await pressText('Name Z to A');
     trips.unmount();
 
-    const all = await renderGallery(null);
+    const all = await renderGallery(ALL);
     expect(tiles()).toHaveLength(5);
     await chooseState('Cloud only');
     all.unmount();
 
-    const again = await renderGallery('trips');
+    const again = await renderGallery(inFolder('trips'));
     expect(tiles()).toEqual(['Video: v1.mp4']);
     expect(
       screen.getByRole('radio', { name: 'Videos' }).props.accessibilityState
@@ -466,14 +606,14 @@ describe('filters', () => {
     ).toBe(true);
     again.unmount();
 
-    const empty = await renderGallery('empty');
+    const empty = await renderGallery(inFolder('empty'));
     expect(
       screen.getByRole('radio', { name: 'All' }).props.accessibilityState
         .checked,
     ).toBe(true);
     empty.unmount();
 
-    await renderGallery(null);
+    await renderGallery(ALL);
     expect(tiles()).toEqual(['Photo: c1.jpg']);
   });
 });

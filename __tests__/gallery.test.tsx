@@ -16,6 +16,7 @@ import {
   within,
 } from '@testing-library/react-native';
 import { NavigationContext } from '@react-navigation/native';
+import type { GalleryScope } from '../src/domain/galleryView';
 import type { RemovalResult } from '../src/domain/removalResult';
 import { VaultScreen } from '../src/screens/VaultScreen';
 import { ToastProvider } from '../src/components/Toast';
@@ -87,12 +88,12 @@ afterEach(() => {
 
 async function renderGallery(
   onOpen = jest.fn(),
-  folderId: string | null = null,
+  scope: GalleryScope = { kind: 'all' },
 ) {
   render(
     <NavigationContext.Provider value={navigation}>
       <ToastProvider>
-        <VaultScreen folderId={folderId} onBack={onBack} onOpen={onOpen} />
+        <VaultScreen scope={scope} onBack={onBack} onOpen={onOpen} />
       </ToastProvider>
     </NavigationContext.Provider>,
   );
@@ -266,7 +267,7 @@ describe('grid size', () => {
   test('the saved column count applies to every gallery and a pinch keeps the selection', async () => {
     seedFolder('f', 'Trip', ['p1', 'p2']);
     mockPreferencesFile = JSON.stringify({ galleryColumns: 4 });
-    await renderGallery(jest.fn(), 'f');
+    await renderGallery(jest.fn(), { kind: 'folder', id: 'f' });
     const four = tileEdge();
     expect(four).toBeLessThan(
       Math.floor((Dimensions.get('window').width - 4) / 3),

@@ -49,12 +49,13 @@ import {
 } from '../domain/galleryColumns';
 import { GallerySort, reorderVisible, sortItems } from '../domain/galleryOrder';
 import {
-  ALL_ITEMS_KEY,
   DEFAULT_VIEW,
   filterItems,
+  GalleryScope,
   GalleryView,
   StateFilter,
   TypeFilter,
+  viewKey,
 } from '../domain/galleryView';
 import {
   confirmation,
@@ -89,8 +90,7 @@ import {
 import { Colors, size, space } from '../theme';
 
 type Props = {
-  /** The folder to show, or null for All items. */
-  folderId: string | null;
+  scope: GalleryScope;
   onBack: () => void;
   onOpen: (id: string, ids: string[]) => void;
 };
@@ -137,8 +137,19 @@ function errorText(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
 }
 
-/** The gallery of All items or, with a folder id, of one folder. */
-export function VaultScreen({ folderId, onBack, onOpen }: Props) {
+function galleryTitle(scope: GalleryScope, folder: LibraryFolder | null) {
+  switch (scope.kind) {
+    case 'all':
+      return 'All items';
+    case 'favourites':
+      return 'Favourites';
+    case 'folder':
+      return folder?.name ?? '';
+  }
+}
+
+/** The gallery of All items, of the favourites or of one folder. */
+export function VaultScreen({ scope, onBack, onOpen }: Props) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
@@ -175,17 +186,17 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
     null,
   );
 
-  const viewKey = folderId ?? ALL_ITEMS_KEY;
+  const scopeKey = viewKey(scope);
   useEffect(() => {
     loadPreferences().then(preferences =>
-      setView(preferences.galleryViews[viewKey] ?? DEFAULT_VIEW),
+      setView(preferences.galleryViews[scopeKey] ?? DEFAULT_VIEW),
     );
-  }, [viewKey]);
+  }, [scopeKey]);
 
   function changeView(changes: Partial<GalleryView>) {
     const next = { ...view, ...changes };
     setView(next);
-    saveGalleryView(viewKey, next).catch(() => undefined);
+    saveGalleryView(scopeKey, next).catch(() => undefined);
   }
 
   // Back leaves selection before it leaves the screen.
@@ -259,16 +270,26 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
     };
   }, [uploading, showFinishedUpload]);
 
-  const folder = folders.find(candidate => candidate.id === folderId) ?? null;
+  const folder =
+    scope.kind === 'folder'
+      ? folders.find(candidate => candidate.id === scope.id) ?? null
+      : null;
   // The items of this gallery, before the type and state filters.
-  const scope = useMemo(() => {
-    if (!folder) return items;
-    const members = new Set(folder.itemIds);
-    return items.filter(item => members.has(item.id));
-  }, [items, folder]);
+  const scoped = useMemo(() => {
+    switch (scope.kind) {
+      case 'all':
+        return items;
+      case 'favourites':
+        return items.filter(item => item.favourite);
+      case 'folder': {
+        const members = new Set(folder?.itemIds);
+        return items.filter(item => members.has(item.id));
+      }
+    }
+  }, [items, scope, folder]);
   const filtered = useMemo(
-    () => filterItems(sortItems(scope, view.sort, customOrder), view),
-    [scope, view, customOrder],
+    () => filterItems(sortItems(scoped, view.sort, customOrder), view),
+    [scoped, view, customOrder],
   );
   const runIds = useMemo(
     () => (uploading ? new Set(upload!.runIds) : noRunIds),
@@ -284,8 +305,8 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
       ? Math.floor((upload!.itemSentBytes * 100) / upload!.itemTotalBytes)
       : 0;
   const selectedItems = useMemo(
-    () => scope.filter(item => selected.has(item.id)),
-    [scope, selected],
+    () => scoped.filter(item => selected.has(item.id)),
+    [scoped, selected],
   );
   const selectedSize = useMemo(
     () => selectedItems.reduce((total, item) => total + item.size, 0),
@@ -310,7 +331,7 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
       if (!uris.length) return;
       const { added, skipped, failed } = await importLibraryMedia(
         uris,
-        folderId ?? undefined,
+        folder?.id,
       );
       await refresh();
       toast(
@@ -389,7 +410,7 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
     if (action === 'removeFromFolder') {
       const ids = [...selected];
       perform(async () => {
-        await removeFromFolder(folderId!, ids);
+        await removeFromFolder(folder!.id, ids);
         return `${countText(ids.length)} removed from ${folder!.name}`;
       });
       return;
@@ -540,7 +561,7 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
   );
 
   const canUploadAll =
-    !uploading && !selecting && scope.some(item => item.state === 'onPhone');
+    !uploading && !selecting && scoped.some(item => item.state === 'onPhone');
 
   return (
     <View style={styles.root}>
@@ -558,7 +579,7 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
         />
       ) : (
         <AppBar
-          title={folderId === null ? 'All items' : folder?.name ?? ''}
+          title={galleryTitle(scope, folder)}
           onBack={onBack}
           trailing={
             <>
@@ -570,19 +591,21 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
                   onPress={() =>
                     runAction(
                       'upload',
-                      scope
+                      scoped
                         .filter(item => item.state === 'onPhone')
                         .map(item => item.id),
                     )
                   }
                 />
               ) : null}
-              <IconButton
-                icon="plus"
-                label="Add media"
-                disabled={busy}
-                onPress={importMedia}
-              />
+              {scope.kind === 'favourites' ? null : (
+                <IconButton
+                  icon="plus"
+                  label="Add media"
+                  disabled={busy}
+                  onPress={importMedia}
+                />
+              )}
               {folder ? (
                 <IconButton
                   icon="more"
@@ -674,7 +697,7 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
                 </View>
               }
               ListEmptyComponent={
-                scope.length ? (
+                scoped.length ? (
                   <EmptyState
                     icon={view.type === 'video' ? 'video' : 'photo'}
                     title={
@@ -683,6 +706,8 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
                         : 'No items match'
                     }
                   />
+                ) : scope.kind === 'favourites' ? (
+                  <EmptyState icon="heart" title="No favourites yet" />
                 ) : (
                   <EmptyState
                     icon={folder ? 'folder' : 'photo'}
@@ -761,7 +786,7 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
         confirmLabel="Save"
         initialName={folder?.name}
         onSubmit={async name => {
-          await renameFolder(folderId!, name);
+          await renameFolder(folder!.id, name);
           setRenaming(false);
           await refresh();
         }}
@@ -777,7 +802,7 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
         onConfirm={async () => {
           setDeleting(false);
           try {
-            await deleteFolder(folderId!);
+            await deleteFolder(folder!.id);
             onBack();
           } catch (error) {
             toast(errorText(error, 'Try again.'));

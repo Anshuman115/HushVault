@@ -25,7 +25,7 @@ export async function savePreferences(
   await RNFS.writeFile(path, serializePreferences(next), 'utf8');
 }
 
-/** Remembers the view of one gallery, by folder id or `ALL_ITEMS_KEY`, and keeps the others. */
+/** Remembers the view of one gallery, by `viewKey`, and keeps the others. */
 export async function saveGalleryView(
   key: string,
   view: GalleryView,

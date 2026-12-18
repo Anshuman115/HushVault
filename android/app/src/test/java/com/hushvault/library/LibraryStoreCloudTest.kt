@@ -326,6 +326,56 @@ class LibraryStoreCloudTest {
   }
 
   @Test
+  fun aFavouriteAndARenameSurviveRestartRaiseTheRevAndAnEmptyNameIsRejected() {
+    val store = LibraryStore(root)
+
+    store.setFavourite(TWO, true)
+    store.renameItem(TWO, "  Beach  ")
+
+    val reopened = LibraryStore(root)
+    assertEquals(listOf(false, true, false), reopened.catalog.items.map { it.favourite })
+    assertEquals("Beach", reopened.catalog.items.first { it.id == TWO }.name)
+    assertEquals(2, reopened.catalog.rev)
+    assertEquals(0, reopened.catalog.publishedRev)
+    assertThrows(IllegalArgumentException::class.java) { reopened.renameItem(TWO, "   ") }
+    assertThrows(IllegalArgumentException::class.java) { reopened.setFavourite("unknown".padEnd(22, 'x'), true) }
+    reopened.setFavourite(TWO, false)
+    assertEquals(listOf(false, false, false), LibraryStore(root).catalog.items.map { it.favourite })
+  }
+
+  @Test
+  fun aNewPhoneRestoresFavouritesAndEditedNamesFromTheCatalog() {
+    val store = LibraryStore(root)
+    store.setFavourite(TWO, true)
+    store.renameItem(TWO, "Beach.jpg")
+    engine(store).upload(IDS.toSet(), { false }, { _, _, _ -> })
+    val phoneRoot = tmp.newFolder("phone")
+
+    engine(LibraryStore(phoneRoot)).open()
+
+    val restored = LibraryStore(phoneRoot).catalog.items
+    assertEquals(listOf("$ONE.jpg", "Beach.jpg", "$THREE.jpg"), restored.map { it.name })
+    assertEquals(listOf(false, true, false), restored.map { it.favourite })
+  }
+
+  @Test
+  fun aFavouriteOrRenameMadeAfterTheUploadStartedIsPublishedByItsCatalogWrite() {
+    val store = LibraryStore(root)
+    val engine = engine(store)
+
+    engine.upload(IDS.toSet(), { false }, { id, sent, total ->
+      if (id == ONE && sent == total) {
+        store.setFavourite(ONE, true)
+        store.renameItem(ONE, "Edited")
+      }
+    })
+
+    val published = CloudCatalog.parse(CloudCrypto.decryptCatalog(key, VAULT, drive.file(VAULT, "catalog.enc")!!.bytes.toByteArray())).items
+    assertEquals(listOf("Edited", "$TWO.jpg", "$THREE.jpg"), published.map { it.name })
+    assertEquals(listOf(true, false, false), published.map { it.favourite })
+  }
+
+  @Test
   fun aNewPhoneOpensTheVaultThenDownloadsAnItem() {
     engine(LibraryStore(root)).upload(IDS.toSet(), { false }, { _, _, _ -> })
     val original = File(root, "media/$TWO.jpg").readBytes()

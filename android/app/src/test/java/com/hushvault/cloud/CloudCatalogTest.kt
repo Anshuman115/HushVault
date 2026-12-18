@@ -30,6 +30,18 @@ class CloudCatalogTest {
   }
 
   @Test
+  fun aFavouriteAndAnEditedNameSurviveAndAnItemWithoutTheFieldIsNotAFavourite() {
+    val edited = ITEM.copy(name = "Beach.jpg", favourite = true)
+    val original = CloudCatalog(3, emptyList(), listOf(edited), listOf(edited.id))
+    val json = JSONObject(String(catalog().toJson()))
+
+    assertEquals(original, CloudCatalog.parse(original.toJson()))
+    assertEquals(false, json.getJSONArray("items").getJSONObject(0).getBoolean("favourite"))
+    json.getJSONArray("items").getJSONObject(0).remove("favourite")
+    assertEquals(false, CloudCatalog.parse(json.toString().toByteArray()).items.single().favourite)
+  }
+
+  @Test
   fun aCatalogWithoutFoldersParsesAsNoFolders() {
     val json = JSONObject(String(catalog().toJson())).apply { remove("folders") }
 
