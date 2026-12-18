@@ -119,3 +119,19 @@ test('items shared while the vault is unlocked are imported at once and skipped 
   expect(await itemNames()).toEqual(['a.jpg']);
   expect(screen.getByText('0 added, 1 skipped')).toBeTruthy();
 });
+
+test('shares in a row leave one All items gallery above Home', async () => {
+  await renderAsync(<App />);
+  await unlock();
+
+  await act(async () => {
+    shareUris(['content://a']);
+  });
+  await act(async () => {
+    shareUris(['content://b']);
+  });
+
+  const hidden = { includeHiddenElements: true };
+  expect(screen.getAllByText('gallery: all', hidden)).toHaveLength(1);
+  expect(screen.getAllByText('home', hidden)).toHaveLength(1);
+});

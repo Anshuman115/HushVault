@@ -14,10 +14,10 @@ import {
   View,
 } from 'react-native';
 import {
+  CommonActions,
   DarkTheme,
   DefaultTheme,
   NavigationContainer,
-  StackActions,
   useNavigationContainerRef,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -229,7 +229,13 @@ function App() {
   const showSharedItems = useCallback(() => {
     if (navigationRef.isReady())
       navigationRef.dispatch(
-        StackActions.push('Gallery', { scope: { kind: 'all' } }),
+        CommonActions.reset({
+          index: 1,
+          routes: [
+            { name: 'Home' },
+            { name: 'Gallery', params: { scope: { kind: 'all' } } },
+          ],
+        }),
       );
   }, [navigationRef]);
 
