@@ -9,19 +9,31 @@ import {
 
 const path = `${RNFS.DocumentDirectoryPath}/hushvault-preferences.json`;
 
+// The preferences as of the last load or save, so a screen can use them on its first render.
+let cached: Preferences | null = null;
+
+/** Reads the preferences from the file. The app loads them once before it shows anything. */
 export async function loadPreferences(): Promise<Preferences> {
   try {
-    if (!(await RNFS.exists(path))) return DEFAULT_PREFERENCES;
-    return parsePreferences(await RNFS.readFile(path, 'utf8'));
+    cached = (await RNFS.exists(path))
+      ? parsePreferences(await RNFS.readFile(path, 'utf8'))
+      : DEFAULT_PREFERENCES;
   } catch {
-    return DEFAULT_PREFERENCES;
+    cached = DEFAULT_PREFERENCES;
   }
+  return cached;
+}
+
+/** The preferences in memory: the defaults until the first load. */
+export function currentPreferences(): Preferences {
+  return cached ?? DEFAULT_PREFERENCES;
 }
 
 export async function savePreferences(
   changes: Partial<Preferences>,
 ): Promise<void> {
-  const next = { ...(await loadPreferences()), ...changes };
+  const next = { ...(cached ?? (await loadPreferences())), ...changes };
+  cached = next;
   await RNFS.writeFile(path, serializePreferences(next), 'utf8');
 }
 
@@ -30,6 +42,7 @@ export async function saveGalleryView(
   key: string,
   view: GalleryView,
 ): Promise<void> {
-  const { galleryViews } = await loadPreferences();
-  await savePreferences({ galleryViews: { ...galleryViews, [key]: view } });
+  await savePreferences({
+    galleryViews: { ...currentPreferences().galleryViews, [key]: view },
+  });
 }

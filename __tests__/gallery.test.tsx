@@ -1,5 +1,12 @@
 import React from 'react';
-import { BackHandler, Dimensions, StyleSheet, Vibration } from 'react-native';
+import {
+  BackHandler,
+  Dimensions,
+  FlatList,
+  RefreshControl,
+  StyleSheet,
+  Vibration,
+} from 'react-native';
 import {
   GestureDetector,
   LegacyPanGesture,
@@ -22,6 +29,7 @@ import { VaultScreen } from '../src/screens/VaultScreen';
 import { ToastProvider } from '../src/components/Toast';
 import { loadLibrary } from '../src/platform/libraryStore';
 import { pickMedia } from '../src/platform/mediaPicker';
+import { loadPreferences } from '../src/platform/preferences';
 import * as cloud from './support/fakeCloudVault';
 import * as library from './support/fakeLocalLibrary';
 import {
@@ -46,6 +54,18 @@ jest.mock('../src/platform/cloudVault', () =>
   require('./support/fakeCloudVault'),
 );
 jest.mock('../src/platform/mediaPicker', () => ({ pickMedia: jest.fn() }));
+// Every render of a tile calls this hook once, so the counts are the tile renders.
+const mockTileRenders = new Map<string, number>();
+jest.mock('../src/components/useThumbnailUri', () => {
+  const actual = jest.requireActual('../src/components/useThumbnailUri');
+  return {
+    ...actual,
+    useThumbnailUri: (id: string, ...rest: unknown[]) => {
+      mockTileRenders.set(id, (mockTileRenders.get(id) ?? 0) + 1);
+      return actual.useThumbnailUri(id, ...rest);
+    },
+  };
+});
 let mockPreferencesFile: string | null = null;
 jest.mock('react-native-fs', () => ({
   DocumentDirectoryPath: '/documents',
@@ -95,7 +115,7 @@ async function renderGallery(
   scope: GalleryScope = { kind: 'all' },
 ) {
   await act(async () => {
-    await loadLibrary();
+    await Promise.all([loadPreferences(), loadLibrary()]);
   });
   render(
     <NavigationContext.Provider value={navigation}>
@@ -176,9 +196,10 @@ async function dragAcross(points: Array<[number, number]>) {
   });
 }
 
-function tileEdge() {
-  return StyleSheet.flatten(screen.getByLabelText('Photo: p1.jpg').props.style)
-    .width as number;
+function tileEdge(id = 'p1') {
+  return StyleSheet.flatten(
+    screen.getByLabelText(`Photo: ${id}.jpg`).props.style,
+  ).width as number;
 }
 
 async function arrange(option: string) {
@@ -356,6 +377,27 @@ describe('grid size', () => {
     expect(tileEdge()).toBe(four);
   });
 
+  test('a pinch keeps the item at the top of the view in view', async () => {
+    ['p3', 'p4', 'p5', 'p6', 'p7'].forEach(id =>
+      seedItem({ id, name: `${id}.jpg` }),
+    );
+    const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex');
+    await renderGallery();
+    // The second row of three: p4 is the first item in view.
+    act(() =>
+      screen.UNSAFE_getByType(FlatList).props.onViewableItemsChanged({
+        viewableItems: [{ index: 1 }, { index: 2 }],
+      }),
+    );
+
+    await pinchBy(0.7);
+
+    // With four columns p4 sits in the first row.
+    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+    expect(scrollToIndex).toHaveBeenCalledWith({ index: 0, animated: false });
+    scrollToIndex.mockRestore();
+  });
+
   test('the saved column count applies to every gallery and a pinch keeps the selection', async () => {
     seedFolder('f', 'Trip', ['p1', 'p2']);
     mockPreferencesFile = JSON.stringify({ galleryColumns: 4 });
@@ -370,6 +412,61 @@ describe('grid size', () => {
 
     expect(tileEdge()).toBeGreaterThan(four);
     expect(screen.getByText('1 selected · 1 KB')).toBeTruthy();
+  });
+});
+
+describe('first frame', () => {
+  test('the saved sort and columns apply before anything is read again', async () => {
+    seedItem({ id: 'a', name: 'a.jpg', takenAt: '2024-02-01T00:00:00.000Z' });
+    seedItem({ id: 'b', name: 'b.jpg', takenAt: '2024-01-01T00:00:00.000Z' });
+    mockPreferencesFile = JSON.stringify({
+      galleryColumns: 5,
+      galleryViews: { all: { type: 'all', state: 'any', sort: 'date-asc' } },
+    });
+    await act(async () => {
+      await Promise.all([loadPreferences(), loadLibrary()]);
+    });
+    mockPreferencesFile = null;
+    const view = render(
+      <NavigationContext.Provider value={navigation}>
+        <ToastProvider>
+          <VaultScreen
+            scope={{ kind: 'all' }}
+            onBack={onBack}
+            onOpen={jest.fn()}
+          />
+        </ToastProvider>
+      </NavigationContext.Provider>,
+    );
+
+    expect(tiles()).toEqual(['Photo: b.jpg', 'Photo: a.jpg']);
+    expect(tileEdge('a')).toBeLessThan(
+      Math.floor((Dimensions.get('window').width - 4) / 4),
+    );
+    view.unmount();
+  });
+
+  test('the pull to refresh spinner shows only while a pull runs', async () => {
+    seedItem({ id: 'p1', name: 'p1.jpg' });
+    await renderGallery();
+    const refreshing = () =>
+      screen.UNSAFE_getByType(RefreshControl).props.refreshing;
+    expect(refreshing()).toBe(false);
+    await refocus();
+    expect(refreshing()).toBe(false);
+
+    let finish!: () => void;
+    jest.spyOn(library, 'listLibrary').mockReturnValueOnce(
+      new Promise(resolve => {
+        finish = () => resolve(listLibrary());
+      }),
+    );
+    await act(async () => {
+      screen.UNSAFE_getByType(RefreshControl).props.onRefresh();
+    });
+    expect(refreshing()).toBe(true);
+    await act(async () => finish());
+    expect(refreshing()).toBe(false);
   });
 });
 
@@ -1043,6 +1140,24 @@ describe('upload', () => {
     expect(screen.getAllByLabelText('Uploading')).toHaveLength(1);
     expect(screen.getAllByLabelText('Waiting')).toHaveLength(2);
     expect(screen.queryByLabelText('On this phone')).toBeNull();
+  });
+
+  test('a progress tick re-renders only the tiles whose mark or percent changed', async () => {
+    cloud.seedSpace({ label: 'me@example.com' });
+    await renderGallery();
+    await press('Upload all');
+    cloud.setItemProgress('a', 40, 100);
+    await poll();
+    mockTileRenders.clear();
+
+    cloud.setItemProgress('a', 60, 100);
+    await poll();
+    expect(screen.getByText('60%')).toBeTruthy();
+    expect([...mockTileRenders.keys()]).toEqual(['a']);
+
+    mockTileRenders.clear();
+    await poll();
+    expect(mockTileRenders.size).toBe(0);
   });
 
   test('a run item that finished uploading shows no mark while the run continues', async () => {

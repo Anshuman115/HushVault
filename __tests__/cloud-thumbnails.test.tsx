@@ -41,7 +41,6 @@ async function render(next: LibraryItem) {
         }
         durationMs={null}
         status={null}
-        percent={null}
         selecting={false}
         selected={false}
         edge={100}
@@ -100,7 +99,6 @@ test('a tile that appears while the vault is locked loads its thumbnail after un
         fetchThumb
         durationMs={null}
         status={null}
-        percent={null}
         selecting={false}
         selected={false}
         edge={100}

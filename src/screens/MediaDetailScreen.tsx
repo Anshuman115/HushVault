@@ -29,7 +29,11 @@ import { ZoomableImage } from '../components/ZoomableImage';
 import { markActivity } from '../domain/activity';
 import { availableActions, confirmation } from '../domain/itemActions';
 import type { RootStackParamList } from '../navigation/types';
-import { UploadStatus, uploadStatus } from '../platform/cloudVault';
+import { uploadStatus } from '../platform/cloudVault';
+import {
+  setUploadStatus,
+  useUploadStatus,
+} from '../platform/uploadStatusStore';
 import { useLibraryById } from '../platform/libraryStore';
 import {
   renameItem,
@@ -66,7 +70,9 @@ export function MediaDetailScreen({
   const [ids, setIds] = useState(route.params.ids);
   const [index, setIndex] = useState(first.current);
   const byId = useLibraryById();
-  const [upload, setUpload] = useState<UploadStatus | null>(null);
+  const uploadActive = useUploadStatus(
+    ({ status }) => status?.running ?? false,
+  );
   const [viewport, setViewport] = useState<{
     width: number;
     height: number;
@@ -79,7 +85,10 @@ export function MediaDetailScreen({
   const [busy, setBusy] = useState(false);
   const [muted, setMuted] = useState(false);
 
-  const refreshUpload = useCallback(() => uploadStatus().then(setUpload), []);
+  const refreshUpload = useCallback(
+    () => uploadStatus().then(setUploadStatus),
+    [],
+  );
 
   useEffect(() => {
     refreshUpload();
@@ -94,10 +103,8 @@ export function MediaDetailScreen({
 
   const currentId = ids[index];
   const current = byId.get(currentId);
-  const runState = {
-    active: Boolean(upload?.running),
-    inRun: Boolean(upload?.running && upload.runIds.includes(currentId)),
-  };
+  const inRun = useUploadStatus(state => state.runIds.has(currentId));
+  const runState = { active: uploadActive, inRun };
   const available = current ? availableActions(current, runState) : null;
 
   // The sheets open at once on the library as it is; the running upload's status follows.

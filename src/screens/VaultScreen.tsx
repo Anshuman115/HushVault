@@ -9,6 +9,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import {
   BackHandler,
   FlatList,
+  FlatListProps,
   RefreshControl,
   StyleSheet,
   Vibration,
@@ -37,7 +38,6 @@ import { ProgressStrip } from '../components/ProgressStrip';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SelectionBar } from '../components/SelectionBar';
 import { Sheet } from '../components/Sheet';
-import { ItemStatus } from '../components/StatusMark';
 import { useToast } from '../components/Toast';
 import { useAddToFolder } from '../components/useAddToFolder';
 import { useFolderEdit } from '../components/useFolderEdit';
@@ -46,11 +46,7 @@ import { useUploadTarget } from '../components/useUploadTarget';
 import { useStyles, useTheme } from '../components/useTheme';
 import { dragSelection } from '../domain/dragSelection';
 import { formatBytes } from '../domain/formatBytes';
-import {
-  columnsAfterPinch,
-  DEFAULT_GALLERY_COLUMNS,
-  GalleryColumns,
-} from '../domain/galleryColumns';
+import { columnsAfterPinch, GalleryColumns } from '../domain/galleryColumns';
 import {
   GallerySort,
   moveId,
@@ -86,6 +82,10 @@ import {
   uploadStatus,
 } from '../platform/cloudVault';
 import {
+  setUploadStatus,
+  useUploadStatus,
+} from '../platform/uploadStatusStore';
+import {
   loadLibrary,
   useLibraryError,
   useLibraryFolders,
@@ -104,7 +104,7 @@ import {
 } from '../platform/localLibrary';
 import { pickMedia } from '../platform/mediaPicker';
 import {
-  loadPreferences,
+  currentPreferences,
   saveGalleryView,
   savePreferences,
 } from '../platform/preferences';
@@ -152,8 +152,6 @@ const sortOptions: Array<{ label: string; value: GallerySort }> = [
   { label: 'Custom', value: 'custom' },
 ];
 
-const noRunIds: ReadonlySet<string> = new Set();
-
 function galleryTitle(scope: GalleryScope, folder: LibraryFolder | null) {
   switch (scope.kind) {
     case 'all':
@@ -163,6 +161,24 @@ function galleryTitle(scope: GalleryScope, folder: LibraryFolder | null) {
     case 'folder':
       return folder?.name ?? '';
   }
+}
+
+function UploadStrip() {
+  const upload = useUploadStatus(({ status }) => status);
+  if (!upload?.running) return null;
+  return (
+    <ProgressStrip
+      label={`Uploading ${Math.min(
+        upload.doneItems + 1,
+        upload.totalItems,
+      )} of ${upload.totalItems}`}
+      value={
+        upload.totalBytes > 0 ? upload.sentBytes / upload.totalBytes : undefined
+      }
+      cancelLabel="Cancel upload"
+      onCancel={() => cancelUpload()}
+    />
+  );
 }
 
 /** The gallery of All items, of the favourites or of one folder. */
@@ -175,7 +191,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   const runItemAction = useRunItemAction();
   const { chooseTarget, sheet: uploadTargetSheet } = useUploadTarget();
   const [columns, setColumns] = useState<GalleryColumns>(
-    DEFAULT_GALLERY_COLUMNS,
+    () => currentPreferences().galleryColumns,
   );
   const edge = Math.floor((width - TILE_GAP * (columns - 1)) / columns);
   const items = useLibraryItems();
@@ -183,7 +199,10 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   const customOrder = useLibraryOrder();
   const loaded = useLibraryLoaded();
   const loadError = useLibraryError();
-  const [view, setView] = useState<GalleryView>(DEFAULT_VIEW);
+  const scopeKey = viewKey(scope);
+  const [view, setView] = useState<GalleryView>(
+    () => currentPreferences().galleryViews[scopeKey] ?? DEFAULT_VIEW,
+  );
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
@@ -196,21 +215,18 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   const [message, setMessage] = useState<Message | null>(null);
   // The picked URIs whose originals the user is asked to delete after an import.
   const [originals, setOriginals] = useState<string[] | null>(null);
-  const [upload, setUpload] = useState<UploadStatus | null>(null);
-  const uploading = upload?.running ?? false;
+  const uploading = useUploadStatus(({ status }) => status?.running ?? false);
+  const runIds = useUploadStatus(state => state.runIds);
   const selecting = selected.size > 0;
   const scrollY = useRef(0);
   const headerHeight = useRef(0);
+  const list = useRef<FlatList<LibraryItem>>(null);
+  // The row at the top of the view, and the item in it that stays in view when the columns change.
+  const topRow = useRef(0);
+  const keepIndex = useRef<number | null>(null);
   const drag = useRef<{ base: string[]; anchor: number; last: number } | null>(
     null,
   );
-
-  const scopeKey = viewKey(scope);
-  useEffect(() => {
-    loadPreferences().then(preferences =>
-      setView(preferences.galleryViews[scopeKey] ?? DEFAULT_VIEW),
-    );
-  }, [scopeKey]);
 
   function changeView(changes: Partial<GalleryView>) {
     const next = { ...view, ...changes };
@@ -255,11 +271,8 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
 
   useFocusEffect(
     useCallback(() => {
-      loadPreferences().then(preferences =>
-        setColumns(preferences.galleryColumns),
-      );
       uploadStatus().then(next => {
-        setUpload(next);
+        setUploadStatus(next);
         if (!next.running && uploadSummary(next)) showFinishedUpload(next);
       });
     }, [showFinishedUpload]),
@@ -272,7 +285,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     const timer = setInterval(async () => {
       const next = await uploadStatus();
       if (!active) return;
-      setUpload(next);
+      setUploadStatus(next);
       if (!next.running) await showFinishedUpload(next);
     }, 1000);
     return () => {
@@ -302,19 +315,6 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     () => filterItems(sortItems(scoped, view.sort, customOrder), view),
     [scoped, view, customOrder],
   );
-  const runIds = useMemo(
-    () => (uploading ? new Set(upload!.runIds) : noRunIds),
-    [uploading, upload],
-  );
-  const sentIds = useMemo(
-    () => (uploading ? new Set(upload!.sentIds) : noRunIds),
-    [uploading, upload],
-  );
-  const currentId = uploading ? upload!.currentId : null;
-  const percent =
-    uploading && upload!.itemTotalBytes > 0
-      ? Math.floor((upload!.itemSentBytes * 100) / upload!.itemTotalBytes)
-      : 0;
   const selectedItems = useMemo(
     () => scoped.filter(item => selected.has(item.id)),
     [scoped, selected],
@@ -397,7 +397,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     setPending(null);
     return perform(async () => {
       const { message: result } = await runItemAction(action, ids, spaceKey);
-      if (action === 'upload') setUpload(await uploadStatus());
+      if (action === 'upload') setUploadStatus(await uploadStatus());
       return result;
     });
   }
@@ -498,7 +498,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     pinch(scale: number) {
       const next = columnsAfterPinch(columns, scale);
       if (next === columns) return;
-      scrollY.current = 0;
+      keepIndex.current = topRow.current * columns;
       setColumns(next);
       savePreferences({ galleryColumns: next }).catch(() => undefined);
     },
@@ -542,19 +542,36 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     [],
   );
 
+  // The grid remounts for a new column count; its rows then start where the kept item now is.
+  useEffect(() => {
+    if (keepIndex.current === null) return;
+    list.current?.scrollToIndex({
+      index: Math.floor(keepIndex.current / columns),
+      animated: false,
+    });
+    keepIndex.current = null;
+  }, [columns]);
+
+  const onViewableItemsChanged = useRef(
+    ({
+      viewableItems,
+    }: Parameters<
+      NonNullable<FlatListProps<LibraryItem>['onViewableItemsChanged']>
+    >[0]) => {
+      topRow.current = viewableItems[0]?.index ?? topRow.current;
+    },
+  ).current;
+
   const renderItem = useCallback(
     ({ item }: { item: LibraryItem }) => {
-      let status: ItemStatus | null = null;
-      if (runIds.has(item.id)) {
-        if (!sentIds.has(item.id))
-          status = item.id === currentId ? 'uploading' : 'waiting';
-      } else if (item.state === 'onPhone') status = 'onPhone';
-      else if (item.state === 'cloudOnly') status = 'cloudOnly';
       return (
         <GalleryTile
           {...itemTileProps(item)}
-          status={status}
-          percent={status === 'uploading' ? percent : null}
+          status={
+            item.state === 'onPhone' || item.state === 'cloudOnly'
+              ? item.state
+              : null
+          }
           selecting={selecting}
           selected={selected.has(item.id)}
           edge={edge}
@@ -563,17 +580,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
         />
       );
     },
-    [
-      runIds,
-      sentIds,
-      currentId,
-      percent,
-      selecting,
-      selected,
-      edge,
-      onTilePress,
-      onTileLongPress,
-    ],
+    [selecting, selected, edge, onTilePress, onTileLongPress],
   );
 
   const canUploadAll =
@@ -653,21 +660,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
           onPress={() => setSortOpen(true)}
         />
       </View>
-      {uploading ? (
-        <ProgressStrip
-          label={`Uploading ${Math.min(
-            upload!.doneItems + 1,
-            upload!.totalItems,
-          )} of ${upload!.totalItems}`}
-          value={
-            upload!.totalBytes > 0
-              ? upload!.sentBytes / upload!.totalBytes
-              : undefined
-          }
-          cancelLabel="Cancel upload"
-          onCancel={() => cancelUpload()}
-        />
-      ) : null}
+      <UploadStrip />
       {loadError ? (
         <ErrorState message={loadError} onRetry={loadLibrary} />
       ) : !loaded ? (
@@ -676,6 +669,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
         <GestureDetector gesture={gridGesture}>
           <View style={styles.grid}>
             <FlatList
+              ref={list}
               key={columns}
               data={filtered}
               keyExtractor={item => item.id}
@@ -693,6 +687,12 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
               initialNumToRender={columns * 8}
               windowSize={7}
               removeClippedSubviews
+              onViewableItemsChanged={onViewableItemsChanged}
+              getItemLayout={(_, row) => ({
+                length: edge + TILE_GAP,
+                offset: headerHeight.current + (edge + TILE_GAP) * row,
+                index: row,
+              })}
               onScroll={event => {
                 scrollY.current = event.nativeEvent.contentOffset.y;
               }}

@@ -102,7 +102,6 @@ export function SearchScreen({ onBack, onOpenFolder, onOpenItem }: Props) {
             <GalleryTile
               {...itemTileProps(item)}
               status={null}
-              percent={null}
               selecting={false}
               selected={false}
               edge={edge}

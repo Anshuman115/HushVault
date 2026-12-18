@@ -13,6 +13,7 @@ import { HomeScreen } from '../src/screens/HomeScreen';
 import { VaultScreen } from '../src/screens/VaultScreen';
 import { ToastProvider } from '../src/components/Toast';
 import { loadLibrary } from '../src/platform/libraryStore';
+import { loadPreferences } from '../src/platform/preferences';
 import { pickMedia } from '../src/platform/mediaPicker';
 import * as cloud from './support/fakeCloudVault';
 import * as fakeLibrary from './support/fakeLocalLibrary';
@@ -115,7 +116,7 @@ const inFolder = (id: string): GalleryScope => ({ kind: 'folder', id });
 async function renderGallery(scope: GalleryScope) {
   const onOpen = jest.fn();
   await act(async () => {
-    await loadLibrary();
+    await Promise.all([loadPreferences(), loadLibrary()]);
   });
   const view = render(
     wrap(<VaultScreen scope={scope} onBack={onBack} onOpen={onOpen} />),

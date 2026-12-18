@@ -8,6 +8,7 @@ import { needsCloudThumbnail, useThumbnailUri } from './useThumbnailUri';
 import { formatDuration } from '../domain/formatDuration';
 import { Rotation, rotationStyle } from '../domain/rotation';
 import type { LibraryItem } from '../platform/localLibrary';
+import { useUploadMark, useUploadPercent } from '../platform/uploadStatusStore';
 import { Colors, media, space, typography } from '../theme';
 
 export const TILE_GAP = 2;
@@ -38,9 +39,8 @@ type Props = {
   /** A Cloud only item without a thumbnail on the phone fetches it from the cloud. */
   fetchThumb: boolean;
   durationMs: number | null;
+  /** The mark of an item that is not in a running upload. */
   status: ItemStatus | null;
-  /** Percent of the item being uploaded. */
-  percent: number | null;
   selecting: boolean;
   selected: boolean;
   /** Width and height in dp. */
@@ -49,7 +49,7 @@ type Props = {
   onLongPress: (id: string) => void;
 };
 
-// Props are primitives so an upload progress tick re-renders only the tile it changes.
+// Props are primitives, and the tile reads its own upload mark, so a progress tick re-renders only the tile it changes.
 export const GalleryTile = memo(function GalleryTile({
   id,
   label,
@@ -59,7 +59,6 @@ export const GalleryTile = memo(function GalleryTile({
   fetchThumb,
   durationMs,
   status,
-  percent,
   selecting,
   selected,
   edge,
@@ -70,6 +69,9 @@ export const GalleryTile = memo(function GalleryTile({
   const styles = useStyles(makeStyles);
   // The tile mounts as it scrolls into view, so thumbnails load on demand.
   const uri = useThumbnailUri(id, thumbUri, fetchThumb);
+  const upload = useUploadMark(id);
+  const percent = useUploadPercent(id);
+  const shown = upload === 'sent' ? null : upload ?? status;
   return (
     <Pressable
       accessibilityRole="button"
@@ -97,10 +99,10 @@ export const GalleryTile = memo(function GalleryTile({
           </View>
         )}
       </View>
-      {status ? (
+      {shown ? (
         <View style={styles.status}>
-          <StatusMark status={status} />
-          {percent !== null ? (
+          <StatusMark status={shown} />
+          {shown === 'uploading' && percent !== null ? (
             <Text style={styles.percent}>{`${percent}%`}</Text>
           ) : null}
         </View>
