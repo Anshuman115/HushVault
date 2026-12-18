@@ -11,9 +11,11 @@ import {
   FlatList,
   RefreshControl,
   StyleSheet,
+  Vibration,
   View,
   useWindowDimensions,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActionBar, BarAction } from '../components/ActionBar';
 import { AppBar } from '../components/AppBar';
@@ -38,6 +40,13 @@ import { useRunItemAction } from '../components/useRunItemAction';
 import { useUploadTarget } from '../components/useUploadTarget';
 import { needsCloudThumbnail } from '../components/useThumbnailUri';
 import { useStyles, useTheme } from '../components/useTheme';
+import { dragSelection } from '../domain/dragSelection';
+import { formatBytes } from '../domain/formatBytes';
+import {
+  columnsAfterPinch,
+  DEFAULT_GALLERY_COLUMNS,
+  GalleryColumns,
+} from '../domain/galleryColumns';
 import { GallerySort, reorderVisible, sortItems } from '../domain/galleryOrder';
 import {
   ALL_ITEMS_KEY,
@@ -72,7 +81,11 @@ import {
   setLibraryOrder,
 } from '../platform/localLibrary';
 import { pickMedia } from '../platform/mediaPicker';
-import { loadPreferences, saveGalleryView } from '../platform/preferences';
+import {
+  loadPreferences,
+  saveGalleryView,
+  savePreferences,
+} from '../platform/preferences';
 import { Colors, size, space } from '../theme';
 
 type Props = {
@@ -89,7 +102,9 @@ type Pending = Message & {
 };
 
 const TILE_GAP = 2;
-const WIDE_SCREEN_DP = 600;
+const HAPTIC_MS = 10;
+// Just after a tile's own long press (500 ms), which starts the selection the drag then extends.
+const DRAG_SELECT_DELAY_MS = 600;
 
 const typeOptions: Array<{ label: string; value: TypeFilter }> = [
   { label: 'All', value: 'all' },
@@ -131,7 +146,9 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
   const toast = useToast();
   const runItemAction = useRunItemAction();
   const { chooseTarget, sheet: uploadTargetSheet } = useUploadTarget();
-  const columns = width >= WIDE_SCREEN_DP ? 5 : 3;
+  const [columns, setColumns] = useState<GalleryColumns>(
+    DEFAULT_GALLERY_COLUMNS,
+  );
   const edge = Math.floor((width - TILE_GAP * (columns - 1)) / columns);
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -152,6 +169,11 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
   const [upload, setUpload] = useState<UploadStatus | null>(null);
   const uploading = upload?.running ?? false;
   const selecting = selected.size > 0;
+  const scrollY = useRef(0);
+  const headerHeight = useRef(0);
+  const drag = useRef<{ base: string[]; anchor: number; last: number } | null>(
+    null,
+  );
 
   const viewKey = folderId ?? ALL_ITEMS_KEY;
   useEffect(() => {
@@ -211,6 +233,9 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
   useFocusEffect(
     useCallback(() => {
       refresh();
+      loadPreferences().then(preferences =>
+        setColumns(preferences.galleryColumns),
+      );
       uploadStatus().then(next => {
         setUpload(next);
         if (!next.running && uploadSummary(next)) showFinishedUpload(next);
@@ -261,6 +286,10 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
   const selectedItems = useMemo(
     () => scope.filter(item => selected.has(item.id)),
     [scope, selected],
+  );
+  const selectedSize = useMemo(
+    () => selectedItems.reduce((total, item) => total + item.size, 0),
+    [selectedItems],
   );
   const enabled = useMemo(() => {
     const applies = (action: ItemAction) =>
@@ -396,10 +425,73 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
       });
   };
   const onTilePress = useCallback((id: string) => press.current(id), []);
+  const longPress = useRef<(id: string) => void>(() => undefined);
+  longPress.current = id => {
+    if (!selecting) Vibration.vibrate(HAPTIC_MS);
+    setSelected(previous =>
+      previous.has(id) ? previous : new Set(previous).add(id),
+    );
+  };
   const onTileLongPress = useCallback(
-    (id: string) =>
-      setSelected(previous =>
-        previous.has(id) ? previous : new Set(previous).add(id),
+    (id: string) => longPress.current(id),
+    [],
+  );
+
+  // The grid's rows start below the list header and scroll with the list.
+  function tileIndexAt(x: number, y: number) {
+    const stride = edge + TILE_GAP;
+    const column = Math.min(Math.max(Math.floor(x / stride), 0), columns - 1);
+    const row = Math.floor(
+      (y + scrollY.current - headerHeight.current) / stride,
+    );
+    return row * columns + column;
+  }
+
+  // The gestures are built once and call the handlers of the latest render.
+  const gridHandlers = {
+    pinch(scale: number) {
+      const next = columnsAfterPinch(columns, scale);
+      if (next === columns) return;
+      scrollY.current = 0;
+      setColumns(next);
+      savePreferences({ galleryColumns: next }).catch(() => undefined);
+    },
+    dragStart(x: number, y: number) {
+      const anchor = tileIndexAt(x, y);
+      drag.current = { base: [...selected], anchor, last: anchor };
+    },
+    dragMove(x: number, y: number) {
+      const current = tileIndexAt(x, y);
+      if (!drag.current || current === drag.current.last) return;
+      drag.current.last = current;
+      setSelected(
+        new Set(
+          dragSelection(
+            drag.current.base,
+            filtered.map(item => item.id),
+            drag.current.anchor,
+            current,
+          ),
+        ),
+      );
+    },
+  };
+  const gridGestures = useRef(gridHandlers);
+  gridGestures.current = gridHandlers;
+  const gridGesture = useMemo(
+    () =>
+      Gesture.Simultaneous(
+        Gesture.Pinch()
+          .runOnJS(true)
+          .onEnd((event, success) => {
+            if (success) gridGestures.current.pinch(event.scale);
+          }),
+        Gesture.Pan()
+          .runOnJS(true)
+          .maxPointers(1)
+          .activateAfterLongPress(DRAG_SELECT_DELAY_MS)
+          .onStart(event => gridGestures.current.dragStart(event.x, event.y))
+          .onUpdate(event => gridGestures.current.dragMove(event.x, event.y)),
       ),
     [],
   );
@@ -454,14 +546,15 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
     <View style={styles.root}>
       {selecting ? (
         <SelectionBar
-          count={selected.size}
+          title={`${selected.size} selected · ${formatBytes(selectedSize)}`}
           onClear={() => setSelected(new Set())}
-          onSelectAll={() =>
+          onSelectAll={() => {
+            Vibration.vibrate(HAPTIC_MS);
             setSelected(
               previous =>
                 new Set([...previous, ...filtered.map(item => item.id)]),
-            )
-          }
+            );
+          }}
         />
       ) : (
         <AppBar
@@ -541,57 +634,80 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
       ) : loadError ? (
         <ErrorState message={loadError} onRetry={refresh} />
       ) : (
-        <FlatList
-          key={columns}
-          data={filtered}
-          keyExtractor={item => item.id}
-          numColumns={columns}
-          renderItem={renderItem}
-          columnWrapperStyle={styles.column}
-          contentContainerStyle={[
-            styles.content,
-            { paddingBottom: selecting ? space.sm : insets.bottom + space.xl },
-          ]}
-          initialNumToRender={columns * 8}
-          windowSize={7}
-          removeClippedSubviews
-          ListHeaderComponent={
-            view.sort === 'custom' && filtered.length ? (
-              <CustomOrderPanel items={filtered} onMove={moveCustomItem} />
-            ) : null
-          }
-          ListEmptyComponent={
-            scope.length ? (
-              <EmptyState
-                icon={view.type === 'video' ? 'video' : 'photo'}
-                title={
-                  view.state === 'any'
-                    ? `No ${view.type === 'video' ? 'videos' : 'photos'}`
-                    : 'No items match'
-                }
-              />
-            ) : (
-              <EmptyState
-                icon={folder ? 'folder' : 'photo'}
-                title={
-                  folder ? 'This folder is empty' : 'No photos or videos yet'
-                }
-                action={{
-                  label: 'Add photos and videos',
-                  onPress: importMedia,
-                }}
-              />
-            )
-          }
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={refresh}
-              colors={[colors.accent]}
-              progressBackgroundColor={colors.surfaceRaised}
+        <GestureDetector gesture={gridGesture}>
+          <View style={styles.grid}>
+            <FlatList
+              key={columns}
+              data={filtered}
+              keyExtractor={item => item.id}
+              numColumns={columns}
+              renderItem={renderItem}
+              columnWrapperStyle={styles.column}
+              contentContainerStyle={[
+                styles.content,
+                {
+                  paddingBottom: selecting
+                    ? space.sm
+                    : insets.bottom + space.xl,
+                },
+              ]}
+              initialNumToRender={columns * 8}
+              windowSize={7}
+              removeClippedSubviews
+              onScroll={event => {
+                scrollY.current = event.nativeEvent.contentOffset.y;
+              }}
+              scrollEventThrottle={16}
+              ListHeaderComponent={
+                <View
+                  onLayout={event => {
+                    headerHeight.current = event.nativeEvent.layout.height;
+                  }}
+                >
+                  {view.sort === 'custom' && filtered.length ? (
+                    <CustomOrderPanel
+                      items={filtered}
+                      onMove={moveCustomItem}
+                    />
+                  ) : null}
+                </View>
+              }
+              ListEmptyComponent={
+                scope.length ? (
+                  <EmptyState
+                    icon={view.type === 'video' ? 'video' : 'photo'}
+                    title={
+                      view.state === 'any'
+                        ? `No ${view.type === 'video' ? 'videos' : 'photos'}`
+                        : 'No items match'
+                    }
+                  />
+                ) : (
+                  <EmptyState
+                    icon={folder ? 'folder' : 'photo'}
+                    title={
+                      folder
+                        ? 'This folder is empty'
+                        : 'No photos or videos yet'
+                    }
+                    action={{
+                      label: 'Add photos and videos',
+                      onPress: importMedia,
+                    }}
+                  />
+                )
+              }
+              refreshControl={
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={refresh}
+                  colors={[colors.accent]}
+                  progressBackgroundColor={colors.surfaceRaised}
+                />
+              }
             />
-          }
-        />
+          </View>
+        </GestureDetector>
       )}
       {selecting ? (
         <ActionBar
@@ -702,6 +818,7 @@ const makeStyles = (c: Colors) =>
       height: size.touchTarget + space.sm,
     },
     segments: { flex: 1 },
+    grid: { flex: 1 },
     content: { flexGrow: 1 },
     column: { gap: TILE_GAP, marginBottom: TILE_GAP },
   });

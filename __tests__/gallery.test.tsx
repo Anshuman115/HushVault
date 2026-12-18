@@ -1,10 +1,18 @@
 import React from 'react';
-import { BackHandler, Dimensions, StyleSheet } from 'react-native';
+import { BackHandler, Dimensions, StyleSheet, Vibration } from 'react-native';
+import {
+  GestureDetector,
+  PanGesture,
+  PinchGesture,
+  State,
+} from 'react-native-gesture-handler';
+import { fireGestureHandler } from 'react-native-gesture-handler/jest-utils';
 import {
   act,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react-native';
 import { NavigationContext } from '@react-navigation/native';
@@ -18,6 +26,7 @@ import {
   addSource,
   listLibrary,
   resetLibrary,
+  seedFolder,
   seedItem,
 } from './support/fakeLocalLibrary';
 
@@ -125,6 +134,39 @@ async function longPress(label: string) {
   });
 }
 
+function gridGestures() {
+  const { gestures } = screen.UNSAFE_getByType(GestureDetector).props
+    .gesture as unknown as { gestures: [PinchGesture, PanGesture] };
+  return { pinch: gestures[0], pan: gestures[1] };
+}
+
+async function pinchBy(scale: number) {
+  await act(async () => {
+    fireGestureHandler<PinchGesture>(gridGestures().pinch, [
+      { state: State.BEGAN, scale: 1 },
+      { state: State.ACTIVE, scale: 1 },
+      { scale },
+      { state: State.END, scale },
+    ]);
+  });
+}
+
+async function dragAcross(points: Array<[number, number]>) {
+  await act(async () => {
+    fireGestureHandler<PanGesture>(gridGestures().pan, [
+      { state: State.BEGAN, x: points[0][0], y: points[0][1] },
+      { state: State.ACTIVE, x: points[0][0], y: points[0][1] },
+      ...points.slice(1).map(([x, y]) => ({ x, y })),
+      { state: State.END },
+    ]);
+  });
+}
+
+function tileEdge() {
+  return StyleSheet.flatten(screen.getByLabelText('Photo: p1.jpg').props.style)
+    .width as number;
+}
+
 async function arrange(option: string) {
   await press('Arrange');
   await act(async () => {
@@ -183,6 +225,61 @@ describe('adding media', () => {
   });
 });
 
+describe('grid size', () => {
+  beforeEach(() => {
+    seedItem({ id: 'p1', name: 'p1.jpg' });
+    seedItem({ id: 'p2', name: 'p2.jpg' });
+  });
+
+  async function savedColumns() {
+    return JSON.parse(mockPreferencesFile!).galleryColumns;
+  }
+
+  test('pinching steps one column at a time between 3 and 5 and is remembered', async () => {
+    await renderGallery();
+    const original = tileEdge();
+
+    await pinchBy(1.3);
+    expect(tileEdge()).toBe(original);
+    expect(mockPreferencesFile).toBeNull();
+
+    await pinchBy(1.05);
+    expect(tileEdge()).toBe(original);
+
+    await pinchBy(0.7);
+    await waitFor(async () => expect(await savedColumns()).toBe(4));
+    expect(tileEdge()).toBeLessThan(original);
+    const four = tileEdge();
+
+    await pinchBy(0.7);
+    await waitFor(async () => expect(await savedColumns()).toBe(5));
+    expect(tileEdge()).toBeLessThan(four);
+    const five = tileEdge();
+    await pinchBy(0.7);
+    expect(tileEdge()).toBe(five);
+
+    await pinchBy(1.3);
+    await waitFor(async () => expect(await savedColumns()).toBe(4));
+    expect(tileEdge()).toBe(four);
+  });
+
+  test('the saved column count applies to every gallery and a pinch keeps the selection', async () => {
+    seedFolder('f', 'Trip', ['p1', 'p2']);
+    mockPreferencesFile = JSON.stringify({ galleryColumns: 4 });
+    await renderGallery(jest.fn(), 'f');
+    const four = tileEdge();
+    expect(four).toBeLessThan(
+      Math.floor((Dimensions.get('window').width - 4) / 3),
+    );
+
+    await longPress('Photo: p1.jpg');
+    await pinchBy(1.3);
+
+    expect(tileEdge()).toBeGreaterThan(four);
+    expect(screen.getByText('1 selected · 1 KB')).toBeTruthy();
+  });
+});
+
 describe('layout', () => {
   test('tiles show no names and videos show their length', async () => {
     seedItem({ id: 'p', name: 'p.jpg' });
@@ -196,12 +293,14 @@ describe('layout', () => {
 
   test.each([
     [360, 3, 118],
+    [360, 4, 88],
     [720, 5, 142],
   ])(
-    'a %idp wide window lays tiles out in %i square columns',
+    'a %idp wide window with %i saved columns lays tiles out in square columns',
     async (width, columns, edge) => {
       const original = Dimensions.get('window');
       act(() => Dimensions.set({ window: { ...original, width } }));
+      mockPreferencesFile = JSON.stringify({ galleryColumns: columns });
       seedItem({ id: 'p', name: 'p.jpg' });
       await renderGallery();
       const tile = StyleSheet.flatten(
@@ -334,6 +433,7 @@ describe('arranging', () => {
 
 describe('selection', () => {
   beforeEach(() => {
+    jest.mocked(Vibration.vibrate).mockClear();
     seedItem({ id: 'p1', name: 'p1.jpg', takenAt: '2024-01-03T00:00:00Z' });
     seedItem({ id: 'p2', name: 'p2.jpg', takenAt: '2024-01-02T00:00:00Z' });
     seedItem({
@@ -348,11 +448,11 @@ describe('selection', () => {
     const { onOpen } = await renderGallery();
 
     await longPress('Photo: p1.jpg');
-    expect(screen.getByText('1 selected')).toBeTruthy();
+    expect(screen.getByText('1 selected · 1 KB')).toBeTruthy();
     await press('Photo: p2.jpg');
-    expect(screen.getByText('2 selected')).toBeTruthy();
+    expect(screen.getByText('2 selected · 2 KB')).toBeTruthy();
     await press('Photo: p1.jpg');
-    expect(screen.getByText('1 selected')).toBeTruthy();
+    expect(screen.getByText('1 selected · 1 KB')).toBeTruthy();
     expect(onOpen).not.toHaveBeenCalled();
 
     await press('Photo: p2.jpg');
@@ -382,13 +482,82 @@ describe('selection', () => {
     await longPress('Photo: p1.jpg');
 
     await press('Select all');
-    expect(screen.getByText('2 selected')).toBeTruthy();
+    expect(screen.getByText('2 selected · 2 KB')).toBeTruthy();
 
     await filterBy('All');
-    expect(screen.getByText('2 selected')).toBeTruthy();
+    expect(screen.getByText('2 selected · 2 KB')).toBeTruthy();
     await filterBy('Videos');
     await press('Select all');
-    expect(screen.getByText('3 selected')).toBeTruthy();
+    expect(screen.getByText('3 selected · 3 KB')).toBeTruthy();
+  });
+
+  test('the bar shows the count and the total size, and follows every toggle and Select all', async () => {
+    seedItem({ id: 'm1', name: 'm1.jpg', size: 1024 * 1024 });
+    seedItem({ id: 'm2', name: 'm2.jpg', size: 1.5 * 1024 * 1024 });
+    await renderGallery();
+
+    await longPress('Photo: m1.jpg');
+    expect(screen.getByText('1 selected · 1.0 MB')).toBeTruthy();
+    await press('Photo: m2.jpg');
+    expect(screen.getByText('2 selected · 2.5 MB')).toBeTruthy();
+    await press('Photo: m1.jpg');
+    expect(screen.getByText('1 selected · 1.5 MB')).toBeTruthy();
+    await press('Select all');
+    expect(screen.getByText('5 selected · 2.5 MB')).toBeTruthy();
+  });
+
+  test('a light vibration marks the start of a selection and each Select all, nothing else', async () => {
+    const vibrate = jest.mocked(Vibration.vibrate);
+    await renderGallery();
+
+    await longPress('Photo: p1.jpg');
+    expect(vibrate).toHaveBeenCalledTimes(1);
+    await press('Photo: p2.jpg');
+    await longPress('Video: v1.mp4');
+    await press('Photo: p2.jpg');
+    expect(vibrate).toHaveBeenCalledTimes(1);
+
+    await press('Select all');
+    expect(vibrate).toHaveBeenCalledTimes(2);
+
+    await press('Clear selection');
+    await longPress('Photo: p1.jpg');
+    expect(vibrate).toHaveBeenCalledTimes(3);
+  });
+
+  test('dragging after a long press selects the tiles between the first and the finger, and lifting keeps selecting', async () => {
+    const vibrate = jest.mocked(Vibration.vibrate);
+    seedItem({ id: 'p3', name: 'p3.jpg', takenAt: '2023-12-31T00:00:00Z' });
+    seedItem({ id: 'p4', name: 'p4.jpg', takenAt: '2023-12-30T00:00:00Z' });
+    await renderGallery();
+    const stride = tileEdge() + 2;
+    // Tiles in order: p1 p2 v1 on the first row, p3 p4 on the second.
+    const at = (column: number, row: number): [number, number] => [
+      column * stride + 5,
+      row * stride + 5,
+    ];
+
+    await longPress('Photo: p1.jpg');
+    await dragAcross([at(0, 0), at(1, 0), at(0, 1), at(1, 1), at(1, 0)]);
+
+    expect(screen.getByText('2 selected · 2 KB')).toBeTruthy();
+    expect(vibrate).toHaveBeenCalledTimes(1);
+    await press('Photo: p4.jpg');
+    expect(screen.getByText('3 selected · 3 KB')).toBeTruthy();
+  });
+
+  test('a drag keeps what was selected before it started', async () => {
+    seedItem({ id: 'p3', name: 'p3.jpg', takenAt: '2023-12-31T00:00:00Z' });
+    await renderGallery();
+    const stride = tileEdge() + 2;
+
+    await longPress('Video: v1.mp4');
+    await dragAcross([
+      [5, 5],
+      [stride + 5, 5],
+    ]);
+
+    expect(screen.getByText('3 selected · 3 KB')).toBeTruthy();
   });
 
   test('the bar offers only actions that apply to something selected', async () => {
@@ -487,7 +656,7 @@ describe('selection', () => {
     await press('Cancel');
 
     expect(Object.keys(await states())).toHaveLength(3);
-    expect(screen.getByText('1 selected')).toBeTruthy();
+    expect(screen.getByText('1 selected · 1 KB')).toBeTruthy();
   });
 
   test('Remove from phone with every item eligible runs without a dialog', async () => {

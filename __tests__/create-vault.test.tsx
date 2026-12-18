@@ -26,6 +26,7 @@ jest.mock('../src/platform/preferences', () => ({
     lockTimeoutMs: 60000,
     galleryViews: {},
     themeMode: 'system',
+    galleryColumns: 3,
   }),
   savePreferences: jest.fn(),
 }));

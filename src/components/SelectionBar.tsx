@@ -7,13 +7,14 @@ import { useStyles } from './useTheme';
 import { Colors, size, space, typography } from '../theme';
 
 type Props = {
-  count: number;
+  /** The title, such as "3 selected · 245 MB". */
+  title: string;
   onClear: () => void;
   onSelectAll: () => void;
 };
 
 /** Replaces the app bar while items are selected. */
-export function SelectionBar({ count, onClear, onSelectAll }: Props) {
+export function SelectionBar({ title, onClear, onSelectAll }: Props) {
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   return (
@@ -25,7 +26,7 @@ export function SelectionBar({ count, onClear, onSelectAll }: Props) {
     >
       <IconButton icon="close" label="Clear selection" onPress={onClear} />
       <Text accessibilityRole="header" style={styles.title}>
-        {`${count} selected`}
+        {title}
       </Text>
       <Button variant="text" label="Select all" onPress={onSelectAll} />
     </View>

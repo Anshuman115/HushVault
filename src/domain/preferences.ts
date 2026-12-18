@@ -1,3 +1,8 @@
+import {
+  DEFAULT_GALLERY_COLUMNS,
+  GalleryColumns,
+  parseGalleryColumns,
+} from './galleryColumns';
 import { GalleryView, parseViews } from './galleryView';
 
 export const DEFAULT_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
@@ -30,12 +35,15 @@ export type Preferences = {
   /** The view of each gallery, by folder id or `ALL_ITEMS_KEY`; a gallery without an entry uses `DEFAULT_VIEW`. */
   galleryViews: Record<string, GalleryView>;
   themeMode: ThemeMode;
+  /** Tiles per row, shared by every gallery. */
+  galleryColumns: GalleryColumns;
 };
 
 export const DEFAULT_PREFERENCES: Preferences = {
   lockTimeoutMs: DEFAULT_LOCK_TIMEOUT_MS,
   galleryViews: {},
   themeMode: 'system',
+  galleryColumns: DEFAULT_GALLERY_COLUMNS,
 };
 
 export function parsePreferences(raw: string | null): Preferences {
@@ -54,6 +62,7 @@ export function parsePreferences(raw: string | null): Preferences {
       themeMode: THEME_MODES.includes(value.themeMode as ThemeMode)
         ? (value.themeMode as ThemeMode)
         : DEFAULT_PREFERENCES.themeMode,
+      galleryColumns: parseGalleryColumns(value.galleryColumns),
     };
   } catch {
     return DEFAULT_PREFERENCES;
