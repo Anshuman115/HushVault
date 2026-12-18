@@ -212,10 +212,16 @@ export async function renameItem(id: string, name: string) {
 
 export async function importMedia(uris: string[], folderId?: string) {
   const added: LibraryItem[] = [];
+  const stored: string[] = [];
   let skipped = 0;
   for (const uri of uris) {
     const source = sources.get(uri);
-    if (!source || [...digests.values()].includes(source.digest)) {
+    if (!source) {
+      skipped += 1;
+      continue;
+    }
+    stored.push(uri);
+    if ([...digests.values()].includes(source.digest)) {
       skipped += 1;
       continue;
     }
@@ -235,7 +241,7 @@ export async function importMedia(uris: string[], folderId?: string) {
       }));
     added.push(items[items.length - 1]);
   }
-  return { added, skipped, failed: 0 };
+  return { added, stored, skipped, failed: 0 };
 }
 
 export async function listLibrary() {

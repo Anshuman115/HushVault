@@ -47,6 +47,9 @@ private val EXTENSION = Regex("[a-z0-9]{1,8}")
 // Video containers without a real creation date report 1904 or 1970.
 private val EARLIEST_DATE: Instant = Instant.parse("1990-01-01T00:00:00Z")
 
+/** The outcome of importing one file: [item] is new when [added], else the stored item with the same content. */
+data class ImportedItem(val item: StoredItem, val added: Boolean)
+
 data class StoredItem(
   val id: String,
   val name: String,
@@ -375,9 +378,12 @@ class LibraryStore(private val root: File) : CloudLibrary {
     }
   }
 
-  /** Returns the new item, or null when the file is skipped (unsupported or already stored). A [folderId] receives the new item. */
+  /**
+   * Returns the new item, the item that already holds the same content with `added` false, or null when the file
+   * is unsupported. A [folderId] receives the new item.
+   */
   @Synchronized
-  fun importUri(resolver: ContentResolver, uri: Uri, folderId: String? = null): StoredItem? {
+  fun importUri(resolver: ContentResolver, uri: Uri, folderId: String? = null): ImportedItem? {
     val folder = folderId?.let(::findFolder)
     val mimeType = resolver.getType(uri) ?: return null
     val kind = when {
@@ -389,7 +395,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
     val temp = File(tmpDir, newId())
     try {
       val (digest, size) = copyWithDigest(resolver, uri, temp)
-      if (catalog.items.any { it.digest == digest }) return null
+      catalog.items.find { it.digest == digest }?.let { return ImportedItem(it, added = false) }
 
       val now = Instant.now().toString()
       val video = if (kind == "video") readVideoMetadata(temp) else null
@@ -420,7 +426,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
         thumbFile(item).delete()
         throw e
       }
-      return item
+      return ImportedItem(item, added = true)
     } finally {
       temp.delete()
     }

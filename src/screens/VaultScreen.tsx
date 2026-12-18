@@ -341,7 +341,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
       const result = await importLibraryMedia(uris, folder?.id);
       await refresh();
       toast(importSummary(result));
-      if (result.added.length) setOriginals(uris);
+      if (result.stored.length) setOriginals(result.stored);
     } catch (error) {
       toast(errorText(error, 'The file could not be imported.'));
     } finally {

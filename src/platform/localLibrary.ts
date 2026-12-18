@@ -37,7 +37,12 @@ type NativeLocalLibrary = {
   importUris(
     uris: string[],
     folderId: string | null,
-  ): Promise<{ added: LibraryItem[]; skipped: number; failed: number }>;
+  ): Promise<{
+    added: LibraryItem[];
+    stored: string[];
+    skipped: number;
+    failed: number;
+  }>;
   takeSharedUris(): Promise<string[]>;
   deleteOriginals(
     uris: string[],
@@ -65,7 +70,10 @@ type NativeLocalLibrary = {
 
 const native = NativeModules.LocalLibrary as NativeLocalLibrary;
 
-/** New items go into the folder `folderId` when it is given. */
+/**
+ * New items go into the folder `folderId` when it is given. `stored` lists the picked URIs whose content is in
+ * the vault, added now or already there; unsupported and unreadable ones are not in it.
+ */
 export function importMedia(uris: string[], folderId?: string) {
   return native.importUris(uris, folderId ?? null);
 }

@@ -100,24 +100,30 @@ class LocalLibraryModule(
     putInt("notDeleted", notDeleted)
   }
 
-  /** The new items go into the folder [folderId] when it is given. */
+  /**
+   * The new items go into the folder [folderId] when it is given. `stored` lists the picked URIs whose content
+   * is in the vault: added, or already stored. Unsupported and failed URIs are not in it.
+   */
   @ReactMethod
   fun importUris(uris: ReadableArray, folderId: String?, promise: Promise) {
     val list = List(uris.size()) { uris.getString(it)!! }
     run(promise) {
       val added = Arguments.createArray()
+      val stored = Arguments.createArray()
       var skipped = 0
       var failed = 0
       for (uri in list) {
         try {
-          val item = store.importUri(reactApplicationContext.contentResolver, Uri.parse(uri), folderId)
-          if (item == null) skipped += 1 else added.pushMap(item.toMap())
+          val imported = store.importUri(reactApplicationContext.contentResolver, Uri.parse(uri), folderId)
+          if (imported != null) stored.pushString(uri)
+          if (imported?.added == true) added.pushMap(imported.item.toMap()) else skipped += 1
         } catch (_: Exception) {
           failed += 1
         }
       }
       Arguments.createMap().apply {
         putArray("added", added)
+        putArray("stored", stored)
         putInt("skipped", skipped)
         putInt("failed", failed)
       }

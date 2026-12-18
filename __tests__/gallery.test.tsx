@@ -268,6 +268,31 @@ describe('adding media', () => {
     });
   });
 
+  test('only the files that are in the vault are offered for deletion', async () => {
+    addSource('content://a', { name: 'a.jpg', kind: 'photo', digest: 'da' });
+    addSource('content://b', { name: 'b.mp4', kind: 'video', digest: 'db' });
+    addMediaStoreOriginal('content://a');
+    addMediaStoreOriginal('content://b');
+    addMediaStoreOriginal('content://unreadable');
+    jest
+      .mocked(pickMedia)
+      .mockResolvedValueOnce([
+        'content://a',
+        'content://unreadable',
+        'content://b',
+      ]);
+    await renderGallery();
+    await press('Add media');
+
+    expect(
+      screen.getByText('Delete 2 originals from your phone?'),
+    ).toBeTruthy();
+
+    await press('Delete');
+
+    expect(deleteRequestsMade()).toEqual([['content://a', 'content://b']]);
+  });
+
   test('nothing is offered when the import added nothing', async () => {
     jest.mocked(pickMedia).mockResolvedValueOnce(['content://missing']);
     await renderGallery();
