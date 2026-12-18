@@ -14,7 +14,10 @@ import {
   LegacyPinchGesture,
   State,
 } from 'react-native-gesture-handler';
-import { fireGestureHandler } from 'react-native-gesture-handler/jest-utils';
+import {
+  createGestureController,
+  fireGestureHandler,
+} from 'react-native-gesture-handler/jest-utils';
 import {
   act,
   fireEvent,
@@ -171,8 +174,10 @@ async function longPress(label: string) {
 
 function gridGestures() {
   const { gestures } = screen.UNSAFE_getByType(GestureDetector).props
-    .gesture as unknown as { gestures: [LegacyPinchGesture, LegacyPanGesture] };
-  return { pinch: gestures[0], pan: gestures[1] };
+    .gesture as unknown as {
+    gestures: [LegacyPinchGesture, LegacyPanGesture, LegacyPanGesture];
+  };
+  return { pinch: gestures[0], pan: gestures[1], reorder: gestures[2] };
 }
 
 async function pinchBy(scale: number) {
@@ -189,6 +194,17 @@ async function pinchBy(scale: number) {
 async function dragAcross(points: Array<[number, number]>) {
   await act(async () => {
     fireGestureHandler<LegacyPanGesture>(gridGestures().pan, [
+      { state: State.BEGAN, x: points[0][0], y: points[0][1] },
+      { state: State.ACTIVE, x: points[0][0], y: points[0][1] },
+      ...points.slice(1).map(([x, y]) => ({ x, y })),
+      { state: State.END },
+    ]);
+  });
+}
+
+async function dragTile(points: Array<[number, number]>) {
+  await act(async () => {
+    fireGestureHandler<LegacyPanGesture>(gridGestures().reorder, [
       { state: State.BEGAN, x: points[0][0], y: points[0][1] },
       { state: State.ACTIVE, x: points[0][0], y: points[0][1] },
       ...points.slice(1).map(([x, y]) => ({ x, y })),
@@ -584,9 +600,13 @@ describe('arranging', () => {
     seedItem({ id: 'second', name: 'second.jpg' });
     seedItem({ id: 'third', name: 'third.jpg' });
     await renderGallery();
-
     await arrange('Custom');
-    await press('Move third.jpg earlier');
+    const stride = tileEdge('first') + 2;
+
+    await dragTile([
+      [2 * stride + 5, 5],
+      [stride + 5, 5],
+    ]);
     expect((await listLibrary()).order).toEqual(['first', 'third', 'second']);
     expect(tiles()).toEqual([
       'Photo: first.jpg',
@@ -601,6 +621,172 @@ describe('arranging', () => {
       'Photo: third.jpg',
       'Photo: second.jpg',
     ]);
+  });
+
+  test('the Custom order panel is gone: tiles are moved by dragging', async () => {
+    seedItem({ id: 'first', name: 'first.jpg' });
+    seedItem({ id: 'second', name: 'second.jpg' });
+    await renderGallery();
+    await arrange('Custom');
+
+    expect(screen.queryByText('Custom order')).toBeNull();
+    expect(screen.queryByLabelText('Move second.jpg earlier')).toBeNull();
+  });
+
+  test('a drop saves the order once, wherever the finger went on the way, and a drop on the start saves nothing', async () => {
+    for (const name of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) {
+      seedItem({ id: name, name: `${name}.jpg` });
+    }
+    await renderGallery();
+    await arrange('Custom');
+    jest.mocked(Vibration.vibrate).mockClear();
+    const save = jest.spyOn(library, 'setLibraryOrder');
+    const stride = tileEdge('a') + 2;
+    const at = (column: number, row: number): [number, number] => [
+      column * stride + 5,
+      row * stride + 5,
+    ];
+
+    // Rows are a b c / d e f / g.
+    await dragTile([at(0, 0), at(2, 0), at(1, 1), at(2, 2), at(1, 1)]);
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith(['b', 'c', 'd', 'e', 'a', 'f', 'g']);
+    expect(Vibration.vibrate).toHaveBeenCalledTimes(2);
+
+    await dragTile([at(1, 0), at(1, 1), at(1, 0)]);
+    await dragTile([at(0, 2), at(2, 2)]);
+    expect(save).toHaveBeenCalledTimes(1);
+    save.mockRestore();
+  });
+
+  test('a tile dropped below the last row goes to the end', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedItem({ id: 'b', name: 'b.jpg' });
+    seedItem({ id: 'c', name: 'c.jpg' });
+    await renderGallery();
+    await arrange('Custom');
+    const stride = tileEdge('a') + 2;
+
+    await dragTile([
+      [5, 5],
+      [5, 6 * stride],
+    ]);
+
+    expect((await listLibrary()).order).toEqual(['b', 'c', 'a']);
+  });
+
+  test('dragging in a filtered gallery keeps hidden items in their places', async () => {
+    seedItem({ id: 'a1', name: 'a1.jpg' });
+    seedItem({ id: 'b1', name: 'b1.mp4', kind: 'video' });
+    seedItem({ id: 'c1', name: 'c1.jpg' });
+    await renderGallery();
+    await arrange('Custom');
+    await filterBy('Photos');
+    const stride = tileEdge('a1') + 2;
+
+    await dragTile([
+      [5, 5],
+      [stride + 5, 5],
+    ]);
+
+    expect((await listLibrary()).order).toEqual(['c1', 'b1', 'a1']);
+  });
+
+  test('holding the finger near the bottom edge scrolls the grid, and the target follows', async () => {
+    jest.useFakeTimers();
+    for (let n = 10; n < 40; n++) {
+      seedItem({ id: `i${n}`, name: `i${n}.jpg` });
+    }
+    await renderGallery();
+    await arrange('Custom');
+    const list = screen.UNSAFE_getByType(FlatList);
+    const scrollTo = jest.spyOn(list.instance as FlatList, 'scrollToOffset');
+    const stride = tileEdge('i10') + 2;
+    await act(async () => {
+      fireEvent(list.parent!, 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 600 } },
+      });
+      list.props.onContentSizeChange(360, 10 * stride);
+    });
+
+    const pan = createGestureController(gridGestures().reorder);
+    await act(async () => {
+      pan.begin({ x: 5, y: 590 });
+      pan.activate({ x: 5, y: 590 });
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(160);
+    });
+    expect(scrollTo).toHaveBeenCalled();
+    const offset = scrollTo.mock.calls.at(-1)![0].offset;
+    expect(offset).toBeGreaterThan(0);
+    expect(offset).toBeLessThanOrEqual(10 * stride - 600);
+
+    await act(async () => pan.end({ x: 5, y: 590 }));
+    scrollTo.mockClear();
+    await act(async () => {
+      jest.advanceTimersByTime(160);
+    });
+    expect(scrollTo).not.toHaveBeenCalled();
+    // The tile picked at the finger lands where the finger is over the scrolled grid.
+    const picked = Math.floor(590 / stride) * 3;
+    const dropped = Math.floor((590 + offset) / stride) * 3;
+    expect(dropped).toBeGreaterThan(picked);
+    const order = (await listLibrary()).order;
+    expect(order.indexOf(`i${10 + picked}`)).toBe(dropped);
+  });
+
+  test('a long press that is not moved selects the tile when it lifts', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedItem({ id: 'b', name: 'b.jpg' });
+    await renderGallery();
+    await arrange('Custom');
+    jest.mocked(Vibration.vibrate).mockClear();
+    const stride = tileEdge('a') + 2;
+
+    await longPress('Photo: b.jpg');
+    expect(screen.queryByText(/selected/)).toBeNull();
+    await dragTile([[stride + 5, 5]]);
+
+    expect(screen.getByText('1 selected · 1 KB')).toBeTruthy();
+    expect((await listLibrary()).order).toEqual(['a', 'b']);
+  });
+
+  test('in Custom order a drag does not select tiles', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedItem({ id: 'b', name: 'b.jpg' });
+    seedItem({ id: 'c', name: 'c.jpg' });
+    await renderGallery();
+    await arrange('Custom');
+    const stride = tileEdge('a') + 2;
+
+    await dragTile([
+      [5, 5],
+      [stride + 5, 5],
+      [2 * stride + 5, 5],
+    ]);
+
+    expect(screen.queryByText(/selected/)).toBeNull();
+  });
+
+  test('choosing Custom with no custom order saved starts from the order on screen, once', async () => {
+    seedItem({ id: 'a', name: 'a.jpg', takenAt: '2024-01-01T00:00:00Z' });
+    seedItem({ id: 'b', name: 'b.jpg', takenAt: '2024-03-01T00:00:00Z' });
+    seedItem({ id: 'c', name: 'c.jpg', takenAt: '2024-02-01T00:00:00Z' });
+    await renderGallery();
+    const save = jest.spyOn(library, 'setLibraryOrder');
+
+    await arrange('Custom');
+    expect(save).toHaveBeenCalledTimes(1);
+    expect((await listLibrary()).order).toEqual(['b', 'c', 'a']);
+    expect(tiles()).toEqual(['Photo: b.jpg', 'Photo: c.jpg', 'Photo: a.jpg']);
+
+    await arrange('Oldest first');
+    await arrange('Custom');
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(tiles()).toEqual(['Photo: b.jpg', 'Photo: c.jpg', 'Photo: a.jpg']);
+    save.mockRestore();
   });
 
   test('the chosen sort is restored when the screen is rendered again', async () => {

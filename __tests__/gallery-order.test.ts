@@ -1,4 +1,11 @@
-import { moveId, reorderVisible, sortItems } from '../src/domain/galleryOrder';
+import {
+  gridIndexAt,
+  moveId,
+  moveIdTo,
+  reorderVisible,
+  seededOrder,
+  sortItems,
+} from '../src/domain/galleryOrder';
 
 const items = [
   {
@@ -143,5 +150,53 @@ describe('moveId', () => {
     expect(moveId(['a', 'b'], 'a', -1)).toBeNull();
     expect(moveId(['a', 'b'], 'b', 1)).toBeNull();
     expect(moveId(['a', 'b'], 'z', 1)).toBeNull();
+  });
+});
+
+describe('moveIdTo', () => {
+  test('puts an id at an index, forward or back, without changing the input', () => {
+    const ids = ['a', 'b', 'c', 'd'];
+
+    expect(moveIdTo(ids, 'a', 2)).toEqual(['b', 'c', 'a', 'd']);
+    expect(moveIdTo(ids, 'd', 1)).toEqual(['a', 'd', 'b', 'c']);
+    expect(moveIdTo(ids, 'b', 3)).toEqual(['a', 'c', 'd', 'b']);
+    expect(moveIdTo(ids, 'c', 2)).toEqual(ids);
+    expect(ids).toEqual(['a', 'b', 'c', 'd']);
+  });
+});
+
+describe('gridIndexAt', () => {
+  // Tiles 100 apart, 3 to a row.
+  test('finds the tile under a point, counting rows from the top of the content', () => {
+    expect(gridIndexAt(5, 5, 3, 100)).toBe(0);
+    expect(gridIndexAt(105, 5, 3, 100)).toBe(1);
+    expect(gridIndexAt(299, 99, 3, 100)).toBe(2);
+    expect(gridIndexAt(5, 100, 3, 100)).toBe(3);
+    expect(gridIndexAt(250, 2050, 3, 100)).toBe(62);
+  });
+
+  test('keeps the column inside the grid and runs on below the rows', () => {
+    expect(gridIndexAt(-20, 5, 3, 100)).toBe(0);
+    expect(gridIndexAt(900, 5, 3, 100)).toBe(2);
+    expect(gridIndexAt(5, 1000, 4, 100)).toBe(40);
+  });
+});
+
+describe('seededOrder', () => {
+  test('is the order on screen while the saved order is still the order items were added in', () => {
+    expect(
+      seededOrder(['a', 'b', 'c'], ['a', 'b', 'c'], ['c', 'a', 'b']),
+    ).toEqual(['c', 'a', 'b']);
+  });
+
+  test('keeps hidden items in their places', () => {
+    expect(
+      seededOrder(['a', 'b', 'c', 'd'], ['a', 'b', 'c', 'd'], ['d', 'b']),
+    ).toEqual(['a', 'd', 'c', 'b']);
+  });
+
+  test('is null for a saved custom order and when the screen already shows the order', () => {
+    expect(seededOrder(['b', 'a'], ['a', 'b'], ['a', 'b'])).toBeNull();
+    expect(seededOrder(['a', 'b'], ['a', 'b'], ['a', 'b'])).toBeNull();
   });
 });

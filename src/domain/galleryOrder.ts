@@ -96,6 +96,45 @@ export function moveId(
   return moved;
 }
 
+/** `ids` with `id` taken out and put back at `index`. */
+export function moveIdTo(ids: string[], id: string, index: number): string[] {
+  const moved = ids.filter(other => other !== id);
+  moved.splice(index, 0, id);
+  return moved;
+}
+
+/**
+ * The index of the tile at (x, y) in a grid of `columns` tiles that sit `stride` apart, where y counts from the top of
+ * the content. Below the last row the index runs past the last tile.
+ */
+export function gridIndexAt(
+  x: number,
+  y: number,
+  columns: number,
+  stride: number,
+): number {
+  const column = Math.min(Math.max(Math.floor(x / stride), 0), columns - 1);
+  return Math.floor(y / stride) * columns + column;
+}
+
+/**
+ * What to save when Custom is chosen and no custom order was saved yet, which is when `order` is still the order the
+ * items were added in (`libraryIds`): the order on screen, `visibleOrder`. Null when there is nothing to save.
+ */
+export function seededOrder(
+  order: string[],
+  libraryIds: string[],
+  visibleOrder: string[],
+): string[] | null {
+  if (
+    order.length !== libraryIds.length ||
+    order.some((id, index) => id !== libraryIds[index])
+  )
+    return null;
+  const seeded = reorderVisible(order, visibleOrder);
+  return seeded.some((id, index) => id !== order[index]) ? seeded : null;
+}
+
 export function reorderVisible(
   order: string[],
   visibleOrder: string[],

@@ -20,7 +20,6 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActionBar, BarAction } from '../components/ActionBar';
 import { AppBar } from '../components/AppBar';
-import { CustomOrderPanel } from '../components/CustomOrderPanel';
 import { Dialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
@@ -39,6 +38,11 @@ import { ProgressStrip } from '../components/ProgressStrip';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SelectionBar } from '../components/SelectionBar';
 import { Sheet } from '../components/Sheet';
+import {
+  LiftedTile,
+  ReorderSlot,
+  useTileReorder,
+} from '../components/TileReorder';
 import { useToast } from '../components/Toast';
 import { useAddToFolder } from '../components/useAddToFolder';
 import { useFolderEdit } from '../components/useFolderEdit';
@@ -50,8 +54,9 @@ import { formatBytes } from '../domain/formatBytes';
 import { columnsAfterPinch, GalleryColumns } from '../domain/galleryColumns';
 import {
   GallerySort,
-  moveId,
+  gridIndexAt,
   reorderVisible,
+  seededOrder,
   sortItems,
 } from '../domain/galleryOrder';
 import {
@@ -126,6 +131,10 @@ type Pending = Message & {
 };
 
 const HAPTIC_MS = 10;
+
+function tick() {
+  Vibration.vibrate(HAPTIC_MS);
+}
 // Just after a tile's own long press (500 ms), which starts the selection the drag then extends.
 const DRAG_SELECT_DELAY_MS = 600;
 
@@ -205,6 +214,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   const [view, setView] = useState<GalleryView>(
     () => currentPreferences().galleryViews[scopeKey] ?? DEFAULT_VIEW,
   );
+  const custom = view.sort === 'custom';
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   // A job over several items shows its progress; one item finishes too fast for a strip.
@@ -223,7 +233,6 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   const runIds = useUploadStatus(state => state.runIds);
   const selecting = selected.size > 0;
   const scrollY = useRef(0);
-  const headerHeight = useRef(0);
   const list = useRef<FlatList<LibraryItem>>(null);
   // The index of the first item in view, which stays in view when the columns change.
   const topIndex = useRef(0);
@@ -368,17 +377,24 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     }
   }
 
-  async function moveCustomItem(itemId: string, direction: -1 | 1) {
-    const visibleIds = new Set(filtered.map(item => item.id));
-    const visibleOrder = customOrder.filter(id => visibleIds.has(id));
-    const nextVisibleOrder = moveId(visibleOrder, itemId, direction);
-    if (!nextVisibleOrder) return;
-    const nextOrder = reorderVisible(customOrder, nextVisibleOrder);
+  async function saveCustomOrder(order: string[]) {
     try {
-      await setLibraryOrder(nextOrder);
+      await setLibraryOrder(order);
     } catch (error) {
       toast(errorText(error, 'Try again.'));
     }
+  }
+
+  // With no custom order saved yet, Custom starts from the order on screen.
+  function chooseSort(sort: GallerySort) {
+    changeView({ sort });
+    if (sort !== 'custom') return;
+    const seeded = seededOrder(
+      customOrder,
+      items.map(item => item.id),
+      filtered.map(item => item.id),
+    );
+    if (seeded) saveCustomOrder(seeded);
   }
 
   // Runs an action on the selection: its message, when it returns one, is toasted and the selection ends.
@@ -480,25 +496,37 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   };
   const onTilePress = useCallback((id: string) => press.current(id), []);
   const longPress = useRef<(id: string) => void>(() => undefined);
-  longPress.current = id => {
-    if (!selecting) Vibration.vibrate(HAPTIC_MS);
+  const selectItem = (id: string) =>
     setSelected(previous =>
       previous.has(id) ? previous : new Set(previous).add(id),
     );
+  // In Custom sort the long press belongs to the reorder gesture, which selects the tile if it is not moved.
+  longPress.current = id => {
+    if (custom) return;
+    if (!selecting) tick();
+    selectItem(id);
   };
   const onTileLongPress = useCallback(
     (id: string) => longPress.current(id),
     [],
   );
 
-  // The grid's rows start below the list header and scroll with the list.
+  const filteredIds = useMemo(() => filtered.map(item => item.id), [filtered]);
+  const reorder = useTileReorder({
+    enabled: custom,
+    ids: filteredIds,
+    columns,
+    edge,
+    list,
+    scrollY,
+    onTick: tick,
+    onHold: selectItem,
+    onReorder: ids => saveCustomOrder(reorderVisible(customOrder, ids)),
+  });
+
+  // The grid's rows scroll with the list.
   function tileIndexAt(x: number, y: number) {
-    const stride = edge + TILE_GAP;
-    const column = Math.min(Math.max(Math.floor(x / stride), 0), columns - 1);
-    const row = Math.floor(
-      (y + scrollY.current - headerHeight.current) / stride,
-    );
-    return row * columns + column;
+    return gridIndexAt(x, y + scrollY.current, columns, edge + TILE_GAP);
   }
 
   // The gestures are built once and call the handlers of the latest render.
@@ -542,12 +570,14 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
           }),
         Gesture.Pan()
           .runOnJS(true)
+          .enabled(!custom)
           .maxPointers(1)
           .activateAfterLongPress(DRAG_SELECT_DELAY_MS)
           .onStart(event => gridGestures.current.dragStart(event.x, event.y))
           .onUpdate(event => gridGestures.current.dragMove(event.x, event.y)),
+        reorder.gesture,
       ),
-    [],
+    [custom, reorder.gesture],
   );
 
   // The grid remounts for a new column count; its rows then start where the kept item now is.
@@ -570,26 +600,43 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     },
   ).current;
 
-  const renderItem = useCallback(
-    ({ item }: { item: LibraryItem }) => {
-      return (
-        <GalleryTile
-          {...itemTileProps(item)}
-          status={
-            item.state === 'onPhone' || item.state === 'cloudOnly'
-              ? item.state
-              : null
-          }
-          selecting={selecting}
-          selected={selected.has(item.id)}
-          edge={edge}
-          onPress={onTilePress}
-          onLongPress={onTileLongPress}
-        />
-      );
-    },
+  const tile = useCallback(
+    (item: LibraryItem) => (
+      <GalleryTile
+        {...itemTileProps(item)}
+        status={
+          item.state === 'onPhone' || item.state === 'cloudOnly'
+            ? item.state
+            : null
+        }
+        selecting={selecting}
+        selected={selected.has(item.id)}
+        edge={edge}
+        onPress={onTilePress}
+        onLongPress={onTileLongPress}
+      />
+    ),
     [selecting, selected, edge, onTilePress, onTileLongPress],
   );
+  const renderItem = useCallback(
+    ({ item, index }: { item: LibraryItem; index: number }) =>
+      custom ? (
+        <ReorderSlot
+          index={index}
+          columns={columns}
+          stride={edge + TILE_GAP}
+          motion={reorder.motion}
+        >
+          {tile(item)}
+        </ReorderSlot>
+      ) : (
+        tile(item)
+      ),
+    [custom, columns, edge, reorder.motion, tile],
+  );
+  const liftedItem = reorder.liftedId
+    ? filtered.find(item => item.id === reorder.liftedId)
+    : undefined;
 
   const canUploadAll =
     !uploading && !selecting && scoped.some(item => item.state === 'onPhone');
@@ -601,7 +648,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
           title={`${selected.size} selected · ${formatBytes(selectedSize)}`}
           onClear={() => setSelected(new Set())}
           onSelectAll={() => {
-            Vibration.vibrate(HAPTIC_MS);
+            tick();
             setSelected(
               previous =>
                 new Set([...previous, ...filtered.map(item => item.id)]),
@@ -676,7 +723,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
         <LoadingState />
       ) : (
         <GestureDetector gesture={gridGesture}>
-          <View style={styles.grid}>
+          <View style={styles.grid} onLayout={reorder.onLayout}>
             <FlatList
               ref={list}
               key={columns}
@@ -699,28 +746,14 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
               onViewableItemsChanged={onViewableItemsChanged}
               getItemLayout={(_, row) => ({
                 length: edge + TILE_GAP,
-                offset: headerHeight.current + (edge + TILE_GAP) * row,
+                offset: (edge + TILE_GAP) * row,
                 index: row,
               })}
               onScroll={event => {
                 scrollY.current = event.nativeEvent.contentOffset.y;
               }}
+              onContentSizeChange={reorder.onContentSizeChange}
               scrollEventThrottle={16}
-              ListHeaderComponent={
-                <View
-                  onLayout={event => {
-                    headerHeight.current = event.nativeEvent.layout.height;
-                  }}
-                >
-                  {view.sort === 'custom' && filtered.length ? (
-                    <CustomOrderPanel
-                      hint="Move items without changing the order of hidden media."
-                      items={filtered}
-                      onMove={moveCustomItem}
-                    />
-                  ) : null}
-                </View>
-              }
               ListEmptyComponent={
                 scoped.length ? (
                   <EmptyState
@@ -757,6 +790,11 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
                 />
               }
             />
+            {liftedItem ? (
+              <LiftedTile motion={reorder.motion} edge={edge}>
+                {tile(liftedItem)}
+              </LiftedTile>
+            ) : null}
           </View>
         </GestureDetector>
       )}
@@ -773,7 +811,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
         title="Arrange"
         options={sortOptions}
         value={view.sort}
-        onSelect={sort => changeView({ sort })}
+        onSelect={chooseSort}
         onClose={() => setSortOpen(false)}
       />
       <OptionSheet
