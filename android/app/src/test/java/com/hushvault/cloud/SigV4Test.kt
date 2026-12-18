@@ -66,4 +66,15 @@ class SigV4Test {
       header,
     )
   }
+
+  @Test
+  fun theSignedQueryIsTheQueryOnTheWire() {
+    val url = "https://example.com/".toHttpUrl().newBuilder()
+      .addRfc3986Query("b", "x+y/z=~ w")
+      .addRfc3986Query("a", "")
+      .build()
+
+    assertEquals("a=&b=x%2By%2Fz%3D~%20w", s3.canonicalQuery(url))
+    assertEquals(url.encodedQuery!!.split('&').sorted().joinToString("&"), s3.canonicalQuery(url))
+  }
 }

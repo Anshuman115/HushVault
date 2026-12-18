@@ -193,7 +193,7 @@ class R2Space(
   private fun call(method: String, key: String?, query: List<Pair<String, String>> = emptyList(), body: RequestBody? = null): Response {
     val url = endpoint.newBuilder().addPathSegment(credential.bucket).apply {
       key?.let { addPathSegments(it) }
-      query.forEach { (name, value) -> addQueryParameter(name, value) }
+      query.forEach { (name, value) -> addRfc3986Query(name, value) }
     }.build()
     val headers = mapOf("x-amz-content-sha256" to UNSIGNED_PAYLOAD, "x-amz-date" to AMZ_DATE.format(Instant.now()))
     val request = Request.Builder().url(url).method(method, body).apply {
