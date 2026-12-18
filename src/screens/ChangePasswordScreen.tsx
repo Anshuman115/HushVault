@@ -7,6 +7,7 @@ import { PasswordField } from '../components/PasswordField';
 import { ScrollPage } from '../components/ScrollPage';
 import { useToast } from '../components/Toast';
 import type { VaultConfig } from '../crypto/vault';
+import { newPasswordError } from '../domain/newPassword';
 import { changeVaultPassword } from '../domain/vaultSession';
 import type { RootStackParamList } from '../navigation/types';
 import { space } from '../theme';
@@ -40,12 +41,11 @@ export function ChangePasswordScreen({
       setCurrentError('Enter your current password.');
       return;
     }
-    if (password.length < 10) {
-      setPasswordError('Use at least 10 characters.');
-      return;
-    }
-    if (password !== confirmation) {
-      setConfirmationError('Passwords do not match.');
+    const problem = newPasswordError(password, confirmation);
+    if (problem) {
+      (problem.field === 'password' ? setPasswordError : setConfirmationError)(
+        problem.message,
+      );
       return;
     }
     setBusy(true);

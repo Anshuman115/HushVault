@@ -4,6 +4,7 @@ import { Button } from './Button';
 import { FormError } from './FormError';
 import { PasswordField } from './PasswordField';
 import { TextField } from './TextField';
+import { newPasswordError } from '../domain/newPassword';
 import { space } from '../theme';
 
 /** Recovery key, new password and confirmation. [children] follow the button, for the screen's own links. */
@@ -23,8 +24,8 @@ export function RecoveryForm({
     setBusy(true);
     setError('');
     try {
-      if (newPassword !== confirmation)
-        throw new Error('New passwords do not match');
+      const problem = newPasswordError(newPassword, confirmation);
+      if (problem) throw new Error(problem.message);
       await onSubmit(recoveryKey, newPassword);
     } catch (caught) {
       setError(
