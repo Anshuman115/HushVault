@@ -50,7 +50,7 @@ const ACTION_LABELS: Record<RunnableAction, string> = {
   removeFromPhone: 'Remove from phone',
   removeFromCloud: 'Remove from cloud',
   exportToPhone: 'Export to phone',
-  deleteFromBoth: 'Delete from both',
+  deleteFromBoth: 'Delete',
 };
 const actions = Object.keys(ACTION_LABELS) as RunnableAction[];
 
@@ -396,7 +396,7 @@ export function MediaDetailScreen({
           {addToFolderSheet}
           <Dialog
             visible={confirmingDelete}
-            {...confirmation('deleteFromBoth', 1, '')}
+            {...confirmation('deleteFromBoth', 1, '', [current.state])}
             cancelLabel="Cancel"
             destructive
             onConfirm={() => {

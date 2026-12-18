@@ -450,7 +450,14 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
       setPending({
         action,
         ids: result.ids,
-        ...confirmation(action, result.ids.length, skipped),
+        ...confirmation(
+          action,
+          result.ids.length,
+          skipped,
+          selectedItems
+            .filter(item => result.ids.includes(item.id))
+            .map(item => item.state),
+        ),
       });
     else runAction(action, result.ids);
   }

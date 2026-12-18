@@ -782,7 +782,7 @@ describe('selection', () => {
     expect(screen.getByText('Delete 2 items?')).toBeTruthy();
     expect(
       screen.getByText(
-        'They are removed from this phone and the cloud. This cannot be undone. 1 item is skipped because it is on a storage space that is not connected.',
+        'They are deleted from this phone and the cloud. This cannot be undone. 1 item is skipped because it is on a storage space that is not connected.',
       ),
     ).toBeTruthy();
     expect(Object.keys(await states())).toHaveLength(5);

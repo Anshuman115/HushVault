@@ -41,7 +41,7 @@ const ACTIONS = [
   'Remove from phone',
   'Remove from cloud',
   'Export to phone',
-  'Delete from both',
+  'Delete',
 ];
 
 beforeEach(() => {
@@ -245,11 +245,7 @@ describe('actions', () => {
     await renderViewer('p', ['p', 'u', 'c']);
 
     await press('More');
-    expect(offered()).toEqual([
-      'Upload',
-      'Export to phone',
-      'Delete from both',
-    ]);
+    expect(offered()).toEqual(['Upload', 'Export to phone', 'Delete']);
     await press('Close');
 
     await swipeTo(1);
@@ -258,13 +254,13 @@ describe('actions', () => {
       'Remove from phone',
       'Remove from cloud',
       'Export to phone',
-      'Delete from both',
+      'Delete',
     ]);
     await press('Close');
 
     await swipeTo(2);
     await press('More');
-    expect(offered()).toEqual(['Delete from both']);
+    expect(offered()).toEqual(['Delete']);
   });
 
   test('Export to phone from More saves the shown item and reports it', async () => {
@@ -341,11 +337,11 @@ describe('actions', () => {
     const { goBack } = await renderViewer('b', ['a', 'b', 'c']);
 
     await press('More');
-    await pressText('Delete from both');
+    await pressText('Delete');
     expect(screen.getByText('Delete this item?')).toBeTruthy();
     expect(
       screen.getByText(
-        'It is removed from this phone and the cloud. This cannot be undone.',
+        'It is deleted from this phone and the cloud. This cannot be undone.',
       ),
     ).toBeTruthy();
     expect((await listLibrary()).items).toHaveLength(3);
@@ -367,14 +363,14 @@ describe('actions', () => {
     const { goBack } = await renderViewer('b', ['a', 'b']);
 
     await press('More');
-    await pressText('Delete from both');
+    await pressText('Delete');
     await pressText('Delete');
     await press('Details');
     expect(screen.getByText('a.jpg')).toBeTruthy();
     await press('Close');
 
     await press('More');
-    await pressText('Delete from both');
+    await pressText('Delete');
     await pressText('Delete');
     expect(goBack).toHaveBeenCalled();
     expect((await listLibrary()).items).toEqual([]);
@@ -385,7 +381,7 @@ describe('actions', () => {
     await renderViewer('a', ['a']);
 
     await press('More');
-    await pressText('Delete from both');
+    await pressText('Delete');
     await pressText('Cancel');
 
     expect((await listLibrary()).items).toHaveLength(1);
@@ -398,7 +394,7 @@ describe('actions', () => {
     const { goBack } = await renderViewer('a', ['a']);
 
     await press('More');
-    await pressText('Delete from both');
+    await pressText('Delete');
     await pressText('Delete');
 
     expect(
@@ -415,7 +411,7 @@ describe('actions', () => {
     await renderViewer('a', ['a', 'b']);
 
     await press('More');
-    await pressText('Delete from both');
+    await pressText('Delete');
     await pressText('Delete');
 
     expect(screen.getByText('Deleting 1 item')).toBeTruthy();

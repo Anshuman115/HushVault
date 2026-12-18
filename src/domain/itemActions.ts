@@ -173,11 +173,22 @@ export function removalMessage(
     .join(', ');
 }
 
-/** The dialog before Remove from phone, Remove from cloud or Delete; `skipped` is the `skippedText` sentence. */
+/** Where a Delete removes items, from the states of the items it deletes. */
+function deleteScope(states: LibraryItem['state'][]) {
+  if (states.every(state => state === 'onPhone')) return 'this phone';
+  if (states.every(state => state === 'cloudOnly')) return 'the cloud space';
+  return 'this phone and the cloud';
+}
+
+/**
+ * The dialog before Remove from phone, Remove from cloud or Delete; `skipped` is the `skippedText` sentence.
+ * `states` are those of the items Delete removes.
+ */
 export function confirmation(
   action: Exclude<ItemAction, 'upload' | 'exportToPhone'>,
   count: number,
   skipped: string,
+  states: LibraryItem['state'][] = [],
 ) {
   const subject = count === 1 ? 'this item' : countText(count);
   switch (action) {
@@ -197,9 +208,9 @@ export function confirmation(
       return {
         title: count === 1 ? 'Delete this item?' : `Delete ${count} items?`,
         message: [
-          `${
-            count === 1 ? 'It is' : 'They are'
-          } removed from this phone and the cloud. This cannot be undone.`,
+          `${count === 1 ? 'It is' : 'They are'} deleted from ${deleteScope(
+            states,
+          )}. This cannot be undone.`,
           skipped,
         ]
           .filter(Boolean)
