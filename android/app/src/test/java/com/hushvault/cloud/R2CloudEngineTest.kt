@@ -1,0 +1,123 @@
+package com.hushvault.cloud
+
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.Random
+
+private const val MIB = 1024L * 1024
+private const val VAULT = "vault-id"
+
+/** The cloud engine over R2 spaces, against [FakeR2]. */
+class R2CloudEngineTest {
+  @get:Rule val tmp = TemporaryFolder()
+
+  private val key = ByteArray(32) { (it * 7).toByte() }
+  private val vaultJson = """{"vaultId":"$VAULT"}""".toByteArray()
+  private val r2 = FakeR2()
+  private lateinit var library: FakeLibrary
+  private lateinit var tempDir: File
+
+  @Before
+  fun start() {
+    r2.server.start()
+    library = FakeLibrary(tmp.newFolder("library"))
+    tempDir = tmp.newFolder("temp")
+  }
+
+  @After fun stop() = r2.server.shutdown()
+
+  private fun engine(vararg spaces: StorageSpace) = CloudEngine(VAULT, key, vaultJson, library, spaces.toList(), tempDir)
+
+  private fun bytes(size: Int, seed: Long = 1) = ByteArray(size).also { Random(seed).nextBytes(it) }
+
+  private fun itemId(name: String) = name.padEnd(22, '_')
+
+  @Test
+  fun uploadAndDownloadRoundTripAndRemoveDeletesTheObjects() {
+    val original = bytes(5000)
+    library.addItem(itemId("a"), "a.jpg", original, thumb = bytes(300, 5))
+    val engine = engine(r2.space(VAULT))
+
+    assertEquals(listOf(itemId("a")), engine.upload(setOf(itemId("a")), { false }, { _, _, _ -> }).uploaded)
+    assertNotNull(r2.file(VAULT, "items/${itemId("a")}.enc"))
+    assertNotNull(r2.file(VAULT, "thumbs/${itemId("a")}.enc"))
+    assertNotNull(r2.file(VAULT, "catalog.enc"))
+    assertArrayEquals(vaultJson, r2.file(VAULT, "vault.json"))
+
+    library.mediaFile(itemId("a")).delete()
+    engine.download(itemId("a"))
+    assertArrayEquals(original, library.mediaFile(itemId("a")).readBytes())
+
+    engine.removeFromCloud(listOf(itemId("a")))
+    assertNull(r2.file(VAULT, "items/${itemId("a")}.enc"))
+    assertNull(r2.file(VAULT, "thumbs/${itemId("a")}.enc"))
+  }
+
+  @Test
+  fun stoppedMultipartUploadResumesThroughTheEngineWithoutResendingTheFirstPart() {
+    val original = bytes(9 * MIB.toInt())
+    library.addItem(itemId("a"), "a.mp4", original)
+    var sent = 0L
+
+    val first = engine(r2.space(VAULT)).upload(setOf(itemId("a")), { sent >= 8 * MIB }, { _, offset, _ -> sent = offset })
+
+    assertTrue(first.stopped)
+    assertEquals(8 * MIB, library.pending.getValue(itemId("a")).session!!.offset)
+    assertNull(r2.file(VAULT, "items/${itemId("a")}.enc"))
+
+    val second = engine(r2.space(VAULT)).upload(setOf(itemId("a")), { false }, { _, _, _ -> })
+
+    assertEquals(listOf(itemId("a")), second.uploaded)
+    assertEquals(listOf("1", "2"), r2.requests.filter { it.method == "PUT" }.mapNotNull { it.requestUrl!!.queryParameter("partNumber") })
+    library.mediaFile(itemId("a")).delete()
+    engine(r2.space(VAULT)).download(itemId("a"))
+    assertArrayEquals(original, library.mediaFile(itemId("a")).readBytes())
+  }
+
+  @Test
+  fun placementSkipsAnR2SpaceWithoutRoomForTheItemAndHeadroom() {
+    val full = FakeR2("full-bucket").also { it.server.start() }
+    try {
+      library.addItem(itemId("a"), "a.jpg", bytes(100), declaredSize = MIB)
+      val tight = full.space(VAULT, full.keys(limitBytes = 11 * MIB - 1))
+      val roomy = r2.space(VAULT, r2.keys(limitBytes = 30 * MIB))
+
+      val result = engine(tight, roomy).upload(setOf(itemId("a")), { false }, { _, _, _ -> })
+
+      assertEquals(listOf(itemId("a")), result.uploaded)
+      assertEquals("r2:account/vault-bucket", library.items.single().spaceKey)
+      assertNull(full.file(VAULT, "items/${itemId("a")}.enc"))
+      assertNotNull(r2.file(VAULT, "items/${itemId("a")}.enc"))
+
+      library.addItem(itemId("b"), "b.jpg", bytes(100), declaredSize = MIB)
+      assertEquals(listOf(itemId("b")), engine(tight).upload(setOf(itemId("b")), { false }, { _, _, _ -> }).noRoom)
+    } finally {
+      full.server.shutdown()
+    }
+  }
+
+  @Test
+  fun noRequestRevealsNamesMimeTypesOrPlaintextSizes() {
+    library.addItem(itemId("a"), "Holiday-secret-beach.jpg", bytes(300_011), "image/x-hidden-type", thumb = bytes(700, 5))
+    engine(r2.space(VAULT)).upload(setOf(itemId("a")), { false }, { _, _, _ -> })
+
+    val allowed = Regex("HushVault/$VAULT/(items/${itemId("a")}\\.enc|thumbs/${itemId("a")}\\.enc|catalog\\.enc|vault\\.json)")
+    assertTrue(r2.objects.keys.all { allowed.matches(it) })
+    val traffic = r2.requests.indices.joinToString("\n") { i ->
+      "${r2.requests[i].requestLine}\n${r2.requests[i].headers}\n${String(r2.bodies[i], Charsets.ISO_8859_1)}"
+    }
+    for (secret in listOf("Holiday", "secret", "image/x", "hidden-type", "300011", "x-amz-meta")) {
+      assertFalse(secret, traffic.contains(secret))
+    }
+  }
+}

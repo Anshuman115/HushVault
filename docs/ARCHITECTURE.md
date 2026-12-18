@@ -48,12 +48,13 @@ Export to phone copies the media file of each item with a local copy into the ph
 
 ## Cloud storage
 
-The cloud package (Kotlin) keeps encrypted copies of items in connected storage spaces. Today a storage space is one Google Drive account, authorized with the `drive.file` scope.
+The cloud package (Kotlin) keeps encrypted copies of items in connected storage spaces. A storage space is a Google Drive account, authorized with the `drive.file` scope, or a Cloudflare R2 bucket.
 
 - `CloudVaultModule` is the React-facing module. `src/platform/cloudVault.ts` is the only TypeScript code that calls it.
 - `CloudSession` holds the vault key and the `vault.json` text in memory while the vault is unlocked. The app sets it after unlock and clears it on lock.
 - `CloudEngine` uploads, downloads, removes and deletes items across the connected spaces and writes the encrypted catalog. An upload goes to the space with the most free space, or to the space the user chose; an item that does not fit the chosen space is reported as having no room and never goes elsewhere.
 - `GoogleDriveSpace`, `GoogleAuth` and `GoogleAccount` implement the `StorageSpace` interface for Drive. `SpaceStore` keeps the connected accounts in an encrypted file.
+- `R2Space` implements `StorageSpace` for a Cloudflare R2 bucket over the S3 API with OkHttp and no AWS SDK. `SigV4` signs each request (region `auto`, service `s3`, unsigned payload) and `R2Credential` is the JSON credential kept in `SpaceStore`: account id, access key id, secret access key, bucket and size limit. Requests are path style, `https://<accountId>.r2.cloudflarestorage.com/<bucket>/HushVault/<vaultId>/...`, with `application/octet-stream` and no object metadata. A file of at most 8 MiB is one PUT; a larger one is a multipart upload in fixed 8 MiB parts. The `UploadSession` holds the upload id and the bytes of the parts that landed, and a resume lists the parts for their ETags. `freeBytes` is the space's size limit minus the sizes of the objects under `HushVault/`, and `vaultIds` lists the folders under it. `verify()` is the one signed request that Connect uses to check the keys and the bucket. `openSpace` picks the adapter from the record's type, `gdrive` or `r2`.
 - `UploadJobService` runs the upload as a user-initiated data transfer job with a notification. Progress is read through `uploadStatus`; a finished run's summary stays until the screen calls `acknowledgeUpload`.
 - `CloudCrypto` encrypts each file in 1 MiB AES-256-GCM chunks under a key derived from the vault key.
 

@@ -1,5 +1,6 @@
 package com.hushvault.cloud
 
+import okhttp3.Response
 import java.io.File
 
 /** A connected storage account. [key] is `<type>:<providerAccountId>`. */
@@ -35,4 +36,21 @@ interface StorageSpace {
 
   /** Names of the folders under `HushVault/` in this account, whichever vault the space was opened for. */
   fun vaultIds(): List<String>
+}
+
+/** Streams the body into [file]; [onProgress] gets the bytes received so far after every read and may throw to stop. */
+fun Response.saveTo(file: File, onProgress: (received: Long) -> Unit) {
+  val buffer = ByteArray(64 * 1024)
+  var received = 0L
+  body!!.byteStream().use { input ->
+    file.outputStream().use { output ->
+      while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        output.write(buffer, 0, read)
+        received += read
+        onProgress(received)
+      }
+    }
+  }
 }
