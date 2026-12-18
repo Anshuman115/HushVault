@@ -32,6 +32,7 @@ export type IconName =
   | 'folderPlus'
   | 'folderMinus'
   | 'filter'
+  | 'search'
   | 'heart'
   | 'heartFilled';
 
@@ -235,6 +236,12 @@ export function Icon({
           {...common}
           fill={name === 'heartFilled' ? common.stroke : 'none'}
         />
+      ) : null}
+      {name === 'search' ? (
+        <>
+          <Circle cx="11" cy="11" r="6.5" {...common} />
+          <Path d="m16 16 4.5 4.5" {...common} />
+        </>
       ) : null}
       {name === 'filter' ? (
         <Path d="M4 5.5h16l-6.2 7.2V18l-3.6 1.8v-7.1z" {...common} />

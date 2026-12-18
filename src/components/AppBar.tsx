@@ -6,12 +6,14 @@ import { useStyles } from './useTheme';
 import { Colors, size, space, typography } from '../theme';
 
 type Props = {
-  title: string;
+  title?: string;
+  /** Replaces the title, for a search field. */
+  field?: React.ReactNode;
   onBack?: () => void;
   trailing?: React.ReactNode;
 };
 
-export function AppBar({ title, onBack, trailing }: Props) {
+export function AppBar({ title, field, onBack, trailing }: Props) {
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   return (
@@ -23,9 +25,11 @@ export function AppBar({ title, onBack, trailing }: Props) {
       ]}
     >
       {onBack ? <IconButton icon="back" label="Back" onPress={onBack} /> : null}
-      <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>
-        {title}
-      </Text>
+      {field ?? (
+        <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>
+          {title}
+        </Text>
+      )}
       {trailing}
     </View>
   );

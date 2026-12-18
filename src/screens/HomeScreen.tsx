@@ -26,6 +26,7 @@ import { loadPreferences, savePreferences } from '../platform/preferences';
 import { Colors, space } from '../theme';
 
 type Props = {
+  onSearch: () => void;
   onSettings: () => void;
   onOpen: (scope: GalleryScope) => void;
 };
@@ -50,7 +51,7 @@ const WIDE_SCREEN_DP = 600;
 const GAP = space.lg;
 
 /** The folders as a grid, with All items and Favourites first. */
-export function HomeScreen({ onSettings, onOpen }: Props) {
+export function HomeScreen({ onSearch, onSettings, onOpen }: Props) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const styles = useStyles(makeStyles);
@@ -147,6 +148,7 @@ export function HomeScreen({ onSettings, onOpen }: Props) {
         title="HushVault"
         trailing={
           <>
+            <IconButton icon="search" label="Search" onPress={onSearch} />
             <IconButton
               icon="sort"
               label="Arrange folders"

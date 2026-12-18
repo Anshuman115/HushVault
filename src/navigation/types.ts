@@ -7,6 +7,7 @@ export type RootStackParamList = {
   Gallery: { scope: GalleryScope };
   /** `ids` is the gallery's filtered and sorted order the viewer pages through; `folderId` is its folder, null for All items and Favourites. */
   MediaDetail: { id: string; ids: string[]; folderId: string | null };
+  Search: undefined;
   Settings: undefined;
   StorageSpaces: undefined;
   ChangePassword: undefined;

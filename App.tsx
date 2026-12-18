@@ -21,6 +21,7 @@ import { LockedScreen } from './src/screens/LockedScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { VaultScreen } from './src/screens/VaultScreen';
 import { MediaDetailScreen } from './src/screens/MediaDetailScreen';
+import { SearchScreen } from './src/screens/SearchScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { OpenVaultScreen } from './src/screens/OpenVaultScreen';
 import { RecoveryKeyScreen } from './src/screens/RecoveryKeyScreen';
@@ -261,6 +262,7 @@ function App() {
                   {props => (
                     <HomeScreen
                       {...props}
+                      onSearch={() => props.navigation.navigate('Search')}
                       onSettings={() => props.navigation.navigate('Settings')}
                       onOpen={scope =>
                         props.navigation.navigate('Gallery', { scope })
@@ -288,6 +290,23 @@ function App() {
                 </Stack.Screen>
                 <Stack.Screen name="MediaDetail">
                   {props => <MediaDetailScreen {...props} />}
+                </Stack.Screen>
+                <Stack.Screen name="Search">
+                  {props => (
+                    <SearchScreen
+                      onBack={props.navigation.goBack}
+                      onOpenFolder={scope =>
+                        props.navigation.navigate('Gallery', { scope })
+                      }
+                      onOpenItem={(id, ids) =>
+                        props.navigation.navigate('MediaDetail', {
+                          id,
+                          ids,
+                          folderId: null,
+                        })
+                      }
+                    />
+                  )}
                 </Stack.Screen>
                 <Stack.Screen name="Settings">
                   {props => (

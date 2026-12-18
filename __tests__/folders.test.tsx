@@ -90,7 +90,13 @@ function wrap(screenElement: React.ReactElement) {
 
 async function renderHome(onOpen = jest.fn()) {
   const { unmount } = render(
-    wrap(<HomeScreen onSettings={jest.fn()} onOpen={onOpen} />),
+    wrap(
+      <HomeScreen
+        onSearch={jest.fn()}
+        onSettings={jest.fn()}
+        onOpen={onOpen}
+      />,
+    ),
   );
   await settle();
   return { onOpen, unmount };
