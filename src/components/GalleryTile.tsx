@@ -4,10 +4,29 @@ import { CheckMark } from './CheckMark';
 import { Icon } from './Icon';
 import { ItemStatus, StatusMark } from './StatusMark';
 import { useStyles, useTheme } from './useTheme';
-import { useThumbnailUri } from './useThumbnailUri';
+import { needsCloudThumbnail, useThumbnailUri } from './useThumbnailUri';
 import { formatDuration } from '../domain/formatDuration';
 import { Rotation, rotationStyle } from '../domain/rotation';
+import type { LibraryItem } from '../platform/localLibrary';
 import { Colors, media, space, typography } from '../theme';
+
+export const TILE_GAP = 2;
+
+/** The props of a tile that come from the item alone. */
+export function itemTileProps(item: LibraryItem) {
+  return {
+    id: item.id,
+    label: `${item.kind === 'video' ? 'Video' : 'Photo'}: ${item.name}`,
+    kind: item.kind,
+    thumbUri: item.thumbUri,
+    rotation: item.rotation,
+    fetchThumb: needsCloudThumbnail(item),
+    durationMs:
+      item.kind === 'video' && item.durationMs !== undefined
+        ? item.durationMs
+        : null,
+  };
+}
 
 type Props = {
   id: string;

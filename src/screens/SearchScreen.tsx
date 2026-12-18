@@ -10,11 +10,14 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppBar } from '../components/AppBar';
 import { EmptyState } from '../components/EmptyState';
-import { GalleryTile } from '../components/GalleryTile';
+import {
+  GalleryTile,
+  TILE_GAP,
+  itemTileProps,
+} from '../components/GalleryTile';
 import { Icon } from '../components/Icon';
 import { ListRow } from '../components/ListRow';
 import { ListSection } from '../components/ListSection';
-import { needsCloudThumbnail } from '../components/useThumbnailUri';
 import { useStyles, useTheme } from '../components/useTheme';
 import { countText } from '../domain/itemActions';
 import { GalleryScope } from '../domain/galleryView';
@@ -32,7 +35,6 @@ type Props = {
   onOpenItem: (id: string, ids: string[]) => void;
 };
 
-const TILE_GAP = 2;
 const COLUMNS = 3;
 const noop = () => undefined;
 
@@ -106,26 +108,12 @@ export function SearchScreen({ onBack, onOpenFolder, onOpenItem }: Props) {
                   ))}
                 </ListSection>
               ) : null}
-              {found.items.length ? (
-                <ListSection title="Items">{[]}</ListSection>
-              ) : null}
+              {found.items.length ? <ListSection title="Items" /> : null}
             </>
           }
           renderItem={({ item }) => (
             <GalleryTile
-              id={item.id}
-              label={`${item.kind === 'video' ? 'Video' : 'Photo'}: ${
-                item.name
-              }`}
-              kind={item.kind}
-              thumbUri={item.thumbUri}
-              rotation={item.rotation}
-              fetchThumb={needsCloudThumbnail(item)}
-              durationMs={
-                item.kind === 'video' && item.durationMs !== undefined
-                  ? item.durationMs
-                  : null
-              }
+              {...itemTileProps(item)}
               status={null}
               percent={null}
               selecting={false}

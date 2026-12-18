@@ -24,7 +24,11 @@ import { Dialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
 import { FolderNameDialog } from '../components/FolderNameDialog';
-import { GalleryTile } from '../components/GalleryTile';
+import {
+  GalleryTile,
+  TILE_GAP,
+  itemTileProps,
+} from '../components/GalleryTile';
 import { IconButton } from '../components/IconButton';
 import { ListRow } from '../components/ListRow';
 import { LoadingState } from '../components/LoadingState';
@@ -39,7 +43,6 @@ import { useAddToFolder } from '../components/useAddToFolder';
 import { useFolderEdit } from '../components/useFolderEdit';
 import { useRunItemAction } from '../components/useRunItemAction';
 import { useUploadTarget } from '../components/useUploadTarget';
-import { needsCloudThumbnail } from '../components/useThumbnailUri';
 import { useStyles, useTheme } from '../components/useTheme';
 import { dragSelection } from '../domain/dragSelection';
 import { formatBytes } from '../domain/formatBytes';
@@ -108,7 +111,6 @@ type Pending = Message & {
   confirmLabel: string;
 };
 
-const TILE_GAP = 2;
 const HAPTIC_MS = 10;
 // Just after a tile's own long press (500 ms), which starts the selection the drag then extends.
 const DRAG_SELECT_DELAY_MS = 600;
@@ -553,17 +555,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
       else if (item.state === 'cloudOnly') status = 'cloudOnly';
       return (
         <GalleryTile
-          id={item.id}
-          label={`${item.kind === 'video' ? 'Video' : 'Photo'}: ${item.name}`}
-          kind={item.kind}
-          thumbUri={item.thumbUri}
-          rotation={item.rotation}
-          fetchThumb={needsCloudThumbnail(item)}
-          durationMs={
-            item.kind === 'video' && item.durationMs !== undefined
-              ? item.durationMs
-              : null
-          }
+          {...itemTileProps(item)}
           status={status}
           percent={status === 'uploading' ? percent : null}
           selecting={selecting}
