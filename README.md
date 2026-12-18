@@ -11,7 +11,7 @@ HushVault is a private photo and video vault for Android 14 and later. Media is 
 - Store each import as a plain file in app-private storage with a thumbnail, and skip duplicate content (matched by SHA-256). After a picker import you can delete the originals that are in the vault from the phone, through one Android confirmation.
 - Browse the vault from a folders grid with All items and Favourites first. Folders are albums: an item can be in several, and the folders are restored from the cloud catalog on a new phone. Arrange the folders and pick their covers; create, rename and delete folders.
 - Search folders and items by name.
-- In All items and in each folder, filter by type and by state, sort by date taken, name, size, duration or a custom order (each remembered per folder), and change the grid size by pinching.
+- In All items and in each folder, filter by type and by state, sort by date taken (the date in the photo or video, else in its file name, else the file's modified time, else the import time), name, size, duration or a custom order (each remembered per folder), and change the grid size by pinching.
 - Select by long press and drag, then add to a folder, Move to folder (with Undo), upload, remove, delete or export.
 - Open photos and play and seek video straight from the stored file; favourite or rename an item, rotate a photo, mute videos.
 - Export items to Pictures/HushVault and Movies/HushVault on the phone.
