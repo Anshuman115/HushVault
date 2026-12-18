@@ -23,6 +23,12 @@ class MainActivity : ReactActivity() {
     SharedMedia.add(intent)
   }
 
+  // ReactActivity's version disables its back callback and never re-enables it, so after one back that
+  // JS leaves unhandled (Home, lock screen) every later back skips JS and leaves the app.
+  override fun invokeDefaultOnBackPressed() {
+    moveTaskToBack(true)
+  }
+
   override fun getMainComponentName(): String = "HushVault"
 
   override fun createReactActivityDelegate(): ReactActivityDelegate =
