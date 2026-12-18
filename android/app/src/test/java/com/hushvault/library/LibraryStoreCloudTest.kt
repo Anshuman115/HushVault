@@ -376,6 +376,56 @@ class LibraryStoreCloudTest {
   }
 
   @Test
+  fun aRotationTurnsInQuarterStepsRaisesTheRevAndSurvivesRestartAndRestore() {
+    val store = LibraryStore(root)
+
+    repeat(5) { store.rotateItem(TWO) }
+
+    assertEquals(90, LibraryStore(root).catalog.items.first { it.id == TWO }.rotation)
+    assertEquals(5, store.catalog.rev)
+    repeat(3) { store.rotateItem(TWO) }
+    assertEquals(listOf(0, 0, 0), LibraryStore(root).catalog.items.map { it.rotation })
+    store.rotateItem(TWO)
+    engine(store).upload(IDS.toSet(), { false }, { _, _, _ -> })
+    val phoneRoot = tmp.newFolder("phone")
+
+    engine(LibraryStore(phoneRoot)).open()
+
+    assertEquals(listOf(0, 90, 0), LibraryStore(phoneRoot).catalog.items.map { it.rotation })
+  }
+
+  @Test
+  fun aVideoCannotBeRotated() {
+    val videoRoot = tmp.newFolder("videos")
+    File(videoRoot, "catalog.json").writeText(
+      JSONObject()
+        .put("version", 1)
+        .put("items", JSONArray(listOf(StoredItem(ONE, "a.mp4", "video", "video/mp4", 1, "2024-05-01T10:00:00Z", "2024-05-02T10:00:00Z", 1000, sha256Hex(ONE.toByteArray()), "mp4").toJson())))
+        .put("order", JSONArray(listOf(ONE)))
+        .put("rev", 0)
+        .put("publishedRev", 0)
+        .put("spaces", JSONArray())
+        .toString(),
+    )
+
+    assertThrows(IllegalArgumentException::class.java) { LibraryStore(videoRoot).rotateItem(ONE) }
+    assertEquals(0, LibraryStore(videoRoot).catalog.rev)
+  }
+
+  @Test
+  fun aRotationMadeAfterTheUploadStartedIsPublishedByItsCatalogWrite() {
+    val store = LibraryStore(root)
+    val engine = engine(store)
+
+    engine.upload(IDS.toSet(), { false }, { id, sent, total ->
+      if (id == ONE && sent == total) store.rotateItem(ONE)
+    })
+
+    val published = CloudCatalog.parse(CloudCrypto.decryptCatalog(key, VAULT, drive.file(VAULT, "catalog.enc")!!.bytes.toByteArray())).items
+    assertEquals(listOf(90, 0, 0), published.map { it.rotation })
+  }
+
+  @Test
   fun aNewPhoneOpensTheVaultThenDownloadsAnItem() {
     engine(LibraryStore(root)).upload(IDS.toSet(), { false }, { _, _, _ -> })
     val original = File(root, "media/$TWO.jpg").readBytes()

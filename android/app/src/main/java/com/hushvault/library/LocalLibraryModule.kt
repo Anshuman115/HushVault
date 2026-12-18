@@ -78,6 +78,12 @@ class LocalLibraryModule(
   }
 
   @ReactMethod
+  fun rotateItem(id: String, promise: Promise) = run(promise) {
+    store.rotateItem(id)
+    null
+  }
+
+  @ReactMethod
   fun renameItem(id: String, name: String, promise: Promise) = run(promise) {
     store.renameItem(id, name)
     null
@@ -175,6 +181,7 @@ class LocalLibraryModule(
     putString("id", id)
     putString("name", name)
     putBoolean("favourite", favourite)
+    putInt("rotation", rotation)
     putString("kind", kind)
     putString("mimeType", mimeType)
     putDouble("size", size.toDouble())

@@ -40,6 +40,8 @@ export type Preferences = {
   galleryColumns: GalleryColumns;
   /** How the folders are arranged on home. */
   folderArrangement: FolderArrangement;
+  /** Videos play without sound; shared by every video. */
+  muted: boolean;
 };
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -48,6 +50,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   themeMode: 'system',
   galleryColumns: DEFAULT_GALLERY_COLUMNS,
   folderArrangement: 'custom',
+  muted: false,
 };
 
 export function parsePreferences(raw: string | null): Preferences {
@@ -72,6 +75,7 @@ export function parsePreferences(raw: string | null): Preferences {
       )
         ? (value.folderArrangement as FolderArrangement)
         : DEFAULT_PREFERENCES.folderArrangement,
+      muted: value.muted === true,
     };
   } catch {
     return DEFAULT_PREFERENCES;

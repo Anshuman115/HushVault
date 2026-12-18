@@ -34,7 +34,10 @@ export type IconName =
   | 'filter'
   | 'search'
   | 'heart'
-  | 'heartFilled';
+  | 'heartFilled'
+  | 'rotate'
+  | 'volume'
+  | 'volumeOff';
 
 type Props = {
   name: IconName;
@@ -242,6 +245,21 @@ export function Icon({
           <Circle cx="11" cy="11" r="6.5" {...common} />
           <Path d="m16 16 4.5 4.5" {...common} />
         </>
+      ) : null}
+      {name === 'rotate' ? (
+        <>
+          <Path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" {...common} />
+          <Path d="M19.5 4.5v4h-4" {...common} />
+        </>
+      ) : null}
+      {name === 'volume' || name === 'volumeOff' ? (
+        <Path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z" {...common} />
+      ) : null}
+      {name === 'volume' ? (
+        <Path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" {...common} />
+      ) : null}
+      {name === 'volumeOff' ? (
+        <Path d="m15.5 9.5 5 5m0-5-5 5" {...common} />
       ) : null}
       {name === 'filter' ? (
         <Path d="M4 5.5h16l-6.2 7.2V18l-3.6 1.8v-7.1z" {...common} />

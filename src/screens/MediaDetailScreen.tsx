@@ -31,9 +31,11 @@ import {
   LibraryItem,
   listLibrary,
   renameItem,
+  rotateItem,
   setFavourite,
   setFolderCover,
 } from '../platform/localLibrary';
+import { loadPreferences, savePreferences } from '../platform/preferences';
 import type { RunnableAction } from '../platform/runItemAction';
 import { media, size, space, typography } from '../theme';
 
@@ -74,6 +76,7 @@ export function MediaDetailScreen({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [muted, setMuted] = useState(false);
 
   const refresh = useCallback(async () => {
     const [library, status] = await Promise.all([
@@ -88,6 +91,7 @@ export function MediaDetailScreen({
 
   useEffect(() => {
     refresh();
+    loadPreferences().then(preferences => setMuted(preferences.muted));
   }, [refresh]);
 
   const currentId = ids[index];
@@ -144,6 +148,20 @@ export function MediaDetailScreen({
     await refresh();
   }
 
+  async function rotate() {
+    try {
+      await rotateItem(currentId);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Try again.');
+    }
+    await refresh();
+  }
+
+  function toggleMuted() {
+    setMuted(!muted);
+    savePreferences({ muted: !muted });
+  }
+
   async function setCover() {
     setSheet(null);
     try {
@@ -185,13 +203,14 @@ export function MediaDetailScreen({
           <ZoomableImage
             uri={item.fileUri}
             label={`Photo: ${item.name}`}
+            rotation={item.rotation}
             width={width}
             height={height}
             onTap={() => setBarVisible(visible => !visible)}
             onZoomChange={zoomed => setZoomedId(zoomed ? id : null)}
           />
         ) : active ? (
-          <VideoPage uri={item.fileUri} />
+          <VideoPage uri={item.fileUri} muted={muted} />
         ) : item.thumbUri ? (
           <Image
             source={{ uri: item.thumbUri }}
@@ -250,6 +269,22 @@ export function MediaDetailScreen({
             onPress={navigation.goBack}
           />
           <View style={styles.spacer} />
+          {current?.kind === 'photo' ? (
+            <IconButton
+              icon="rotate"
+              label="Rotate"
+              color={media.foreground}
+              onPress={rotate}
+            />
+          ) : null}
+          {current?.kind === 'video' ? (
+            <IconButton
+              icon={muted ? 'volumeOff' : 'volume'}
+              label={muted ? 'Unmute' : 'Mute'}
+              color={media.foreground}
+              onPress={toggleMuted}
+            />
+          ) : null}
           <IconButton
             icon={current?.favourite ? 'heartFilled' : 'heart'}
             label={
@@ -348,7 +383,7 @@ export function MediaDetailScreen({
   );
 }
 
-function VideoPage({ uri }: { uri: string }) {
+function VideoPage({ uri, muted }: { uri: string; muted: boolean }) {
   const [failed, setFailed] = useState(false);
   if (failed)
     return (
@@ -364,6 +399,7 @@ function VideoPage({ uri }: { uri: string }) {
       source={{ uri }}
       style={StyleSheet.absoluteFill}
       controls
+      muted={muted}
       resizeMode="contain"
       onProgress={markActivity}
       onError={() => setFailed(true)}

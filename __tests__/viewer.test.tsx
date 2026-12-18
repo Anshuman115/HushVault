@@ -22,6 +22,10 @@ jest.mock('../src/platform/cloudVault', () =>
   require('./support/fakeCloudVault'),
 );
 jest.mock('react-native-video', () => 'Video');
+jest.mock('react-native-fs', () => ({
+  DocumentDirectoryPath: '/documents',
+  exists: async () => false,
+}));
 
 const WIDTH = 400;
 const uploaded = {

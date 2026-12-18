@@ -42,6 +42,19 @@ class CloudCatalogTest {
   }
 
   @Test
+  fun aRotationSurvivesAnItemWithoutOneIsUnrotatedAndAnUnknownAngleIsRejected() {
+    val turned = ITEM.copy(rotation = 270)
+    val original = CloudCatalog(3, emptyList(), listOf(turned), listOf(turned.id))
+    val json = JSONObject(String(original.toJson()))
+
+    assertEquals(original, CloudCatalog.parse(original.toJson()))
+    json.getJSONArray("items").getJSONObject(0).remove("rotation")
+    assertEquals(0, CloudCatalog.parse(json.toString().toByteArray()).items.single().rotation)
+    json.getJSONArray("items").getJSONObject(0).put("rotation", 45)
+    assertThrows(IllegalArgumentException::class.java) { CloudCatalog.parse(json.toString().toByteArray()) }
+  }
+
+  @Test
   fun aCatalogWithoutFoldersParsesAsNoFolders() {
     val json = JSONObject(String(catalog().toJson())).apply { remove("folders") }
 

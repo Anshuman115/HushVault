@@ -531,6 +531,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
           label={`${item.kind === 'video' ? 'Video' : 'Photo'}: ${item.name}`}
           kind={item.kind}
           thumbUri={item.thumbUri}
+          rotation={item.rotation}
           fetchThumb={needsCloudThumbnail(item)}
           durationMs={
             item.kind === 'video' && item.durationMs !== undefined

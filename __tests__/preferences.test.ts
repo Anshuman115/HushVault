@@ -14,6 +14,7 @@ describe('preferences', () => {
       themeMode: 'system',
       galleryColumns: 3,
       folderArrangement: 'custom',
+      muted: false,
     });
   });
 
@@ -26,6 +27,7 @@ describe('preferences', () => {
       themeMode: 'dark',
       galleryColumns: 5,
       folderArrangement: 'newest',
+      muted: true,
     } as const;
     expect(parsePreferences(serializePreferences(preferences))).toEqual(
       preferences,

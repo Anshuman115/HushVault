@@ -17,6 +17,8 @@ data class CatalogItem(
   /** SHA-256 hex of the media content, so a restored item still blocks a duplicate import. */
   val digest: String,
   val favourite: Boolean = false,
+  /** Clockwise degrees a photo is shown turned: 0, 90, 180 or 270. */
+  val rotation: Int = 0,
 )
 
 /**
@@ -53,6 +55,7 @@ data class CloudCatalog(
             .put("spaceKey", it.spaceKey)
             .put("digest", it.digest)
             .put("favourite", it.favourite)
+            .put("rotation", it.rotation)
         },
       ),
     )
@@ -88,6 +91,8 @@ data class CloudCatalog(
           it.string("digest").also { digest -> require(DIGEST.matches(digest)) { "Not a content digest" } },
           // A catalog made before favourites existed has none.
           it.optBoolean("favourite", false),
+          // A catalog made before rotation existed has none.
+          it.optInt("rotation", 0).also { rotation -> require(rotation in listOf(0, 90, 180, 270)) { "Unknown rotation" } },
         )
       }
       val order = root.getJSONArray("order").ids()

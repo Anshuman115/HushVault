@@ -10,6 +10,7 @@ import {
   DownloadStatus,
   downloadStatus,
 } from '../platform/cloudVault';
+import { rotationStyle, turnsSideways } from '../domain/rotation';
 import type { LibraryItem } from '../platform/localLibrary';
 import { media, space, typography } from '../theme';
 
@@ -94,12 +95,19 @@ export function CloudOnlyPage({
   return (
     <View style={{ width, height }}>
       {item.thumbUri ? (
-        <Image
-          accessibilityLabel={`Thumbnail: ${item.name}`}
-          source={{ uri: item.thumbUri }}
-          resizeMode="contain"
-          style={StyleSheet.absoluteFill}
-        />
+        <View style={styles.thumbnail}>
+          <Image
+            accessibilityLabel={`Thumbnail: ${item.name}`}
+            source={{ uri: item.thumbUri }}
+            resizeMode="contain"
+            style={[
+              turnsSideways(item.rotation)
+                ? { width: height, height: width }
+                : { width, height },
+              rotationStyle(item.rotation),
+            ]}
+          />
+        </View>
       ) : null}
       <View style={[styles.panel, { paddingBottom: insets.bottom + space.xl }]}>
         {error ? <Text style={styles.text}>{error}</Text> : null}
@@ -123,6 +131,11 @@ export function CloudOnlyPage({
 }
 
 const styles = StyleSheet.create({
+  thumbnail: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   panel: {
     position: 'absolute',
     left: 0,

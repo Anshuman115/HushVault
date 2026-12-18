@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { Rotation, rotationStyle, turnsSideways } from '../domain/rotation';
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -15,6 +16,7 @@ const DOUBLE_TAP_MS = 250;
 type Props = {
   uri: string;
   label: string;
+  rotation: Rotation;
   /** Size of the area the photo fits into. */
   width: number;
   height: number;
@@ -34,6 +36,7 @@ function limit(offset: number, scale: number, content: number, view: number) {
 export function ZoomableImage({
   uri,
   label,
+  rotation,
   width,
   height,
   onTap,
@@ -55,15 +58,21 @@ export function ZoomableImage({
     onZoomChange(next);
   };
 
-  const fit = natural ? Math.min(width / natural.w, height / natural.h) : 0;
-  const fitWidth = natural ? natural.w * fit : 0;
-  const fitHeight = natural ? natural.h * fit : 0;
+  // A quarter turn fits the photo with its sides swapped; fitWidth and fitHeight are the turned photo's.
+  const sideways = turnsSideways(rotation);
+  const shownW = natural ? (sideways ? natural.h : natural.w) : 0;
+  const shownH = natural ? (sideways ? natural.w : natural.h) : 0;
+  const fit = natural ? Math.min(width / shownW, height / shownH) : 0;
+  const fitWidth = shownW * fit;
+  const fitHeight = shownH * fit;
 
+  const turn = rotationStyle(rotation).transform;
   const style = useAnimatedStyle(() => ({
     transform: [
       { translateX: x.value },
       { translateY: y.value },
       { scale: scale.value },
+      ...turn,
     ],
   }));
 
@@ -169,7 +178,13 @@ export function ZoomableImage({
             accessibilityLabel={label}
             source={{ uri }}
             resizeMethod="scale"
-            style={[{ width: fitWidth, height: fitHeight }, style]}
+            style={[
+              {
+                width: sideways ? fitHeight : fitWidth,
+                height: sideways ? fitWidth : fitHeight,
+              },
+              style,
+            ]}
           />
         ) : null}
       </View>

@@ -6,6 +6,7 @@ import { ItemStatus, StatusMark } from './StatusMark';
 import { useStyles, useTheme } from './useTheme';
 import { useThumbnailUri } from './useThumbnailUri';
 import { formatDuration } from '../domain/formatDuration';
+import { Rotation, rotationStyle } from '../domain/rotation';
 import { Colors, media, space, typography } from '../theme';
 
 type Props = {
@@ -14,6 +15,7 @@ type Props = {
   label: string;
   kind: 'photo' | 'video';
   thumbUri: string | null;
+  rotation: Rotation;
   /** A Cloud only item without a thumbnail on the phone fetches it from the cloud. */
   fetchThumb: boolean;
   durationMs: number | null;
@@ -34,6 +36,7 @@ export const GalleryTile = memo(function GalleryTile({
   label,
   kind,
   thumbUri,
+  rotation,
   fetchThumb,
   durationMs,
   status,
@@ -63,7 +66,7 @@ export const GalleryTile = memo(function GalleryTile({
             source={{ uri }}
             resizeMode="cover"
             resizeMethod="resize"
-            style={styles.image}
+            style={[styles.image, rotationStyle(rotation)]}
           />
         ) : (
           <View style={styles.placeholder}>

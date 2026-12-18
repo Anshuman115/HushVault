@@ -1,3 +1,4 @@
+import { nextRotation } from '../../src/domain/rotation';
 import type { RemovalResult } from '../../src/domain/removalResult';
 import type {
   LibraryFolder,
@@ -44,6 +45,7 @@ export function seedItem(
 ) {
   items.push({
     favourite: false,
+    rotation: 0,
     kind: 'photo',
     mimeType: 'image/jpeg',
     size: 1024,
@@ -137,6 +139,12 @@ export function removeItems(
 
 export async function setFavourite(id: string, favourite: boolean) {
   setState(id, { favourite });
+}
+
+export async function rotateItem(id: string) {
+  const item = items.find(value => value.id === id)!;
+  if (item.kind !== 'photo') throw new Error('Only a photo can be rotated');
+  setState(id, { rotation: nextRotation(item.rotation) });
 }
 
 export async function renameItem(id: string, name: string) {

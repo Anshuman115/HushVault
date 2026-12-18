@@ -1,4 +1,5 @@
 import { NativeModules } from 'react-native';
+import type { Rotation } from '../domain/rotation';
 import type { RemovalResult } from '../domain/removalResult';
 import { publishCatalog } from './cloudVault';
 
@@ -6,6 +7,8 @@ export type LibraryItem = {
   id: string;
   name: string;
   favourite: boolean;
+  /** Clockwise degrees a photo is shown turned; the file is unchanged. */
+  rotation: Rotation;
   kind: 'photo' | 'video';
   mimeType: string;
   size: number;
@@ -41,6 +44,7 @@ type NativeLocalLibrary = {
   }>;
   setOrder(ids: string[]): Promise<void>;
   setFavourite(id: string, favourite: boolean): Promise<void>;
+  rotateItem(id: string): Promise<void>;
   renameItem(id: string, name: string): Promise<void>;
   removeFromPhone(ids: string[]): Promise<RemovalResult>;
   createFolder(name: string): Promise<LibraryFolder>;
@@ -82,6 +86,11 @@ async function edited<T>(edit: Promise<T>): Promise<T> {
 
 export function setFavourite(id: string, favourite: boolean) {
   return edited(native.setFavourite(id, favourite));
+}
+
+/** Turns a photo 90 degrees clockwise. */
+export function rotateItem(id: string) {
+  return edited(native.rotateItem(id));
 }
 
 /** The name is trimmed and must not be empty. */

@@ -10,6 +10,7 @@ const item = (
   id,
   name: id,
   favourite: false,
+  rotation: 0,
   kind: 'photo',
   mimeType: 'image/jpeg',
   size,

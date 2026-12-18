@@ -13,6 +13,7 @@ const item: LibraryItem = {
   id: 'one',
   name: 'one.jpg',
   favourite: false,
+  rotation: 0,
   kind: 'photo',
   mimeType: 'image/jpeg',
   size: 100,
@@ -32,6 +33,7 @@ async function render(next: LibraryItem) {
         id={next.id}
         label={next.name}
         kind={next.kind}
+        rotation={next.rotation}
         thumbUri={next.thumbUri}
         fetchThumb={
           !next.thumbUri && next.state === 'cloudOnly' && next.spaceConnected

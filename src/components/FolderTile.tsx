@@ -3,6 +3,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon } from './Icon';
 import { useStyles, useTheme } from './useTheme';
 import { needsCloudThumbnail, useThumbnailUri } from './useThumbnailUri';
+import { rotationStyle } from '../domain/rotation';
 import { countText } from '../domain/itemActions';
 import type { LibraryItem } from '../platform/localLibrary';
 import { Colors, radii, space, typography } from '../theme';
@@ -38,7 +39,7 @@ export function FolderTile({ name, count, cover, edge, onPress }: Props) {
             source={{ uri }}
             resizeMode="cover"
             resizeMethod="resize"
-            style={styles.image}
+            style={[styles.image, rotationStyle(cover?.rotation ?? 0)]}
           />
         ) : (
           <Icon name="folder" size={40} color={colors.textFaint} />

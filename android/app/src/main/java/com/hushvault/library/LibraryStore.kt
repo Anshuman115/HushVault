@@ -59,6 +59,7 @@ data class StoredItem(
   val spaceKey: String? = null,
   val pending: Pending? = null,
   val favourite: Boolean = false,
+  val rotation: Int = 0,
 ) {
   fun toJson(): JSONObject = JSONObject()
     .put("id", id)
@@ -77,6 +78,7 @@ data class StoredItem(
     .put("pendingSessionUrl", pending?.session?.url ?: JSONObject.NULL)
     .put("pendingOffset", pending?.session?.offset ?: JSONObject.NULL)
     .put("favourite", favourite)
+    .put("rotation", rotation)
 
   companion object {
     fun fromJson(json: JSONObject) = StoredItem(
@@ -97,6 +99,8 @@ data class StoredItem(
       },
       // A catalog.json made before favourites existed has none.
       favourite = json.optBoolean("favourite", false),
+      // A catalog.json made before rotation existed has none.
+      rotation = json.optInt("rotation", 0),
     )
 
     private fun JSONObject.stringOrNull(name: String) = if (isNull(name)) null else getString(name)
@@ -157,7 +161,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
     catalog.publishedRev,
     catalog.spaces,
     catalog.items.map {
-      CatalogItem(it.id, it.name, it.kind, it.mimeType, it.size, it.takenAt, it.durationMs, it.spaceKey, it.digest, it.favourite)
+      CatalogItem(it.id, it.name, it.kind, it.mimeType, it.size, it.takenAt, it.durationMs, it.spaceKey, it.digest, it.favourite, it.rotation)
     },
     catalog.order,
     catalog.items.mapNotNull { item -> item.pending?.let { item.id to it } }.toMap(),
@@ -203,7 +207,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
     val items = added.map {
       StoredItem(
         it.id, it.name, it.kind, it.mimeType, it.size, it.takenAt, now, it.durationMs, it.digest,
-        extensionFor(it.name, it.mimeType), hasLocalCopy = false, spaceKey = it.spaceKey, favourite = it.favourite,
+        extensionFor(it.name, it.mimeType), hasLocalCopy = false, spaceKey = it.spaceKey, favourite = it.favourite, rotation = it.rotation,
       )
     }
     save(
@@ -229,6 +233,13 @@ class LibraryStore(private val root: File) : CloudLibrary {
 
   @Synchronized
   fun setFavourite(id: String, favourite: Boolean) = editItem(id) { it.copy(favourite = favourite) }
+
+  /** Turns a photo 90 degrees clockwise; the file is not touched. */
+  @Synchronized
+  fun rotateItem(id: String) = editItem(id) {
+    require(it.kind == "photo") { "Only a photo can be rotated" }
+    it.copy(rotation = (it.rotation + 90) % 360)
+  }
 
   /** The name is trimmed and must not be empty. */
   @Synchronized

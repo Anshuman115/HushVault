@@ -224,7 +224,7 @@ class CloudEngine(
 
   /**
    * Writes the next rev of the catalog to every connected space; [items] not in the cloud are left out.
-   * The rev, spaces, order, folders and each item's name and favourite are read from the library here, not taken
+   * The rev, spaces, order, folders and each item's name, favourite and rotation are read from the library here, not taken
    * from the caller's earlier snapshot: a folder or item edit made while an upload ran must not be overwritten.
    */
   private fun writeCatalog(items: List<CatalogItem>) {
@@ -234,7 +234,7 @@ class CloudEngine(
       val state = library.state()
       val spacesNow = state.spaces.filter { known -> connected.none { it.key == known.key } } + connected
       val edits = state.items.associateBy { it.id }
-      val current = items.map { item -> edits[item.id]?.let { item.copy(name = it.name, favourite = it.favourite) } ?: item }
+      val current = items.map { item -> edits[item.id]?.let { item.copy(name = it.name, favourite = it.favourite, rotation = it.rotation) } ?: item }
       catalogOf(state, current, state.rev + 1, spacesNow).also(library::saveCatalog)
     }
     // The rev advanced locally first: a partial publish followed by a retry then never reuses a rev.
