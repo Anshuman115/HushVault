@@ -114,9 +114,8 @@ class LocalLibraryModule(
     }
   }
 
-  /** [itemId] null clears the cover. */
   @ReactMethod
-  fun setFolderCover(id: String, itemId: String?, promise: Promise) = run(promise) {
+  fun setFolderCover(id: String, itemId: String, promise: Promise) = run(promise) {
     store.setFolderCover(id, itemId)
     null
   }

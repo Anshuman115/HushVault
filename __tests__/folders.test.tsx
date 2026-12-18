@@ -252,6 +252,18 @@ describe('arranging folders', () => {
     expect(folderTiles()).toEqual(['All items', 'animals', 'Empty', 'Trips']);
   });
 
+  test('Done closes the Custom order panel and keeps the order', async () => {
+    await renderHome();
+    await press('Arrange folders');
+    await pickOption('Custom');
+    expect(screen.getByText('Custom order')).toBeTruthy();
+
+    await press('Done');
+
+    expect(screen.queryByText('Custom order')).toBeNull();
+    expect(folderTiles()).toEqual(['All items', 'Trips', 'Empty', 'animals']);
+  });
+
   test('Up and Down in Custom order move a folder and the order is kept in the library', async () => {
     const first = await renderHome();
     await press('Arrange folders');

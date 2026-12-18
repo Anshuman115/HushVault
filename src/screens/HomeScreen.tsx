@@ -169,6 +169,7 @@ export function HomeScreen({ onSettings, onOpen }: Props) {
                   hint="Move folders to set their order."
                   items={library.folders}
                   onMove={moveFolder}
+                  onDone={() => setReordering(false)}
                 />
               </View>
             ) : null

@@ -250,10 +250,10 @@ class LibraryStore(private val root: File) : CloudLibrary {
     saveFolders(ids.map { byId.getValue(it) })
   }
 
-  /** The cover must be an item of the folder; null goes back to the newest item. */
+  /** The cover must be an item of the folder. */
   @Synchronized
-  fun setFolderCover(folderId: String, itemId: String?) {
-    require(itemId == null || itemId in findFolder(folderId).itemIds) { "The cover must be in the folder" }
+  fun setFolderCover(folderId: String, itemId: String) {
+    require(itemId in findFolder(folderId).itemIds) { "The cover must be in the folder" }
     editFolder(folderId) { it.copy(coverId = itemId) }
   }
 
