@@ -18,6 +18,7 @@ import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
 import { ListRow } from '../components/ListRow';
 import { Sheet } from '../components/Sheet';
+import { MARKS } from '../components/StatusMark';
 import { useToast } from '../components/Toast';
 import { useAddToFolder } from '../components/useAddToFolder';
 import { useRunItemAction } from '../components/useRunItemAction';
@@ -276,12 +277,12 @@ export function MediaDetailScreen({
             onPress={navigation.goBack}
           />
           <View style={styles.spacer} />
-          {current?.kind === 'photo' ? (
+          {current ? (
             <IconButton
-              icon="rotate"
-              label="Rotate"
+              icon={MARKS[current.state].icon}
+              label={MARKS[current.state].label}
               color={media.foreground}
-              onPress={rotate}
+              onPress={() => toast(MARKS[current.state].label)}
             />
           ) : null}
           {current?.kind === 'video' ? (
@@ -343,6 +344,15 @@ export function MediaDetailScreen({
                   setRenaming(true);
                 }}
               />
+              {current.kind === 'photo' ? (
+                <ListRow
+                  title="Rotate"
+                  onPress={() => {
+                    setSheet(null);
+                    rotate();
+                  }}
+                />
+              ) : null}
               {route.params.folderId ? (
                 <>
                   <ListRow

@@ -441,6 +441,26 @@ describe('actions', () => {
     expect((await listLibrary()).items[0].state).toBe('cloudOnly');
     expect(screen.getByText('1 removed from phone')).toBeTruthy();
     expect(screen.getByLabelText('Download')).toBeTruthy();
+    expect(screen.getByLabelText('Cloud only')).toBeTruthy();
+    expect(screen.queryByLabelText('On phone and in cloud')).toBeNull();
+  });
+});
+
+describe('storage state in the bar', () => {
+  test('shows where the item is and says it in a toast when tapped', async () => {
+    seedItem({ id: 'p', name: 'p.jpg' });
+    seedItem({ id: 'u', name: 'u.jpg', ...uploaded });
+    seedItem({ id: 'c', name: 'c.jpg', state: 'cloudOnly' });
+    await renderViewer('p', ['p', 'u', 'c']);
+    expect(screen.getByLabelText('On this phone')).toBeTruthy();
+
+    await press('On this phone');
+    expect(screen.getAllByText('On this phone')).toHaveLength(1);
+
+    await swipeTo(1);
+    expect(screen.getByLabelText('On phone and in cloud')).toBeTruthy();
+    await swipeTo(2);
+    expect(screen.getByLabelText('Cloud only')).toBeTruthy();
   });
 });
 

@@ -3,9 +3,9 @@ import { StyleSheet, View } from 'react-native';
 import { Icon, IconName } from './Icon';
 import { media } from '../theme';
 
-const MARKS = {
-  onPhone: { icon: 'phone', label: 'On phone' },
-  uploaded: { icon: 'cloudCheck', label: 'Uploaded' },
+export const MARKS = {
+  onPhone: { icon: 'phone', label: 'On this phone' },
+  uploaded: { icon: 'cloudCheck', label: 'On phone and in cloud' },
   cloudOnly: { icon: 'cloud', label: 'Cloud only' },
   uploading: { icon: 'upload', label: 'Uploading' },
   waiting: { icon: 'clock', label: 'Waiting' },

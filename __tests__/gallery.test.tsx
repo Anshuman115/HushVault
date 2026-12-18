@@ -964,7 +964,7 @@ describe('upload', () => {
     expect(
       screen.getByText('Connect a storage space before uploading.'),
     ).toBeTruthy();
-    expect(screen.getAllByLabelText('On phone')).toHaveLength(3);
+    expect(screen.getAllByLabelText('On this phone')).toHaveLength(3);
   });
 
   test('selected items upload without a dialog and the others stay out', async () => {
@@ -1038,7 +1038,7 @@ describe('upload', () => {
     expect(screen.getByText('40%')).toBeTruthy();
     expect(screen.getAllByLabelText('Uploading')).toHaveLength(1);
     expect(screen.getAllByLabelText('Waiting')).toHaveLength(2);
-    expect(screen.queryByLabelText('On phone')).toBeNull();
+    expect(screen.queryByLabelText('On this phone')).toBeNull();
   });
 
   test('a run item that finished uploading shows no mark while the run continues', async () => {
@@ -1051,7 +1051,7 @@ describe('upload', () => {
 
     expect(screen.getAllByLabelText('Uploading')).toHaveLength(1);
     expect(screen.getAllByLabelText('Waiting')).toHaveLength(1);
-    expect(screen.queryByLabelText('On phone')).toBeNull();
+    expect(screen.queryByLabelText('On this phone')).toBeNull();
     expect(screen.getByLabelText('Photo: a.jpg')).toBeTruthy();
   });
 
@@ -1082,7 +1082,7 @@ describe('upload', () => {
     cloud.finishUploads();
     await poll();
 
-    expect(screen.queryByLabelText('On phone')).toBeNull();
+    expect(screen.queryByLabelText('On this phone')).toBeNull();
     expect(screen.getByText('3 uploaded')).toBeTruthy();
     expect(screen.queryByText(/Uploading \d of/)).toBeNull();
   });
@@ -1096,13 +1096,13 @@ describe('upload', () => {
     await press('Cancel upload');
     await poll();
 
-    expect(screen.getAllByLabelText('On phone')).toHaveLength(2);
+    expect(screen.getAllByLabelText('On this phone')).toHaveLength(2);
     expect(screen.getByText('1 uploaded. Upload cancelled')).toBeTruthy();
 
     await press('Upload all');
     cloud.finishUploads();
     await poll();
-    expect(screen.queryByLabelText('On phone')).toBeNull();
+    expect(screen.queryByLabelText('On this phone')).toBeNull();
   });
 
   test('a run that ended while the screen was gone is summarised once on the next focus', async () => {
@@ -1133,7 +1133,7 @@ describe('upload', () => {
     expect(
       screen.getByText('2 uploaded. No storage space has room for c.jpg'),
     ).toBeTruthy();
-    expect(screen.getAllByLabelText('On phone')).toHaveLength(1);
+    expect(screen.getAllByLabelText('On this phone')).toHaveLength(1);
   });
 });
 

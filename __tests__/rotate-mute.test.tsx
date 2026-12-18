@@ -77,6 +77,14 @@ async function press(label: string) {
   await settle();
 }
 
+async function rotate() {
+  await press('More');
+  await act(async () => {
+    fireEvent.press(screen.getByText('Rotate'));
+  });
+  await settle();
+}
+
 function rotationOf(id: string) {
   return listLibrary().then(
     library => library.items.find(item => item.id === id)!.rotation,
@@ -88,16 +96,16 @@ test('four rotations return to the start and the viewer keeps the angle after a 
   seedItem({ id: 'a', name: 'a.jpg' });
   const unmount = await renderViewer(['a']);
 
-  await press('Rotate');
+  await rotate();
   expect(await rotationOf('a')).toBe(90);
   unmount();
   await renderViewer(['a']);
   const style = screen.getByLabelText('Photo: a.jpg').props.style;
   expect(JSON.stringify(style)).toContain('90deg');
 
-  await press('Rotate');
-  await press('Rotate');
-  await press('Rotate');
+  await rotate();
+  await rotate();
+  await rotate();
 
   expect(await rotationOf('a')).toBe(0);
   expect(upload).not.toHaveBeenCalled();
@@ -107,12 +115,15 @@ test('a Cloud only photo can be rotated and a video cannot', async () => {
   seedItem({ id: 'c', name: 'c.jpg', state: 'cloudOnly' });
   seedItem({ id: 'v', name: 'v.mp4', kind: 'video' });
   const unmount = await renderViewer(['c']);
-  await press('Rotate');
+  await rotate();
   expect(await rotationOf('c')).toBe(90);
   unmount();
 
   await renderViewer(['v']);
+  await press('More');
 
+  expect(screen.getByText('Rename')).toBeTruthy();
+  expect(screen.queryByText('Rotate')).toBeNull();
   expect(screen.queryByLabelText('Rotate')).toBeNull();
 });
 
