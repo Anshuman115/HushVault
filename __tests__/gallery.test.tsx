@@ -24,7 +24,10 @@ import { pickMedia } from '../src/platform/mediaPicker';
 import * as cloud from './support/fakeCloudVault';
 import * as library from './support/fakeLocalLibrary';
 import {
+  addMediaStoreOriginal,
   addSource,
+  declineDeleteRequests,
+  deleteRequestsMade,
   listLibrary,
   resetLibrary,
   seedFolder,
@@ -218,6 +221,60 @@ describe('adding media', () => {
 
     expect(tiles().sort()).toEqual(['Photo: a.jpg', 'Video: b.mp4']);
     expect(screen.getByText('2 added, 1 skipped')).toBeTruthy();
+  });
+
+  describe('deleting the originals', () => {
+    beforeEach(async () => {
+      addSource('content://a', { name: 'a.jpg', kind: 'photo', digest: 'da' });
+      addSource('content://b', { name: 'b.mp4', kind: 'video', digest: 'db' });
+      jest
+        .mocked(pickMedia)
+        .mockResolvedValueOnce(['content://a', 'content://b']);
+      await renderGallery();
+      await press('Add media');
+    });
+
+    test('an import offers to delete the originals and Keep deletes nothing', async () => {
+      expect(
+        screen.getByText('Delete 2 originals from your phone?'),
+      ).toBeTruthy();
+
+      await press('Keep');
+
+      expect(deleteRequestsMade()).toEqual([]);
+      expect(
+        screen.queryByText('Delete 2 originals from your phone?'),
+      ).toBeNull();
+    });
+
+    test('Delete makes one request and reports the originals that could not be mapped', async () => {
+      addMediaStoreOriginal('content://a');
+
+      await press('Delete');
+
+      expect(deleteRequestsMade()).toEqual([['content://a', 'content://b']]);
+      expect(
+        screen.getByText('1 original deleted, 1 not deleted'),
+      ).toBeTruthy();
+    });
+
+    test('declining the Android confirmation keeps the originals', async () => {
+      addMediaStoreOriginal('content://a');
+      declineDeleteRequests();
+
+      await press('Delete');
+
+      expect(screen.getByText('Originals kept')).toBeTruthy();
+    });
+  });
+
+  test('nothing is offered when the import added nothing', async () => {
+    jest.mocked(pickMedia).mockResolvedValueOnce(['content://missing']);
+    await renderGallery();
+    await press('Add media');
+
+    expect(screen.getByText('0 added, 1 skipped')).toBeTruthy();
+    expect(screen.queryByText(/from your phone\?/)).toBeNull();
   });
 
   test('cancelling the picker changes nothing', async () => {

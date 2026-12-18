@@ -23,8 +23,17 @@ let digests = new Map<string, string>();
 let counter = 0;
 let exported: string[] = [];
 let exportFailures = new Map<string, string>();
+let sharedUris: string[] = [];
+const sharedListeners = new Set<() => void>();
+let mediaStoreUris = new Set<string>();
+let declineDelete = false;
+let deleteRequests: string[][] = [];
 
 export function resetLibrary() {
+  sharedUris = [];
+  mediaStoreUris = new Set();
+  declineDelete = false;
+  deleteRequests = [];
   sources = new Map();
   items = [];
   order = [];
@@ -37,6 +46,48 @@ export function resetLibrary() {
 
 export function seedFolder(id: string, name: string, itemIds: string[] = []) {
   folders.push({ id, name, itemIds, coverId: null });
+}
+
+/** Another app shares `uris` to HushVault; a running app is told. */
+export function shareUris(uris: string[]) {
+  sharedUris.push(...uris);
+  sharedListeners.forEach(listener => listener());
+}
+
+export async function takeSharedUris() {
+  const taken = sharedUris;
+  sharedUris = [];
+  return taken;
+}
+
+export function onSharedUris(listener: () => void) {
+  sharedListeners.add(listener);
+  return () => {
+    sharedListeners.delete(listener);
+  };
+}
+
+/** Makes the original of a picked URI deletable; others cannot be mapped to the media store. */
+export function addMediaStoreOriginal(uri: string) {
+  mediaStoreUris.add(uri);
+}
+
+/** The user declines Android's delete confirmation. */
+export function declineDeleteRequests() {
+  declineDelete = true;
+}
+
+/** The URIs of every delete request made, one list per request. */
+export function deleteRequestsMade() {
+  return deleteRequests.map(uris => uris.slice());
+}
+
+export async function deleteOriginals(uris: string[]) {
+  deleteRequests.push(uris);
+  const mapped = uris.filter(uri => mediaStoreUris.has(uri)).length;
+  if (!mapped) return { deleted: 0, notDeleted: uris.length };
+  if (declineDelete) return null;
+  return { deleted: mapped, notDeleted: uris.length - mapped };
 }
 
 /** Makes a picked URI importable. */

@@ -1,8 +1,12 @@
 package com.hushvault.library
 
+import android.app.Activity
+import android.content.Intent
 import android.net.Uri
+import android.provider.MediaStore
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -10,10 +14,16 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.WritableMap
+import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.ViewManager
 import com.hushvault.cloud.CatalogFolder
 import com.hushvault.cloud.SpaceStore
 import java.util.concurrent.Executors
+
+private const val DELETE_ORIGINALS = 7201
+
+/** The delete request Android is asking the user to confirm; the counts are what the result reports. */
+private class PendingDelete(val promise: Promise, val deleted: Int, val notDeleted: Int)
 
 class LocalLibraryModule(
   context: ReactApplicationContext,
@@ -22,10 +32,72 @@ class LocalLibraryModule(
   private val executor = Executors.newSingleThreadExecutor()
   private val store by lazy { LibraryStore.of(context) }
 
+  @Volatile
+  private var pendingDelete: PendingDelete? = null
+
+  private val activityListener = object : BaseActivityEventListener() {
+    override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+      if (requestCode != DELETE_ORIGINALS) return
+      val request = pendingDelete ?: return
+      pendingDelete = null
+      if (resultCode == Activity.RESULT_OK) {
+        request.promise.resolve(deleteCounts(request.deleted, request.notDeleted))
+      } else {
+        request.promise.reject("E_CANCELLED", "The originals were kept.")
+      }
+    }
+  }
+
+  init {
+    context.addActivityEventListener(activityListener)
+    SharedMedia.onShared = {
+      context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("HushVaultShared", null)
+    }
+  }
+
   override fun getName(): String = "LocalLibrary"
 
   override fun invalidate() {
+    SharedMedia.onShared = null
+    reactApplicationContext.removeActivityEventListener(activityListener)
     executor.shutdown()
+  }
+
+  /** Resolves the content URIs of the photos and videos shared to the app since the last call, and forgets them. */
+  @ReactMethod
+  fun takeSharedUris(promise: Promise) {
+    promise.resolve(Arguments.fromList(SharedMedia.take()))
+  }
+
+  /**
+   * Deletes the originals of the picked [uris] through one system request that the user confirms.
+   * Resolves `{ deleted, notDeleted }`; a URI that cannot be mapped to the media store is not deleted.
+   * Rejects with `E_CANCELLED` when the user declines the request.
+   */
+  @ReactMethod
+  fun deleteOriginals(uris: ReadableArray, promise: Promise) {
+    val picked = List(uris.size()) { uris.getString(it)!! }
+    executor.execute {
+      try {
+        val mapped = mappable(picked) { MediaStore.getMediaUri(reactApplicationContext, Uri.parse(it)) }
+        if (mapped.isEmpty()) {
+          promise.resolve(deleteCounts(0, picked.size))
+          return@execute
+        }
+        val request = MediaStore.createDeleteRequest(reactApplicationContext.contentResolver, mapped)
+        pendingDelete = PendingDelete(promise, mapped.size, picked.size - mapped.size)
+        checkNotNull(reactApplicationContext.currentActivity)
+          .startIntentSenderForResult(request.intentSender, DELETE_ORIGINALS, null, 0, 0, 0)
+      } catch (e: Exception) {
+        pendingDelete = null
+        promise.reject("E_LIBRARY", e)
+      }
+    }
+  }
+
+  private fun deleteCounts(deleted: Int, notDeleted: Int): WritableMap = Arguments.createMap().apply {
+    putInt("deleted", deleted)
+    putInt("notDeleted", notDeleted)
   }
 
   /** The new items go into the folder [folderId] when it is given. */

@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   AppState,
   BackHandler,
@@ -11,6 +17,7 @@ import {
   DarkTheme,
   DefaultTheme,
   NavigationContainer,
+  StackActions,
   useNavigationContainerRef,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -28,6 +35,7 @@ import { RecoveryKeyScreen } from './src/screens/RecoveryKeyScreen';
 import { StorageSpacesScreen } from './src/screens/StorageSpacesScreen';
 import { ChangePasswordScreen } from './src/screens/ChangePasswordScreen';
 import { BrandMark } from './src/components/BrandMark';
+import { SharedImport } from './src/components/SharedImport';
 import { ThemeProvider } from './src/components/ThemeProvider';
 import { useStyles, useTheme } from './src/components/useTheme';
 import { ToastProvider } from './src/components/Toast';
@@ -217,6 +225,14 @@ function App() {
     setSession(null);
   }
 
+  // The galleries read the library when they open, so showing All items is how shared items appear.
+  const showSharedItems = useCallback(() => {
+    if (navigationRef.isReady())
+      navigationRef.dispatch(
+        StackActions.push('Gallery', { scope: { kind: 'all' } }),
+      );
+  }, [navigationRef]);
+
   return (
     <SafeAreaProvider>
       <ToastProvider>
@@ -257,6 +273,7 @@ function App() {
             />
           ) : (
             <NavigationContainer ref={navigationRef} theme={navigationTheme}>
+              <SharedImport onImported={showSharedItems} />
               <Stack.Navigator screenOptions={{ headerShown: false }}>
                 <Stack.Screen name="Home">
                   {props => (

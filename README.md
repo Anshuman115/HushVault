@@ -8,7 +8,8 @@ HushVault is a private photo and video vault for Android 14 and later. Media is 
 - Unlock with a recovery key, or with Android biometrics when the device and Keystore support it.
 - Auto-lock after a configurable timeout, and whenever the app leaves the foreground.
 - Import photos and videos from the Android document picker.
-- Store each import as a plain file in app-private storage with a thumbnail. Import keeps a copy; the original stays in the phone's gallery.
+- Store each import as a plain file in app-private storage with a thumbnail. Import keeps a copy; after a picker import you can delete the originals from the phone, through one Android confirmation.
+- Receive photos and videos shared from other apps through Android's Share menu; they are imported into All items once the vault is unlocked.
 - Skip duplicate content (matched by SHA-256).
 - Browse the vault from a folders grid with All items first. Folders are albums: an item can be in several, and the folders are restored from the cloud catalog on a new phone.
 - In All items and in each folder, filter by type and by state, sort by date taken, name, size, duration or a custom order (each remembered per folder), and open photos and play and seek video straight from the stored file.

@@ -1,7 +1,8 @@
-import { NativeModules } from 'react-native';
+import { DeviceEventEmitter, NativeModules } from 'react-native';
 import type { Rotation } from '../domain/rotation';
 import type { RemovalResult } from '../domain/removalResult';
 import { publishCatalog } from './cloudVault';
+import { withSystemDialog } from './systemDialog';
 
 export type LibraryItem = {
   id: string;
@@ -37,6 +38,10 @@ type NativeLocalLibrary = {
     uris: string[],
     folderId: string | null,
   ): Promise<{ added: LibraryItem[]; skipped: number; failed: number }>;
+  takeSharedUris(): Promise<string[]>;
+  deleteOriginals(
+    uris: string[],
+  ): Promise<{ deleted: number; notDeleted: number }>;
   list(): Promise<{
     items: LibraryItem[];
     order: string[];
@@ -63,6 +68,39 @@ const native = NativeModules.LocalLibrary as NativeLocalLibrary;
 /** New items go into the folder `folderId` when it is given. */
 export function importMedia(uris: string[], folderId?: string) {
   return native.importUris(uris, folderId ?? null);
+}
+
+/** The photos and videos other apps shared to HushVault since the last call; they are forgotten once returned. */
+export function takeSharedUris() {
+  return native.takeSharedUris();
+}
+
+/** Calls `listener` when a new share arrives while the app runs; returns the way to stop. */
+export function onSharedUris(listener: () => void) {
+  const subscription = DeviceEventEmitter.addListener(
+    'HushVaultShared',
+    listener,
+  );
+  return () => subscription.remove();
+}
+
+/**
+ * Asks Android to delete the picked originals in one request that the user confirms. Originals that cannot be
+ * mapped to the media store are counted as not deleted; resolves null when the user declines the request.
+ */
+export async function deleteOriginals(uris: string[]) {
+  try {
+    return await withSystemDialog(() => native.deleteOriginals(uris));
+  } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'E_CANCELLED'
+    )
+      return null;
+    throw error;
+  }
 }
 
 export function listLibrary() {

@@ -65,6 +65,11 @@ import {
   ItemAction,
   skippedText,
 } from '../domain/itemActions';
+import {
+  deleteSummary,
+  importSummary,
+  originalsText,
+} from '../domain/importSummary';
 import { uploadSummary } from '../domain/uploadSummary';
 import {
   acknowledgeUpload,
@@ -74,6 +79,7 @@ import {
 } from '../platform/cloudVault';
 import {
   deleteFolder,
+  deleteOriginals,
   importMedia as importLibraryMedia,
   LibraryFolder,
   LibraryItem,
@@ -177,6 +183,8 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<Pending | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
+  // The picked URIs whose originals the user is asked to delete after an import.
+  const [originals, setOriginals] = useState<string[] | null>(null);
   const [upload, setUpload] = useState<UploadStatus | null>(null);
   const uploading = upload?.running ?? false;
   const selecting = selected.size > 0;
@@ -330,24 +338,25 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     try {
       const uris = await pickMedia();
       if (!uris.length) return;
-      const { added, skipped, failed } = await importLibraryMedia(
-        uris,
-        folder?.id,
-      );
+      const result = await importLibraryMedia(uris, folder?.id);
       await refresh();
-      toast(
-        [
-          `${added.length} added`,
-          skipped && `${skipped} skipped`,
-          failed && `${failed} could not be read`,
-        ]
-          .filter(Boolean)
-          .join(', '),
-      );
+      toast(importSummary(result));
+      if (result.added.length) setOriginals(uris);
     } catch (error) {
       toast(errorText(error, 'The file could not be imported.'));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function deletePickedOriginals() {
+    const uris = originals!;
+    setOriginals(null);
+    try {
+      const result = await deleteOriginals(uris);
+      toast(result ? deleteSummary(result) : 'Originals kept');
+    } catch (error) {
+      toast(errorText(error, 'The originals could not be deleted.'));
     }
   }
 
@@ -838,6 +847,18 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
         destructive={pending?.action === 'deleteFromBoth'}
         onConfirm={() => runAction(pending!.action, pending!.ids)}
         onClose={() => setPending(null)}
+      />
+      <Dialog
+        visible={originals !== null}
+        title={`Delete ${originalsText(
+          originals?.length ?? 0,
+        )} from your phone?`}
+        message="Your copies stay in HushVault. Android asks you to confirm."
+        confirmLabel="Delete"
+        cancelLabel="Keep"
+        destructive
+        onConfirm={deletePickedOriginals}
+        onClose={() => setOriginals(null)}
       />
       <Dialog
         visible={message !== null}

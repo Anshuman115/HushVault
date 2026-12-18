@@ -15,6 +15,9 @@ jest.mock('../src/platform/secureConfig', () => ({
 jest.mock('../src/platform/cloudVault', () =>
   require('./support/fakeCloudVault'),
 );
+jest.mock('../src/platform/localLibrary', () =>
+  require('./support/fakeLocalLibrary'),
+);
 jest.mock('../src/platform/preferences', () => ({
   loadPreferences: jest.fn().mockResolvedValue({
     lockTimeoutMs: 60000,
