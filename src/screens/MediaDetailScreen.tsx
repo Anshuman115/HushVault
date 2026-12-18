@@ -26,7 +26,11 @@ import { markActivity } from '../domain/activity';
 import { availableActions, confirmation } from '../domain/itemActions';
 import type { RootStackParamList } from '../navigation/types';
 import { UploadStatus, uploadStatus } from '../platform/cloudVault';
-import { LibraryItem, listLibrary } from '../platform/localLibrary';
+import {
+  LibraryItem,
+  listLibrary,
+  setFolderCover,
+} from '../platform/localLibrary';
 import type { RunnableAction } from '../platform/runItemAction';
 import { media, size, space, typography } from '../theme';
 
@@ -125,6 +129,16 @@ export function MediaDetailScreen({
     }
     await refresh();
     setBusy(false);
+  }
+
+  async function setCover() {
+    setSheet(null);
+    try {
+      await setFolderCover(route.params.folderId!, currentId);
+      toast('Folder cover set');
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Try again.');
+    }
   }
 
   function choose(action: RunnableAction) {
@@ -256,6 +270,9 @@ export function MediaDetailScreen({
                   chooseFolder([currentId]);
                 }}
               />
+              {route.params.folderId ? (
+                <ListRow title="Set as folder cover" onPress={setCover} />
+              ) : null}
               {actions
                 .filter(action => available![action])
                 .map(action => (

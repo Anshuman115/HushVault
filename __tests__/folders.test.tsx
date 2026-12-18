@@ -19,6 +19,7 @@ import {
   resetLibrary,
   seedFolder,
   seedItem,
+  setFolderCover,
 } from './support/fakeLocalLibrary';
 
 jest.mock(
@@ -86,9 +87,11 @@ function wrap(screenElement: React.ReactElement) {
 }
 
 async function renderHome(onOpen = jest.fn()) {
-  render(wrap(<HomeScreen onSettings={jest.fn()} onOpen={onOpen} />));
+  const { unmount } = render(
+    wrap(<HomeScreen onSettings={jest.fn()} onOpen={onOpen} />),
+  );
   await settle();
-  return { onOpen };
+  return { onOpen, unmount };
 }
 
 const onBack = jest.fn();
@@ -169,6 +172,16 @@ describe('home', () => {
     });
   });
 
+  test('a folder tile shows the chosen cover instead of the newest item', async () => {
+    await setFolderCover('trips', 'v1');
+    await renderHome();
+
+    expect(
+      within(screen.getByLabelText('Trips, 2 items')).UNSAFE_getByType(Image)
+        .props.source,
+    ).toEqual({ uri: 'file:///library/thumbs/v1.jpg' });
+  });
+
   test('tapping a tile opens All items with a null id and a folder with its id', async () => {
     const { onOpen } = await renderHome();
 
@@ -192,6 +205,71 @@ describe('home', () => {
 
     expect(screen.getByLabelText('Pets, 0 items')).toBeTruthy();
     expect(screen.queryByLabelText('Folder name')).toBeNull();
+  });
+});
+
+function folderTiles() {
+  return screen
+    .queryAllByLabelText(/, \d+ items?$/)
+    .map(tile => tile.props.accessibilityLabel.replace(/, \d+ items?$/, ''));
+}
+
+describe('arranging folders', () => {
+  beforeEach(() => {
+    seedItem({ id: 'old', name: 'old.jpg', takenAt: '2023-01-01T00:00:00Z' });
+    seedFolder('animals', 'animals', ['p2', 'v1', 'old']);
+  });
+
+  test('Name, Newest and Most items reorder the tiles after All items, Custom is the catalog order', async () => {
+    await renderHome();
+    expect(folderTiles()).toEqual(['All items', 'Trips', 'Empty', 'animals']);
+
+    await press('Arrange folders');
+    await pickOption('Name');
+    expect(folderTiles()).toEqual(['All items', 'animals', 'Empty', 'Trips']);
+
+    await press('Arrange folders');
+    await pickOption('Newest');
+    expect(folderTiles()).toEqual(['All items', 'Trips', 'animals', 'Empty']);
+
+    await press('Arrange folders');
+    await pickOption('Most items');
+    expect(folderTiles()).toEqual(['All items', 'animals', 'Trips', 'Empty']);
+
+    await press('Arrange folders');
+    await pickOption('Custom');
+    expect(folderTiles()).toEqual(['All items', 'Trips', 'Empty', 'animals']);
+  });
+
+  test('the arrangement is remembered after a restart', async () => {
+    const first = await renderHome();
+    await press('Arrange folders');
+    await pickOption('Name');
+    first.unmount();
+
+    await renderHome();
+
+    expect(folderTiles()).toEqual(['All items', 'animals', 'Empty', 'Trips']);
+  });
+
+  test('Up and Down in Custom order move a folder and the order is kept in the library', async () => {
+    const first = await renderHome();
+    await press('Arrange folders');
+    await pickOption('Custom');
+
+    await press('Move animals earlier');
+    await press('Move Trips later');
+
+    expect(folderTiles()).toEqual(['All items', 'animals', 'Trips', 'Empty']);
+    expect((await listLibrary()).folders.map(folder => folder.id)).toEqual([
+      'animals',
+      'trips',
+      'empty',
+    ]);
+    first.unmount();
+
+    await renderHome();
+    expect(folderTiles()).toEqual(['All items', 'animals', 'Trips', 'Empty']);
   });
 });
 

@@ -59,12 +59,16 @@ async function settle() {
   });
 }
 
-async function renderViewer(id: string, ids: string[]) {
+async function renderViewer(
+  id: string,
+  ids: string[],
+  folderId: string | null = null,
+) {
   const goBack = jest.fn();
-  render(
+  const { unmount } = render(
     <ToastProvider>
       <MediaDetailScreen
-        route={{ params: { id, ids } } as never}
+        route={{ params: { id, ids, folderId } } as never}
         navigation={{ goBack } as never}
       />
     </ToastProvider>,
@@ -76,7 +80,7 @@ async function renderViewer(id: string, ids: string[]) {
     });
   });
   await settle();
-  return { goBack };
+  return { goBack, unmount };
 }
 
 async function press(label: string) {
@@ -153,6 +157,23 @@ describe('actions', () => {
 
     expect((await listLibrary()).folders[0].itemIds).toEqual(['b']);
     expect(screen.getByText('1 item added to Trips')).toBeTruthy();
+  });
+
+  test('Set as folder cover is offered only when opened from a folder and sets that folder cover', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedItem({ id: 'b', name: 'b.jpg' });
+    seedFolder('trips', 'Trips', ['a', 'b']);
+    const all = await renderViewer('b', ['a', 'b']);
+    await press('More');
+    expect(screen.queryByText('Set as folder cover')).toBeNull();
+    all.unmount();
+
+    await renderViewer('b', ['a', 'b'], 'trips');
+    await press('More');
+    await pressText('Set as folder cover');
+
+    expect((await listLibrary()).folders[0].coverId).toBe('b');
+    expect(screen.getByText('Folder cover set')).toBeTruthy();
   });
 
   test('the More sheet lists only the actions that apply to the item', async () => {

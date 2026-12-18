@@ -5,8 +5,8 @@ export type RootStackParamList = {
   Home: undefined;
   /** `folderId` is null for All items. */
   Gallery: { folderId: string | null };
-  /** `ids` is the gallery's filtered and sorted order the viewer pages through. */
-  MediaDetail: { id: string; ids: string[] };
+  /** `ids` is the gallery's filtered and sorted order the viewer pages through; `folderId` is its folder, null for All items. */
+  MediaDetail: { id: string; ids: string[]; folderId: string | null };
   Settings: undefined;
   StorageSpaces: undefined;
 };

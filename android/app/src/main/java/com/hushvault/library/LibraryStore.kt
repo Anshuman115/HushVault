@@ -191,7 +191,10 @@ class LibraryStore(private val root: File) : CloudLibrary {
       own.copy(itemIds = own.itemIds + newItems)
     } + catalog.folders
       .filter { remote -> this.catalog.folders.none { it.id == remote.id } }
-      .map { remote -> remote.copy(itemIds = remote.itemIds.filter { it in known || it in addedIds }) }
+      .map { remote ->
+        val itemIds = remote.itemIds.filter { it in known || it in addedIds }
+        remote.copy(itemIds = itemIds, coverId = remote.coverId?.takeIf { it in itemIds })
+      }
     val now = Instant.now().toString()
     val items = added.map {
       StoredItem(
@@ -235,7 +238,24 @@ class LibraryStore(private val root: File) : CloudLibrary {
   }
 
   @Synchronized
-  fun removeFromFolder(id: String, itemIds: List<String>) = editFolder(id) { folder -> folder.copy(itemIds = folder.itemIds - itemIds.toSet()) }
+  fun removeFromFolder(id: String, itemIds: List<String>) = editFolder(id) { folder ->
+    folder.copy(itemIds = folder.itemIds - itemIds.toSet(), coverId = folder.coverId?.takeUnless { it in itemIds })
+  }
+
+  /** [ids] must be the ids of the current folders in the new order; the order of the folders is the Custom order. */
+  @Synchronized
+  fun setFolderOrder(ids: List<String>) {
+    require(ids.size == catalog.folders.size && ids.toSet() == catalog.folders.map { it.id }.toSet()) { "Not the current folders" }
+    val byId = catalog.folders.associateBy { it.id }
+    saveFolders(ids.map { byId.getValue(it) })
+  }
+
+  /** The cover must be an item of the folder; null goes back to the newest item. */
+  @Synchronized
+  fun setFolderCover(folderId: String, itemId: String?) {
+    require(itemId == null || itemId in findFolder(folderId).itemIds) { "The cover must be in the folder" }
+    editFolder(folderId) { it.copy(coverId = itemId) }
+  }
 
   @Synchronized
   override fun markDownloaded(id: String) = update(id) { it.copy(hasLocalCopy = true) }
@@ -323,7 +343,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
       catalog.copy(
         items = catalog.items.filter { it.id != id },
         order = catalog.order.filter { it != id },
-        folders = catalog.folders.map { it.copy(itemIds = it.itemIds - id) },
+        folders = catalog.folders.map { it.copy(itemIds = it.itemIds - id, coverId = it.coverId?.takeUnless { cover -> cover == id }) },
       ),
     )
     mediaFile(item).delete()
@@ -370,7 +390,12 @@ class LibraryStore(private val root: File) : CloudLibrary {
       List(folders.length()) {
         folders.getJSONObject(it).let { folder ->
           val ids = folder.getJSONArray("itemIds")
-          CatalogFolder(folder.getString("id"), folder.getString("name"), List(ids.length()) { index -> ids.getString(index) })
+          CatalogFolder(
+            folder.getString("id"),
+            folder.getString("name"),
+            List(ids.length()) { index -> ids.getString(index) },
+            if (folder.isNull("coverId")) null else folder.getString("coverId"),
+          )
         }
       },
     )
@@ -389,7 +414,9 @@ class LibraryStore(private val root: File) : CloudLibrary {
       )
       .put(
         "folders",
-        JSONArray(next.folders.map { JSONObject().put("id", it.id).put("name", it.name).put("itemIds", JSONArray(it.itemIds)) }),
+        JSONArray(
+          next.folders.map { JSONObject().put("id", it.id).put("name", it.name).put("itemIds", JSONArray(it.itemIds)).put("coverId", it.coverId) },
+        ),
       )
     val temp = File(root, "catalog.json.tmp")
     FileOutputStream(temp).use {

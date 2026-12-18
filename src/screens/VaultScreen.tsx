@@ -666,6 +666,7 @@ export function VaultScreen({ folderId, onBack, onOpen }: Props) {
                 >
                   {view.sort === 'custom' && filtered.length ? (
                     <CustomOrderPanel
+                      hint="Move items without changing the order of hidden media."
                       items={filtered}
                       onMove={moveCustomItem}
                     />

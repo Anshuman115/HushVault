@@ -273,7 +273,11 @@ function App() {
                       folderId={props.route.params.folderId}
                       onBack={props.navigation.goBack}
                       onOpen={(id, ids) =>
-                        props.navigation.navigate('MediaDetail', { id, ids })
+                        props.navigation.navigate('MediaDetail', {
+                          id,
+                          ids,
+                          folderId: props.route.params.folderId,
+                        })
                       }
                     />
                   )}

@@ -219,6 +219,49 @@ class LibraryStoreCloudTest {
   }
 
   @Test
+  fun aFolderOrderAndCoverSurviveRestartAndAreEditsLikeTheOthers() {
+    val store = LibraryStore(root)
+    val a = store.createFolder("A")
+    val b = store.createFolder("B")
+    store.addToFolder(a.id, listOf(ONE, TWO))
+
+    store.setFolderOrder(listOf(b.id, a.id))
+    store.setFolderCover(a.id, TWO)
+
+    val reopened = LibraryStore(root)
+    assertEquals(listOf(CatalogFolder(b.id, "B", emptyList()), CatalogFolder(a.id, "A", listOf(ONE, TWO), TWO)), reopened.catalog.folders)
+    assertEquals(5, reopened.catalog.rev)
+    assertThrows(IllegalArgumentException::class.java) { reopened.setFolderOrder(listOf(a.id)) }
+    assertThrows(IllegalArgumentException::class.java) { reopened.setFolderOrder(listOf(a.id, a.id)) }
+    assertThrows(IllegalArgumentException::class.java) { reopened.setFolderOrder(listOf(a.id, b.id, "other".padEnd(22, 'x'))) }
+    assertThrows(IllegalArgumentException::class.java) { reopened.setFolderCover(a.id, THREE) }
+    assertEquals(listOf(b.id, a.id), LibraryStore(root).catalog.folders.map { it.id })
+  }
+
+  @Test
+  fun theCoverIsClearedWhenItsItemLeavesTheFolderOrIsDeletedButNotWhenACopyIsRemoved() {
+    val store = LibraryStore(root)
+    val engine = engine(store)
+    val a = store.createFolder("A")
+    val b = store.createFolder("B")
+    store.addToFolder(a.id, listOf(ONE, TWO, THREE))
+    store.addToFolder(b.id, listOf(TWO))
+    store.setFolderCover(a.id, ONE)
+    store.setFolderCover(b.id, TWO)
+    engine.upload(IDS.toSet(), { false }, { _, _, _ -> })
+
+    engine.removeFromCloud(listOf(ONE))
+    store.removeLocalCopies(listOf(TWO))
+    assertEquals(listOf(ONE, TWO), store.catalog.folders.map { it.coverId })
+
+    store.removeFromFolder(a.id, listOf(ONE))
+    assertEquals(listOf(null, TWO), LibraryStore(root).catalog.folders.map { it.coverId })
+
+    engine.deleteFromBoth(listOf(TWO))
+    assertEquals(listOf(null, null), LibraryStore(root).catalog.folders.map { it.coverId })
+  }
+
+  @Test
   fun deleteFromBothRemovesTheItemFromEveryFolderButRemovingACopyKeepsFolders() {
     val store = LibraryStore(root)
     val engine = engine(store)

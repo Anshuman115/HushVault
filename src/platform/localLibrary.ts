@@ -20,7 +20,13 @@ export type LibraryItem = {
 };
 
 /** An album; an item can be in any number of folders. */
-export type LibraryFolder = { id: string; name: string; itemIds: string[] };
+export type LibraryFolder = {
+  id: string;
+  name: string;
+  itemIds: string[];
+  /** The item shown as the folder's cover; null shows the newest item. */
+  coverId: string | null;
+};
 
 type NativeLocalLibrary = {
   importUris(
@@ -39,6 +45,8 @@ type NativeLocalLibrary = {
   deleteFolder(id: string): Promise<void>;
   addToFolder(id: string, itemIds: string[]): Promise<void>;
   removeFromFolder(id: string, itemIds: string[]): Promise<void>;
+  setFolderOrder(ids: string[]): Promise<void>;
+  setFolderCover(id: string, itemId: string): Promise<void>;
 };
 
 const native = NativeModules.LocalLibrary as NativeLocalLibrary;
@@ -89,4 +97,14 @@ export function addToFolder(id: string, itemIds: string[]) {
 
 export function removeFromFolder(id: string, itemIds: string[]) {
   return edited(native.removeFromFolder(id, itemIds));
+}
+
+/** The order of the folders is the Custom order; `ids` are all the folders, in the new order. */
+export function setFolderOrder(ids: string[]) {
+  return edited(native.setFolderOrder(ids));
+}
+
+/** The item must be in the folder. */
+export function setFolderCover(id: string, itemId: string) {
+  return edited(native.setFolderCover(id, itemId));
 }

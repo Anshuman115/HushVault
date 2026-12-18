@@ -13,6 +13,7 @@ describe('preferences', () => {
       galleryViews: {},
       themeMode: 'system',
       galleryColumns: 3,
+      folderArrangement: 'custom',
     });
   });
 
@@ -24,6 +25,7 @@ describe('preferences', () => {
       },
       themeMode: 'dark',
       galleryColumns: 5,
+      folderArrangement: 'newest',
     } as const;
     expect(parsePreferences(serializePreferences(preferences))).toEqual(
       preferences,
@@ -63,6 +65,7 @@ describe('preferences', () => {
           galleryViews: 1,
           themeMode: 'neon',
           galleryColumns: 6,
+          folderArrangement: 'sideways',
         }),
       ),
     ).toEqual({ ...DEFAULT_PREFERENCES, lockTimeoutMs: 0 });

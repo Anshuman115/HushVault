@@ -10,7 +10,7 @@ import { Colors, radii, space, typography } from '../theme';
 type Props = {
   name: string;
   count: number;
-  /** The newest item of the folder; null for an empty folder. */
+  /** The item shown on the tile; null for an empty folder. */
   cover: LibraryItem | null;
   /** Width in dp; the cover is square. */
   edge: number;

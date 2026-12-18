@@ -248,7 +248,10 @@ class CloudEngine(
       spaces,
       inCloud,
       state.order.filter { it in ids },
-      state.folders.map { it.copy(itemIds = it.itemIds.filter { id -> id in ids }) },
+      state.folders.map { folder ->
+        val itemIds = folder.itemIds.filter { id -> id in ids }
+        folder.copy(itemIds = itemIds, coverId = folder.coverId?.takeIf { it in itemIds })
+      },
     )
   }
 

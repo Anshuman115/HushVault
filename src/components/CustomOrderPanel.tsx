@@ -5,19 +5,18 @@ import { useStyles, useTheme } from './useTheme';
 import { Colors, size, space, typography } from '../theme';
 
 type Props = {
+  hint: string;
   items: { id: string; name: string }[];
   onMove: (id: string, direction: -1 | 1) => void;
 };
 
 /** Moves items one place at a time; names are shown here because tiles carry none. */
-export function CustomOrderPanel({ items, onMove }: Props) {
+export function CustomOrderPanel({ hint, items, onMove }: Props) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
   return (
     <ListSection title="Custom order">
-      <Text style={styles.hint}>
-        Move items without changing the order of hidden media.
-      </Text>
+      <Text style={styles.hint}>{hint}</Text>
       {items.map((item, index) => (
         <View key={item.id} style={styles.row}>
           <Text numberOfLines={1} style={styles.name}>

@@ -31,7 +31,7 @@ export function resetLibrary() {
 }
 
 export function seedFolder(id: string, name: string, itemIds: string[] = []) {
-  folders.push({ id, name, itemIds });
+  folders.push({ id, name, itemIds, coverId: null });
 }
 
 /** Makes a picked URI importable. */
@@ -85,6 +85,7 @@ function dropItem(id: string) {
   folders = folders.map(folder => ({
     ...folder,
     itemIds: folder.itemIds.filter(value => value !== id),
+    coverId: folder.coverId === id ? null : folder.coverId,
   }));
   digests.delete(id);
 }
@@ -179,7 +180,12 @@ function editFolder(
 }
 
 export async function createFolder(name: string) {
-  const folder = { id: `folder-${(counter += 1)}`, name, itemIds: [] };
+  const folder = {
+    id: `folder-${(counter += 1)}`,
+    name,
+    itemIds: [],
+    coverId: null,
+  };
   folders.push(folder);
   return { ...folder };
 }
@@ -209,7 +215,19 @@ export async function removeFromFolder(id: string, itemIds: string[]) {
   editFolder(id, folder => ({
     ...folder,
     itemIds: folder.itemIds.filter(value => !itemIds.includes(value)),
+    coverId:
+      folder.coverId && itemIds.includes(folder.coverId)
+        ? null
+        : folder.coverId,
   }));
+}
+
+export async function setFolderOrder(ids: string[]) {
+  folders = ids.map(id => folders.find(folder => folder.id === id)!);
+}
+
+export async function setFolderCover(id: string, itemId: string) {
+  editFolder(id, folder => ({ ...folder, coverId: itemId }));
 }
 
 export async function setLibraryOrder(ids: string[]) {

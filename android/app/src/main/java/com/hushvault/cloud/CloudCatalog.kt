@@ -18,8 +18,11 @@ data class CatalogItem(
   val digest: String,
 )
 
-/** An album. [itemIds] are the items in it, in the order they were added; an item can be in any number of folders. */
-data class CatalogFolder(val id: String, val name: String, val itemIds: List<String>)
+/**
+ * An album. [itemIds] are the items in it, in the order they were added; an item can be in any number of folders.
+ * [coverId], when set, is the item in [itemIds] shown as the folder's cover.
+ */
+data class CatalogFolder(val id: String, val name: String, val itemIds: List<String>, val coverId: String? = null)
 
 data class CloudCatalog(
   val rev: Long,
@@ -54,7 +57,9 @@ data class CloudCatalog(
     .put("order", JSONArray(order))
     .put(
       "folders",
-      JSONArray(folders.map { JSONObject().put("id", it.id).put("name", it.name).put("itemIds", JSONArray(it.itemIds)) }),
+      JSONArray(
+        folders.map { JSONObject().put("id", it.id).put("name", it.name).put("itemIds", JSONArray(it.itemIds)).put("coverId", it.coverId) },
+      ),
     )
     .toString()
     .toByteArray()
@@ -86,10 +91,19 @@ data class CloudCatalog(
       require(ids.size == items.size && ids.containsAll(order)) { "Catalog items and order do not match" }
       // A catalog made before folders existed has none.
       val folders = root.optJSONArray("folders")?.objects().orEmpty().map {
-        CatalogFolder(requireItemId(it.string("id")), it.string("name"), it.getJSONArray("itemIds").ids())
+        CatalogFolder(
+          requireItemId(it.string("id")),
+          it.string("name"),
+          it.getJSONArray("itemIds").ids(),
+          if (it.isNull("coverId")) null else requireItemId(it.string("coverId")),
+        )
       }
       require(folders.map { it.id }.toSet().size == folders.size) { "Duplicate folder" }
-      require(folders.all { folder -> ids.containsAll(folder.itemIds) && folder.itemIds.toSet().size == folder.itemIds.size }) {
+      require(
+        folders.all { folder ->
+          ids.containsAll(folder.itemIds) && folder.itemIds.toSet().size == folder.itemIds.size && (folder.coverId == null || folder.coverId in folder.itemIds)
+        },
+      ) {
         "Folder items do not match the catalog"
       }
       return CloudCatalog(root.getLong("rev"), spaces, items, order, folders)

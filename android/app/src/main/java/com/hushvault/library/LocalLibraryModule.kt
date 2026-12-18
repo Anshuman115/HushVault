@@ -106,6 +106,22 @@ class LocalLibraryModule(
   }
 
   @ReactMethod
+  fun setFolderOrder(ids: ReadableArray, promise: Promise) {
+    val list = List(ids.size()) { ids.getString(it)!! }
+    run(promise) {
+      store.setFolderOrder(list)
+      null
+    }
+  }
+
+  /** [itemId] null clears the cover. */
+  @ReactMethod
+  fun setFolderCover(id: String, itemId: String?, promise: Promise) = run(promise) {
+    store.setFolderCover(id, itemId)
+    null
+  }
+
+  @ReactMethod
   fun setOrder(ids: ReadableArray, promise: Promise) {
     val list = List(ids.size()) { ids.getString(it)!! }
     run(promise) {
@@ -136,6 +152,7 @@ class LocalLibraryModule(
     putString("id", id)
     putString("name", name)
     putArray("itemIds", Arguments.fromList(itemIds))
+    putString("coverId", coverId)
   }
 
   private fun StoredItem.toMap(

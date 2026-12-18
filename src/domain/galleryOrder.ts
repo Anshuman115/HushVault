@@ -20,13 +20,13 @@ type GalleryItem = {
   durationMs?: number | null;
 };
 
-function compareText(left: string, right: string): number {
+export function compareText(left: string, right: string): number {
   if (left < right) return -1;
   if (left > right) return 1;
   return 0;
 }
 
-function compareDates(left: string, right: string): number {
+export function compareDates(left: string, right: string): number {
   const leftTime = Date.parse(left);
   const rightTime = Date.parse(right);
   if (Number.isFinite(leftTime) && Number.isFinite(rightTime)) {

@@ -3,6 +3,7 @@ import {
   GalleryColumns,
   parseGalleryColumns,
 } from './galleryColumns';
+import { FOLDER_ARRANGEMENTS, FolderArrangement } from './folderOrder';
 import { GalleryView, parseViews } from './galleryView';
 
 export const DEFAULT_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
@@ -37,6 +38,8 @@ export type Preferences = {
   themeMode: ThemeMode;
   /** Tiles per row, shared by every gallery. */
   galleryColumns: GalleryColumns;
+  /** How the folders are arranged on home. */
+  folderArrangement: FolderArrangement;
 };
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -44,6 +47,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   galleryViews: {},
   themeMode: 'system',
   galleryColumns: DEFAULT_GALLERY_COLUMNS,
+  folderArrangement: 'custom',
 };
 
 export function parsePreferences(raw: string | null): Preferences {
@@ -63,6 +67,11 @@ export function parsePreferences(raw: string | null): Preferences {
         ? (value.themeMode as ThemeMode)
         : DEFAULT_PREFERENCES.themeMode,
       galleryColumns: parseGalleryColumns(value.galleryColumns),
+      folderArrangement: FOLDER_ARRANGEMENTS.includes(
+        value.folderArrangement as FolderArrangement,
+      )
+        ? (value.folderArrangement as FolderArrangement)
+        : DEFAULT_PREFERENCES.folderArrangement,
     };
   } catch {
     return DEFAULT_PREFERENCES;

@@ -20,6 +20,16 @@ class CloudCatalogTest {
   }
 
   @Test
+  fun aFolderCoverSurvivesAndAFolderWithoutOneParsesAsNone() {
+    val covered = catalog(CatalogFolder(id("trips"), "Trips", listOf(ITEM.id), ITEM.id))
+    val json = JSONObject(String(covered.toJson()))
+
+    assertEquals(covered, CloudCatalog.parse(covered.toJson()))
+    json.getJSONArray("folders").getJSONObject(0).remove("coverId")
+    assertEquals(null, CloudCatalog.parse(json.toString().toByteArray()).folders.single().coverId)
+  }
+
+  @Test
   fun aCatalogWithoutFoldersParsesAsNoFolders() {
     val json = JSONObject(String(catalog().toJson())).apply { remove("folders") }
 
@@ -33,6 +43,8 @@ class CloudCatalogTest {
       catalog(CatalogFolder(id("f"), "F", listOf(ITEM.id, ITEM.id))),
       catalog(CatalogFolder("../x", "F", emptyList())),
       catalog(CatalogFolder(id("f"), "F", listOf("../x"))),
+      catalog(CatalogFolder(id("f"), "F", emptyList(), ITEM.id)),
+      catalog(CatalogFolder(id("f"), "F", listOf(ITEM.id), "../x")),
       catalog(CatalogFolder(id("f"), "F", emptyList()), CatalogFolder(id("f"), "G", emptyList())),
     )
     for (bad in hostile) assertThrows(IllegalArgumentException::class.java) { CloudCatalog.parse(bad.toJson()) }

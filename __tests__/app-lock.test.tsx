@@ -155,6 +155,7 @@ test('the Immediately timeout never locks on a timer while the app is in use', a
     galleryViews: {},
     themeMode: 'system',
     galleryColumns: 3,
+    folderArrangement: 'custom',
   });
   const renderer = await renderUnlocked();
 
