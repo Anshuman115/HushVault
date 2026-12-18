@@ -18,6 +18,7 @@ import {
   StorageSpace,
 } from '../platform/cloudVault';
 import { Colors, size, space, typography } from '../theme';
+import { errorText } from '../domain/errorText';
 
 export function StorageSpacesScreen({
   navigation,
@@ -32,9 +33,7 @@ export function StorageSpacesScreen({
 
   const fail = useCallback(
     (title: string, error: unknown) =>
-      toast(
-        `${title}: ${error instanceof Error ? error.message : 'Try again.'}`,
-      ),
+      toast(`${title}: ${errorText(error, 'Try again.')}`),
     [toast],
   );
 

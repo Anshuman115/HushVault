@@ -13,6 +13,7 @@ import {
 import { rotationStyle, turnsSideways } from '../domain/rotation';
 import type { LibraryItem } from '../platform/localLibrary';
 import { media, space, typography } from '../theme';
+import { errorText } from '../domain/errorText';
 
 type Props = {
   item: LibraryItem;
@@ -76,11 +77,7 @@ export function CloudOnlyPage({
       if (!current.cancelled) onDownloaded();
     } catch (failure) {
       if (!current.cancelled)
-        setError(
-          failure instanceof Error
-            ? failure.message
-            : 'The download did not finish.',
-        );
+        setError(errorText(failure, 'The download did not finish.'));
     } finally {
       run.current = null;
       setDownloading(false);

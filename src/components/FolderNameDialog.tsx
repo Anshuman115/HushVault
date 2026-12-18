@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Dialog } from './Dialog';
 import { TextField } from './TextField';
+import { errorText } from '../domain/errorText';
 
 type Props = {
   visible: boolean;
@@ -41,7 +42,7 @@ export function FolderNameDialog({
     try {
       await onSubmit(trimmed);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Try again.');
+      setError(errorText(failure, 'Try again.'));
     }
   }
 

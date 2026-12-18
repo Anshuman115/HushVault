@@ -11,6 +11,7 @@ import { newPasswordError } from '../domain/newPassword';
 import { changeVaultPassword } from '../domain/vaultSession';
 import type { RootStackParamList } from '../navigation/types';
 import { space } from '../theme';
+import { errorText } from '../domain/errorText';
 
 export function ChangePasswordScreen({
   navigation,
@@ -54,9 +55,7 @@ export function ChangePasswordScreen({
       toast('Password changed');
       navigation.goBack();
     } catch (error) {
-      setFormError(
-        error instanceof Error ? error.message : 'Please try again.',
-      );
+      setFormError(errorText(error, 'Please try again.'));
       setBusy(false);
     }
   }

@@ -24,6 +24,7 @@ import {
 } from '../platform/localLibrary';
 import { loadPreferences, savePreferences } from '../platform/preferences';
 import { Colors, space } from '../theme';
+import { errorText } from '../domain/errorText';
 
 type Props = {
   onSearch: () => void;
@@ -85,7 +86,7 @@ export function HomeScreen({ onSearch, onSettings, onOpen }: Props) {
       await setFolderOrder(ids);
       await refresh();
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Try again.');
+      toast(errorText(error, 'Try again.'));
     }
   }
 
@@ -94,11 +95,7 @@ export function HomeScreen({ onSearch, onSettings, onOpen }: Props) {
       setLibrary(await listLibrary());
       setLoadError(null);
     } catch (error) {
-      setLoadError(
-        error instanceof Error
-          ? error.message
-          : 'The folders could not be read.',
-      );
+      setLoadError(errorText(error, 'The folders could not be read.'));
     }
   }, []);
 

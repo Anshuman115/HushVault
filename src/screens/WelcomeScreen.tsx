@@ -8,6 +8,7 @@ import { ScrollPage } from '../components/ScrollPage';
 import { useStyles } from '../components/useTheme';
 import { newPasswordError } from '../domain/newPassword';
 import { Colors, space, typography } from '../theme';
+import { errorText } from '../domain/errorText';
 
 type Props = {
   onOpenExisting: () => void;
@@ -55,11 +56,7 @@ export function WelcomeScreen({ onOpenExisting, onCreate }: Props) {
     try {
       await onCreate(password);
     } catch (caughtError) {
-      setConfirmationError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : 'Please try again.',
-      );
+      setConfirmationError(errorText(caughtError, 'Please try again.'));
     } finally {
       setBusy(false);
     }

@@ -21,6 +21,7 @@ import {
   enableBiometricUnlock as platformEnableBiometricUnlock,
   unlockWithBiometrics as platformUnlockWithBiometrics,
 } from '../platform/biometrics';
+import { errorText } from './errorText';
 
 export type VaultSession = {
   vaultKey: Uint8Array;
@@ -102,9 +103,10 @@ export async function changeVaultPassword(
     await changeCloudVaultPassword(vaultKey, nextConfig);
   } catch (error) {
     throw new Error(
-      `Password changed on this phone. Could not update the cloud copy: ${
-        error instanceof Error ? error.message : 'Try again.'
-      }`,
+      `Password changed on this phone. Could not update the cloud copy: ${errorText(
+        error,
+        'Try again.',
+      )}`,
     );
   }
 }

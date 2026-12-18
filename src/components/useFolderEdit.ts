@@ -7,6 +7,7 @@ import {
   moveToFolder,
   removeFromFolder,
 } from '../platform/localLibrary';
+import { errorText } from '../domain/errorText';
 
 function apply(edit: FolderEdit) {
   switch (edit.kind) {
@@ -39,7 +40,7 @@ export function useFolderEdit(onUndone?: () => void) {
               toast('Undone');
               onUndone?.();
             } catch (error) {
-              toast(error instanceof Error ? error.message : 'Try again.');
+              toast(errorText(error, 'Try again.'));
             }
           },
         },

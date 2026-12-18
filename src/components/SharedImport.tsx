@@ -6,6 +6,7 @@ import {
   onSharedUris,
   takeSharedUris,
 } from '../platform/localLibrary';
+import { errorText } from '../domain/errorText';
 
 type Props = { onImported: () => void };
 
@@ -24,11 +25,7 @@ export function SharedImport({ onImported }: Props) {
         toast(importSummary(await importMedia(uris)));
         onImported();
       } catch (error) {
-        toast(
-          error instanceof Error
-            ? error.message
-            : 'The shared items could not be imported.',
-        );
+        toast(errorText(error, 'The shared items could not be imported.'));
       }
     }
     importShared();

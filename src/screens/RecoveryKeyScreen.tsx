@@ -8,6 +8,7 @@ import { useStyles } from '../components/useTheme';
 import { formatRecoveryKey, parseRecoveryKey } from '../crypto/recovery';
 import { saveRecoveryKeyToFile } from '../platform/recoveryKeyExport';
 import { Colors, radii, space, typography } from '../theme';
+import { errorText } from '../domain/errorText';
 
 /** The last step of creating a vault. The key is shown here once. */
 export function RecoveryKeyScreen({
@@ -30,7 +31,7 @@ export function RecoveryKeyScreen({
         toast('Recovery key saved. Keep the text file somewhere secure.');
       }
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Try again.');
+      toast(errorText(error, 'Try again.'));
     } finally {
       setSaving(false);
     }
@@ -41,7 +42,7 @@ export function RecoveryKeyScreen({
     try {
       await onDone();
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Try again.');
+      toast(errorText(error, 'Try again.'));
       setBusy(false);
     }
   }

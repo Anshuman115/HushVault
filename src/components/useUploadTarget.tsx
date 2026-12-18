@@ -8,6 +8,7 @@ import { useTheme } from './useTheme';
 import { formatFree } from '../domain/formatBytes';
 import { listSpaces, StorageSpace } from '../platform/cloudVault';
 import { size } from '../theme';
+import { errorText } from '../domain/errorText';
 
 type Choice = { spaces: StorageSpace[]; start: (key: string | null) => void };
 
@@ -27,7 +28,7 @@ export function useUploadTarget() {
         if (spaces.length < 2) start(null);
         else setChoice({ spaces, start });
       } catch (error) {
-        toast(error instanceof Error ? error.message : 'Try again.');
+        toast(errorText(error, 'Try again.'));
       }
     },
     [toast],

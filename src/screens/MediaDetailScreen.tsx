@@ -38,6 +38,7 @@ import {
 import { loadPreferences, savePreferences } from '../platform/preferences';
 import type { RunnableAction } from '../platform/runItemAction';
 import { media, size, space, typography } from '../theme';
+import { errorText } from '../domain/errorText';
 
 // Insertion order is the order of the menu.
 const ACTION_LABELS: Record<RunnableAction, string> = {
@@ -139,7 +140,7 @@ export function MediaDetailScreen({
       toast(message);
       if (action === 'deleteFromBoth' && done.length) leave(currentId);
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Try again.');
+      toast(errorText(error, 'Try again.'));
     }
     await refresh();
     setBusy(false);
@@ -149,7 +150,7 @@ export function MediaDetailScreen({
     try {
       await setFavourite(currentId, !current!.favourite);
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Try again.');
+      toast(errorText(error, 'Try again.'));
     }
     await refresh();
   }
@@ -158,7 +159,7 @@ export function MediaDetailScreen({
     try {
       await rotateItem(currentId);
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Try again.');
+      toast(errorText(error, 'Try again.'));
     }
     await refresh();
   }
@@ -174,7 +175,7 @@ export function MediaDetailScreen({
       await setFolderCover(route.params.folderId!, currentId);
       toast('Folder cover set');
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Try again.');
+      toast(errorText(error, 'Try again.'));
     }
   }
 

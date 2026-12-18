@@ -6,6 +6,7 @@ import { PasswordField } from './PasswordField';
 import { TextField } from './TextField';
 import { newPasswordError } from '../domain/newPassword';
 import { space } from '../theme';
+import { errorText } from '../domain/errorText';
 
 /** Recovery key, new password and confirmation. [children] follow the button, for the screen's own links. */
 export function RecoveryForm({
@@ -28,11 +29,7 @@ export function RecoveryForm({
       if (problem) throw new Error(problem.message);
       await onSubmit(recoveryKey, newPassword);
     } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : 'Recovery key was not accepted.',
-      );
+      setError(errorText(caught, 'Recovery key was not accepted.'));
     } finally {
       setBusy(false);
     }

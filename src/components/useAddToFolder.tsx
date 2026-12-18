@@ -15,6 +15,7 @@ import {
   listLibrary,
 } from '../platform/localLibrary';
 import { size } from '../theme';
+import { errorText } from '../domain/errorText';
 
 /** `from` is the folder the items leave; null when they are added without leaving one. */
 type Choice = { ids: string[]; from: string | null };
@@ -44,7 +45,7 @@ export function useAddToFolder(onChanged?: () => void, onUndone?: () => void) {
           folders: folders.filter(folder => folder.id !== from),
         });
       } catch (error) {
-        toast(error instanceof Error ? error.message : 'Try again.');
+        toast(errorText(error, 'Try again.'));
       }
     },
     [toast],
@@ -78,7 +79,7 @@ export function useAddToFolder(onChanged?: () => void, onUndone?: () => void) {
     try {
       await apply(folder, picked);
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Try again.');
+      toast(errorText(error, 'Try again.'));
     }
   }
 

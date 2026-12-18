@@ -94,6 +94,7 @@ import {
   savePreferences,
 } from '../platform/preferences';
 import { Colors, size, space } from '../theme';
+import { errorText } from '../domain/errorText';
 
 type Props = {
   scope: GalleryScope;
@@ -138,10 +139,6 @@ const sortOptions: Array<{ label: string; value: GallerySort }> = [
 ];
 
 const noRunIds: ReadonlySet<string> = new Set();
-
-function errorText(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
 
 function galleryTitle(scope: GalleryScope, folder: LibraryFolder | null) {
   switch (scope.kind) {

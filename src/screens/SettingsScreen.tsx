@@ -26,6 +26,7 @@ import {
 import { ScreenProps } from '../navigation/types';
 import { listSpaces } from '../platform/cloudVault';
 import { listLibrary } from '../platform/localLibrary';
+import { errorText } from '../domain/errorText';
 
 const lockTimeoutOptions = LOCK_TIMEOUT_OPTIONS_MS.map(value => ({
   value,
@@ -93,11 +94,7 @@ export function SettingsScreen({
       } else await disableBiometricUnlock();
       setBiometric(value);
     } catch (error) {
-      toast(
-        error instanceof Error
-          ? error.message
-          : 'Set up a screen lock on this device first.',
-      );
+      toast(errorText(error, 'Set up a screen lock on this device first.'));
     }
   }
 
