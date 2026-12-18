@@ -50,7 +50,7 @@ type Props = {
 };
 
 // Props are primitives, and the tile reads its own upload mark, so a progress tick re-renders only the tile it changes.
-export const GalleryTile = memo(function GalleryTile({
+export const GalleryTile = memo(function Tile({
   id,
   label,
   kind,

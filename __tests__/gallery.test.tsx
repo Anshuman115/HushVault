@@ -378,23 +378,25 @@ describe('grid size', () => {
   });
 
   test('a pinch keeps the item at the top of the view in view', async () => {
-    ['p3', 'p4', 'p5', 'p6', 'p7'].forEach(id =>
-      seedItem({ id, name: `${id}.jpg` }),
-    );
+    for (let i = 3; i <= 40; i += 1)
+      seedItem({ id: `p${i}`, name: `p${i}.jpg` });
     const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex');
     await renderGallery();
-    // The second row of three: p4 is the first item in view.
+    // Scrolled down: the item at index 30 is the first in view.
     act(() =>
       screen.UNSAFE_getByType(FlatList).props.onViewableItemsChanged({
-        viewableItems: [{ index: 1 }, { index: 2 }],
+        viewableItems: [{ index: 30 }, { index: 31 }, { index: 32 }],
       }),
     );
 
     await pinchBy(0.7);
+    await pinchBy(0.7);
 
-    // With four columns p4 sits in the first row.
-    expect(scrollToIndex).toHaveBeenCalledTimes(1);
-    expect(scrollToIndex).toHaveBeenCalledWith({ index: 0, animated: false });
+    // FlatList scrolls by row: item 30 is in row 7 with four columns and row 6 with five.
+    expect(scrollToIndex.mock.calls).toEqual([
+      [{ index: 7, animated: false }],
+      [{ index: 6, animated: false }],
+    ]);
     scrollToIndex.mockRestore();
   });
 

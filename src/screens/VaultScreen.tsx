@@ -221,8 +221,8 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   const scrollY = useRef(0);
   const headerHeight = useRef(0);
   const list = useRef<FlatList<LibraryItem>>(null);
-  // The row at the top of the view, and the item in it that stays in view when the columns change.
-  const topRow = useRef(0);
+  // The index of the first item in view, which stays in view when the columns change.
+  const topIndex = useRef(0);
   const keepIndex = useRef<number | null>(null);
   const drag = useRef<{ base: string[]; anchor: number; last: number } | null>(
     null,
@@ -498,7 +498,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     pinch(scale: number) {
       const next = columnsAfterPinch(columns, scale);
       if (next === columns) return;
-      keepIndex.current = topRow.current * columns;
+      keepIndex.current = topIndex.current;
       setColumns(next);
       savePreferences({ galleryColumns: next }).catch(() => undefined);
     },
@@ -558,7 +558,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     }: Parameters<
       NonNullable<FlatListProps<LibraryItem>['onViewableItemsChanged']>
     >[0]) => {
-      topRow.current = viewableItems[0]?.index ?? topRow.current;
+      topIndex.current = viewableItems[0]?.index ?? topIndex.current;
     },
   ).current;
 
