@@ -521,7 +521,7 @@ describe('details', () => {
     seedItem({
       id: 'u',
       name: 'u.jpg',
-      size: 2 * 1024 * 1024,
+      size: 2 * 1_000_000,
       takenAt: '2024-03-05T10:30:00.000Z',
       ...uploaded,
     });

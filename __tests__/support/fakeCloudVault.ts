@@ -129,7 +129,7 @@ export function seedSpace(space: Partial<StorageSpace> & { label: string }) {
   spaces.push({
     key: `gdrive:${space.label}`,
     type: 'gdrive',
-    freeBytes: 5 * 1024 * 1024 * 1024,
+    freeBytes: 5 * 1_000_000_000,
     ...space,
   });
 }

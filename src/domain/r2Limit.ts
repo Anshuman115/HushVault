@@ -1,5 +1,4 @@
-// Cloudflare counts a gigabyte as 10^9 bytes.
-const GB = 1_000_000_000;
+import { GB } from './formatBytes';
 
 export const R2_DEFAULT_LIMIT_GB = '10';
 

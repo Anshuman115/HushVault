@@ -62,7 +62,7 @@ async function press(text: string) {
 }
 
 test('lists each connected account with its free space', async () => {
-  cloud.seedSpace({ label: 'one@example.com', freeBytes: 5 * 1024 * 1024 });
+  cloud.seedSpace({ label: 'one@example.com', freeBytes: 5 * 1_000_000 });
   cloud.seedSpace({ label: 'two@example.com', freeBytes: null });
   await renderScreen();
 
@@ -90,7 +90,7 @@ test('connecting adds the account to the list', async () => {
     key: 'gdrive:1',
     type: 'gdrive',
     label: 'new@example.com',
-    freeBytes: 1024 * 1024,
+    freeBytes: 1_000_000,
   });
   await renderScreen();
 
@@ -193,7 +193,7 @@ test('a space added on the Add Cloudflare R2 screen is listed when this screen i
 
   expect(screen.getByText('photos')).toBeTruthy();
   expect(screen.getByText('Limit 10 GB')).toBeTruthy();
-  expect(screen.getByText('9.3 GB free')).toBeTruthy();
+  expect(screen.getByText('10.0 GB free')).toBeTruthy();
 });
 
 test('only an R2 space shows a limit and offers to change it', async () => {
@@ -220,7 +220,7 @@ test('changing the limit of an R2 space updates its row and free space', async (
   await press('Save');
 
   expect(screen.getByText('Limit 12.5 GB')).toBeTruthy();
-  expect(screen.getByText('6.1 GB free')).toBeTruthy();
+  expect(screen.getByText('6.5 GB free')).toBeTruthy();
   expect(screen.queryByText('Size limit')).toBeNull();
 });
 

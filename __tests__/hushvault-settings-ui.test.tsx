@@ -144,18 +144,18 @@ test('Lock now locks the vault', async () => {
 });
 
 test('storage summary shows phone and catalogued space copies', async () => {
-  seedItem({ id: 'phone', name: 'Phone', size: 3 * 1024 * 1024 });
+  seedItem({ id: 'phone', name: 'Phone', size: 3 * 1_000_000 });
   seedItem({
     id: 'uploaded',
     name: 'Uploaded',
-    size: 2 * 1024 * 1024,
+    size: 2 * 1_000_000,
     state: 'uploaded',
     spaceLabel: 'one@example.com',
   });
   seedItem({
     id: 'cloud-only',
     name: 'Cloud only',
-    size: 4 * 1024 * 1024,
+    size: 4 * 1_000_000,
     state: 'cloudOnly',
     spaceLabel: 'one@example.com',
     spaceConnected: false,
@@ -163,7 +163,7 @@ test('storage summary shows phone and catalogued space copies', async () => {
   seedItem({
     id: 'other-space',
     name: 'Other space',
-    size: 1024 * 1024,
+    size: 1_000_000,
     state: 'uploaded',
     spaceLabel: 'two@example.com',
   });
@@ -189,7 +189,7 @@ test('storage summary lists an R2 space by its bucket name', async () => {
   seedItem({
     id: 'in-bucket',
     name: 'In bucket',
-    size: 2 * 1024 * 1024,
+    size: 2 * 1_000_000,
     state: 'cloudOnly',
     spaceLabel: 'photos',
   });
