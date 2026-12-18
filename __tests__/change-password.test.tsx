@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  act,
   fireEvent,
   renderAsync,
   screen,
@@ -74,18 +75,23 @@ beforeEach(async () => {
   );
 });
 
-function fill(current: string, next: string, confirmation = next) {
+// Awaits the submit itself: the real scrypt behind it can outlast a findBy timeout under load.
+async function fill(current: string, next: string, confirmation = next) {
   fireEvent.changeText(screen.getByLabelText('Current password'), current);
   fireEvent.changeText(screen.getByLabelText('New password'), next);
   fireEvent.changeText(
     screen.getByLabelText('Confirm new password'),
     confirmation,
   );
-  fireEvent.press(screen.getByRole('button', { name: 'Change password' }));
+  await act(async () => {
+    await screen
+      .UNSAFE_getByProps({ accessibilityLabel: 'Change password' })
+      .props.onPress();
+  });
 }
 
 test('after the change only the new password unlocks, and the recovery key still works', async () => {
-  fill(OLD, NEW);
+  await fill(OLD, NEW);
 
   expect(await screen.findByText('Password changed')).toBeTruthy();
   expect(goBack).toHaveBeenCalled();
@@ -108,7 +114,7 @@ test('after the change only the new password unlocks, and the recovery key still
 });
 
 test('a wrong current password is refused and nothing changes', async () => {
-  fill('not the password', NEW);
+  await fill('not the password', NEW);
 
   expect(
     await screen.findByText('Vault password was not accepted'),
@@ -125,7 +131,7 @@ test.each([
 ])(
   'current %p, new %p, confirmation %p shows %p and changes nothing',
   async (current, next, confirmation, message) => {
-    fill(current, next, confirmation);
+    await fill(current, next, confirmation);
 
     expect(await screen.findByText(message)).toBeTruthy();
     expect(mockStored).toBe(original);
@@ -138,7 +144,7 @@ test('a running upload refuses the change', async () => {
   seedItem({ id: 'one', name: 'one.jpg' });
   await cloud.startUpload(['one'], null);
 
-  fill(OLD, NEW);
+  await fill(OLD, NEW);
 
   expect(
     await screen.findByText('Wait for the upload to finish.'),
@@ -152,7 +158,7 @@ test('a failed cloud update says so while the new password stays in force on the
     .spyOn(cloud, 'changeCloudVaultPassword')
     .mockRejectedValueOnce(new Error('Drive request failed with 500'));
 
-  fill(OLD, NEW);
+  await fill(OLD, NEW);
 
   expect(
     await screen.findByText(
