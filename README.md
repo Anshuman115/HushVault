@@ -4,7 +4,7 @@ HushVault is a private photo and video vault for Android 14 and later. Media is 
 
 ## What works now
 
-- Create a vault with a password; the recovery key is shown once at the end. On a new phone, open an existing vault from a connected Google Drive account with the password or the recovery key.
+- Create a vault with a password; the recovery key is shown once at the end. On a new phone, open an existing vault from a Google Drive account or a Cloudflare R2 bucket with the password or the recovery key.
 - Unlock with a recovery key, or with Android biometrics when the device and Keystore support it.
 - Auto-lock after a configurable timeout, and whenever the app leaves the foreground.
 - Import photos and videos from the Android document picker, or receive them from other apps through Android's Share menu (imported into All items once the vault is unlocked).
@@ -15,7 +15,7 @@ HushVault is a private photo and video vault for Android 14 and later. Media is 
 - Select by long press and drag, then add to a folder, Move to folder (with Undo), upload, remove, delete or export.
 - Open photos and play and seek video straight from the stored file; favourite or rename an item, rotate a photo, mute videos.
 - Export items to Pictures/HushVault and Movies/HushVault on the phone.
-- Connect Google Drive accounts as storage spaces. Each item is uploaded to one account that has room for it, chosen automatically by most free space or by you per upload. Upload runs as a background job with a notification and can be cancelled and resumed.
+- Connect Google Drive accounts and Cloudflare R2 buckets as storage spaces; an R2 space has a size limit, 10 GB by default, that you can change. Each item is uploaded to one space that has room for it, chosen automatically by most free space or by you per upload. Upload runs as a background job with a notification and can be cancelled and resumed.
 - Items show their state: On phone, Uploaded, or Cloud only.
 - Download a Cloud only item again by tapping it.
 - Remove an item from the phone (it stays in the cloud as Cloud only), remove it from the cloud (it stays on the phone), or delete it from both.

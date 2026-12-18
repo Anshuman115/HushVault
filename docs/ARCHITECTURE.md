@@ -6,7 +6,7 @@ HushVault is a React Native 0.81 TypeScript app for Android 14 and later, with K
 
 ```text
 App.tsx              app lock state, navigation stack, background lock
-src/screens          Welcome, Locked, Home (folders grid), Search, Vault (gallery of All items, the favourites or one folder), MediaDetail, Settings, StorageSpaces, ChangePassword, OpenVault, RecoveryKey
+src/screens          Welcome, Locked, Home (folders grid), Search, Vault (gallery of All items, the favourites or one folder), MediaDetail, Settings, StorageSpaces, AddR2, ChangePassword, OpenVault, RecoveryKey
 src/components       shared UI built on the tokens in src/theme.ts
 src/domain           pure logic: vault session, gallery order and filters, lock preferences, lock generation, upload summary
 src/crypto           scrypt key derivation, AES-256-GCM envelopes, recovery key
@@ -51,6 +51,7 @@ Export to phone copies the media file of each item with a local copy into the ph
 The cloud package (Kotlin) keeps encrypted copies of items in connected storage spaces. A storage space is a Google Drive account, authorized with the `drive.file` scope, or a Cloudflare R2 bucket.
 
 - `CloudVaultModule` is the React-facing module. `src/platform/cloudVault.ts` is the only TypeScript code that calls it.
+- Cloudflare R2 has no sign-in, so the user pastes the Account ID, Access Key ID, Secret Access Key and bucket name. The Add Cloudflare R2 screen (with a size limit field) and Open existing vault (default limit) share the `R2Form` component; both call `connectR2`, which checks the keys against the bucket and rejects with a readable message when Cloudflare refuses them. An R2 space row on Storage spaces shows its limit; `setSpaceLimit` changes it.
 - `CloudSession` holds the vault key and the `vault.json` text in memory while the vault is unlocked. The app sets it after unlock and clears it on lock.
 - `CloudEngine` uploads, downloads, removes and deletes items across the connected spaces and writes the encrypted catalog. An upload goes to the space with the most free space, or to the space the user chose; an item that does not fit the chosen space is reported as having no room and never goes elsewhere.
 - `GoogleDriveSpace`, `GoogleAuth` and `GoogleAccount` implement the `StorageSpace` interface for Drive. `SpaceStore` keeps the connected accounts in an encrypted file.

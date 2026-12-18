@@ -11,12 +11,33 @@ jest.mock('../src/platform/cloudVault', () =>
 );
 
 const insets = { top: 0, right: 0, bottom: 0, left: 0 };
-const navigation = { goBack: jest.fn() } as never;
+let focusListeners: Array<() => void> = [];
+const navigate = jest.fn();
+const navigation = {
+  goBack: jest.fn(),
+  navigate,
+  addListener: (_event: string, listener: () => void) => {
+    focusListeners.push(listener);
+    return () => {
+      focusListeners = focusListeners.filter(item => item !== listener);
+    };
+  },
+} as never;
 
 beforeEach(() => {
+  focusListeners = [];
+  navigate.mockClear();
   cloud.resetCloud();
   resetLibrary();
 });
+
+const bucket = {
+  key: 'r2:acct/photos',
+  type: 'r2' as const,
+  label: 'photos',
+  limitBytes: 10_000_000_000,
+  freeBytes: 4_000_000_000,
+};
 
 async function renderScreen() {
   render(
@@ -147,6 +168,85 @@ test('cancelling the confirmation keeps the account', async () => {
 
   expect(screen.queryByText('Disconnect one@example.com?')).toBeNull();
   expect(screen.getByText('one@example.com')).toBeTruthy();
+});
+
+test('Cloudflare R2 opens the Add Cloudflare R2 screen', async () => {
+  await renderScreen();
+
+  await press('Cloudflare R2');
+
+  expect(navigate).toHaveBeenCalledWith('AddR2');
+});
+
+test('a space added on the Add Cloudflare R2 screen is listed when this screen is shown again', async () => {
+  await renderScreen();
+  expect(screen.queryByText('photos')).toBeNull();
+
+  await cloud.connectR2({
+    accountId: 'acct',
+    accessKeyId: 'id',
+    secretAccessKey: 'secret',
+    bucket: 'photos',
+    limitBytes: 10_000_000_000,
+  });
+  await act(async () => focusListeners.forEach(listener => listener()));
+
+  expect(screen.getByText('photos')).toBeTruthy();
+  expect(screen.getByText('Limit 10 GB')).toBeTruthy();
+  expect(screen.getByText('9.3 GB free')).toBeTruthy();
+});
+
+test('only an R2 space shows a limit and offers to change it', async () => {
+  cloud.seedSpace({ label: 'one@example.com' });
+  cloud.seedSpace(bucket);
+  await renderScreen();
+  expect(screen.getAllByText(/^Limit /)).toHaveLength(1);
+
+  await press('one@example.com');
+  expect(screen.queryByText('Change size limit')).toBeNull();
+
+  await press('photos');
+  expect(screen.getByText('Change size limit')).toBeTruthy();
+});
+
+test('changing the limit of an R2 space updates its row and free space', async () => {
+  cloud.seedSpace(bucket);
+  await renderScreen();
+
+  await press('photos');
+  await press('Change size limit');
+  expect(screen.getByDisplayValue('10')).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText('Size limit (GB)'), '12.5');
+  await press('Save');
+
+  expect(screen.getByText('Limit 12.5 GB')).toBeTruthy();
+  expect(screen.getByText('6.1 GB free')).toBeTruthy();
+  expect(screen.queryByText('Size limit')).toBeNull();
+});
+
+test('a limit that is not above zero is refused and the limit stays', async () => {
+  cloud.seedSpace(bucket);
+  await renderScreen();
+
+  await press('photos');
+  await press('Change size limit');
+  fireEvent.changeText(screen.getByLabelText('Size limit (GB)'), '0');
+  await press('Save');
+
+  expect(screen.getByText('Enter a size limit in GB, above 0.')).toBeTruthy();
+  await press('Cancel');
+  expect(screen.getByText('Limit 10 GB')).toBeTruthy();
+});
+
+test('an R2 space can be disconnected', async () => {
+  cloud.seedSpace(bucket);
+  await renderScreen();
+
+  await press('photos');
+  await press('Disconnect');
+  await press('Disconnect');
+
+  expect(screen.queryByText('photos')).toBeNull();
 });
 
 test('disconnecting is refused while an upload runs', async () => {

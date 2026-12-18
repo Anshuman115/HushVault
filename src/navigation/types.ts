@@ -10,6 +10,7 @@ export type RootStackParamList = {
   Search: undefined;
   Settings: undefined;
   StorageSpaces: undefined;
+  AddR2: undefined;
   ChangePassword: undefined;
 };
 

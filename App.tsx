@@ -34,6 +34,7 @@ import { OpenVaultScreen } from './src/screens/OpenVaultScreen';
 import { FingerprintOfferScreen } from './src/screens/FingerprintOfferScreen';
 import { RecoveryKeyScreen } from './src/screens/RecoveryKeyScreen';
 import { StorageSpacesScreen } from './src/screens/StorageSpacesScreen';
+import { AddR2Screen } from './src/screens/AddR2Screen';
 import { ChangePasswordScreen } from './src/screens/ChangePasswordScreen';
 import { BrandMark } from './src/components/BrandMark';
 import { SharedImport } from './src/components/SharedImport';
@@ -357,6 +358,9 @@ function App() {
                 </Stack.Screen>
                 <Stack.Screen name="StorageSpaces">
                   {props => <StorageSpacesScreen {...props} />}
+                </Stack.Screen>
+                <Stack.Screen name="AddR2">
+                  {props => <AddR2Screen {...props} />}
                 </Stack.Screen>
                 <Stack.Screen name="ChangePassword">
                   {props => (

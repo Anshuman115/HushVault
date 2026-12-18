@@ -7,14 +7,17 @@ import { ListRow } from '../components/ListRow';
 import { ListSection } from '../components/ListSection';
 import { ScrollPage } from '../components/ScrollPage';
 import { Sheet } from '../components/Sheet';
+import { TextField } from '../components/TextField';
 import { useToast } from '../components/Toast';
 import { useStyles, useTheme } from '../components/useTheme';
 import { formatFree } from '../domain/formatBytes';
+import { gbText, LIMIT_ERROR, limitBytesFromGb } from '../domain/r2Limit';
 import { RootStackParamList } from '../navigation/types';
 import {
   connectGoogleDrive,
   disconnectSpace,
   listSpaces,
+  setSpaceLimit,
   StorageSpace,
 } from '../platform/cloudVault';
 import { Colors, size, space, typography } from '../theme';
@@ -29,7 +32,9 @@ export function StorageSpacesScreen({
   const [spaces, setSpaces] = useState<StorageSpace[]>([]);
   const [connecting, setConnecting] = useState(false);
   const [target, setTarget] = useState<StorageSpace | null>(null);
-  const [step, setStep] = useState<'menu' | 'confirm' | null>(null);
+  const [step, setStep] = useState<'menu' | 'limit' | 'confirm' | null>(null);
+  const [limitGb, setLimitGb] = useState('');
+  const [limitError, setLimitError] = useState('');
 
   const fail = useCallback(
     (title: string, error: unknown) =>
@@ -45,9 +50,11 @@ export function StorageSpacesScreen({
     }
   }, [fail]);
 
+  // The Add Cloudflare R2 screen opens on top of this one.
   useEffect(() => {
     load();
-  }, [load]);
+    return navigation.addListener('focus', load);
+  }, [navigation, load]);
 
   async function connect() {
     setConnecting(true);
@@ -58,6 +65,27 @@ export function StorageSpacesScreen({
       fail('Could not connect', error);
     } finally {
       setConnecting(false);
+    }
+  }
+
+  function editLimit(storageSpace: StorageSpace) {
+    setLimitGb(gbText(storageSpace.limitBytes!));
+    setLimitError('');
+    setStep('limit');
+  }
+
+  async function changeLimit(storageSpace: StorageSpace) {
+    const limitBytes = limitBytesFromGb(limitGb);
+    if (limitBytes === null) {
+      setLimitError(LIMIT_ERROR);
+      return;
+    }
+    setStep(null);
+    try {
+      await setSpaceLimit(storageSpace.key, limitBytes);
+      await load();
+    } catch (error) {
+      fail('Could not change the limit', error);
     }
   }
 
@@ -86,6 +114,11 @@ export function StorageSpacesScreen({
               }
               title={storageSpace.label}
               secondary={formatFree(storageSpace.freeBytes)}
+              value={
+                storageSpace.limitBytes === undefined
+                  ? undefined
+                  : `Limit ${gbText(storageSpace.limitBytes)} GB`
+              }
               onPress={() => {
                 setTarget(storageSpace);
                 setStep('menu');
@@ -106,6 +139,11 @@ export function StorageSpacesScreen({
           }
           onPress={connecting ? undefined : connect}
         />
+        <ListRow
+          title="Cloudflare R2"
+          leading={<Icon name="plus" size={size.icon} color={colors.accent} />}
+          onPress={() => navigation.navigate('AddR2')}
+        />
       </ListSection>
       {target ? (
         <>
@@ -113,6 +151,19 @@ export function StorageSpacesScreen({
             <Text accessibilityRole="header" style={styles.sheetTitle}>
               {target.label}
             </Text>
+            {target.limitBytes === undefined ? null : (
+              <ListRow
+                title="Change size limit"
+                leading={
+                  <Icon
+                    name="settings"
+                    size={size.icon}
+                    color={colors.textMuted}
+                  />
+                }
+                onPress={() => editLimit(target)}
+              />
+            )}
             <ListRow
               title="Disconnect"
               destructive
@@ -122,6 +173,26 @@ export function StorageSpacesScreen({
               onPress={() => setStep('confirm')}
             />
           </Sheet>
+          <Dialog
+            visible={step === 'limit'}
+            title="Size limit"
+            message="Uploads stop when the files in this bucket reach the limit."
+            confirmLabel="Save"
+            cancelLabel="Cancel"
+            onConfirm={() => changeLimit(target)}
+            onClose={() => setStep(null)}
+          >
+            <TextField
+              label="Size limit (GB)"
+              value={limitGb}
+              onChangeText={value => {
+                setLimitGb(value);
+                setLimitError('');
+              }}
+              keyboardType="decimal-pad"
+              error={limitError}
+            />
+          </Dialog>
           <Dialog
             visible={step === 'confirm'}
             title={`Disconnect ${target.label}?`}

@@ -178,6 +178,29 @@ test('storage summary shows phone and catalogued space copies', async () => {
   expect(screen.getByText('1.0 MB · 1 item')).toBeTruthy();
 });
 
+test('storage summary lists an R2 space by its bucket name', async () => {
+  seedSpace({ label: 'one@example.com' });
+  seedSpace({
+    key: 'r2:acct/photos',
+    type: 'r2',
+    label: 'photos',
+    limitBytes: 10_000_000_000,
+  });
+  seedItem({
+    id: 'in-bucket',
+    name: 'In bucket',
+    size: 2 * 1024 * 1024,
+    state: 'cloudOnly',
+    spaceLabel: 'photos',
+  });
+
+  await renderSettings();
+
+  expect(screen.getByText('2 connected')).toBeTruthy();
+  expect(screen.getByText('photos')).toBeTruthy();
+  expect(screen.getByText('2.0 MB · 1 item')).toBeTruthy();
+});
+
 test('storage summary shows only the phone row when no copies are in spaces', async () => {
   seedItem({ id: 'phone', name: 'Phone', size: 1024 });
 
