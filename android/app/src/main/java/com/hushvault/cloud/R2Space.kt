@@ -213,9 +213,7 @@ class R2Space(
   }
 
   private fun xml(response: Response): Element =
-    DocumentBuilderFactory.newInstance()
-      .apply { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-      .newDocumentBuilder().parse(response.body!!.byteStream()).documentElement
+    DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(response.body!!.byteStream()).documentElement
 
   private fun Element.records(tag: String): List<Element> = getElementsByTagName(tag).let { nodes -> List(nodes.length) { nodes.item(it) as Element } }
 
