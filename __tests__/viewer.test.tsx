@@ -1,5 +1,5 @@
 import React from 'react';
-import { FlatList, Image } from 'react-native';
+import { FlatList, Image, PixelRatio } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { MediaDetailScreen } from '../src/screens/MediaDetailScreen';
 import { ToastProvider } from '../src/components/Toast';
@@ -251,6 +251,52 @@ describe('a file that cannot be previewed', () => {
 
     await pressFirst('Details');
     expect(screen.getByText('b.jpg')).toBeTruthy();
+  });
+});
+
+describe('PDF', () => {
+  const pdf = {
+    id: 'd',
+    name: 'lease.pdf',
+    kind: 'document' as const,
+    mimeType: 'application/pdf',
+  };
+
+  test('opens as a list of pages drawn at the screen width and closes with the viewer', async () => {
+    library.openPdf.mockResolvedValueOnce([
+      { w: 600, h: 800 },
+      { w: 600, h: 800 },
+      { w: 600, h: 800 },
+    ]);
+    seedItem(pdf);
+    const { unmount } = await renderViewer('d', ['d']);
+
+    expect(library.openPdf).toHaveBeenCalledWith('d');
+    expect(screen.getByLabelText('Page 1 of 3')).toBeTruthy();
+    expect(library.renderPdfPage).toHaveBeenCalledWith(
+      'd',
+      0,
+      Math.round(WIDTH * PixelRatio.get()),
+    );
+
+    unmount();
+    expect(library.closePdf).toHaveBeenCalled();
+  });
+
+  test('a protected or damaged PDF shows the page', async () => {
+    library.openPdf.mockRejectedValueOnce(new Error('password'));
+    seedItem(pdf);
+    await renderViewer('d', ['d']);
+
+    expect(screen.getByText(/can't be previewed/)).toBeTruthy();
+  });
+
+  test('a PDF without a thumbnail is not opened', async () => {
+    seedItem({ ...pdf, thumbUri: null });
+    await renderViewer('d', ['d']);
+
+    expect(screen.getByText(/can't be previewed/)).toBeTruthy();
+    expect(library.openPdf).not.toHaveBeenCalled();
   });
 });
 

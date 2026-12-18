@@ -39,7 +39,7 @@ async function render(next: LibraryItem) {
         fetchThumb={
           !next.thumbUri && next.state === 'cloudOnly' && next.spaceConnected
         }
-        durationMs={null}
+        badge={null}
         status={null}
         selecting={false}
         selected={false}
@@ -97,7 +97,7 @@ test('a tile that appears while the vault is locked loads its thumbnail after un
         rotation={item.rotation}
         thumbUri={null}
         fetchThumb
-        durationMs={null}
+        badge={null}
         status={null}
         selecting={false}
         selected={false}

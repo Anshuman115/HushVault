@@ -10,7 +10,7 @@ export type LibraryItem = {
   favourite: boolean;
   /** Clockwise degrees a photo is shown turned; the file is unchanged. */
   rotation: Rotation;
-  kind: 'photo' | 'video';
+  kind: 'photo' | 'video' | 'document';
   mimeType: string;
   size: number;
   takenAt: string;
@@ -75,6 +75,9 @@ type NativeLocalLibrary = {
   renameItem(id: string, name: string): Promise<void>;
   removeFromPhone(ids: string[]): Promise<RemovalResult>;
   exportToPhone(ids: string[]): Promise<RemovalResult>;
+  openPdf(id: string): Promise<Array<{ w: number; h: number }>>;
+  renderPdfPage(id: string, page: number, widthPx: number): Promise<string>;
+  closePdf(): Promise<void>;
   cancelJob(): Promise<void>;
   createFolder(name: string): Promise<LibraryFolder>;
   renameFolder(id: string, name: string): Promise<void>;
@@ -97,7 +100,7 @@ export function importMedia(uris: string[], folderId?: string) {
   return native.importUris(uris, folderId ?? null);
 }
 
-/** The photos and videos other apps shared to HushVault since the last call; they are forgotten once returned. */
+/** The photos, videos and PDFs other apps shared to HushVault since the last call; they are forgotten once returned. */
 export function takeSharedUris() {
   return native.takeSharedUris();
 }
@@ -200,6 +203,21 @@ async function edited<T>(edit: Promise<T>): Promise<T> {
 
 export function setFavourite(id: string, favourite: boolean) {
   return edited(native.setFavourite(id, favourite));
+}
+
+/** Opens a PDF for the viewer and returns the width and height of each page; rejects a protected or damaged one. */
+export function openPdf(id: string) {
+  return native.openPdf(id);
+}
+
+/** The file URI of a page of the open PDF as a JPEG `widthPx` wide; drawn once, then kept until `closePdf`. */
+export function renderPdfPage(id: string, page: number, widthPx: number) {
+  return native.renderPdfPage(id, page, widthPx);
+}
+
+/** Closes the open PDF and deletes the pages drawn from it. */
+export function closePdf() {
+  return native.closePdf();
 }
 
 /** Turns a photo 90 degrees clockwise. */

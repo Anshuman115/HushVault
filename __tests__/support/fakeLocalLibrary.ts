@@ -14,7 +14,7 @@ import type {
 
 type Source = {
   name: string;
-  kind: 'photo' | 'video';
+  kind: 'photo' | 'video' | 'document';
   digest: string;
   takenAt?: string;
 };
@@ -100,6 +100,9 @@ export function resetLibrary() {
   exported = [];
   exportFailures = new Map();
   published = snapshot();
+  openPdf.mockClear();
+  renderPdfPage.mockClear();
+  closePdf.mockClear();
 }
 
 export function seedFolder(id: string, name: string, itemIds: string[] = []) {
@@ -449,6 +452,16 @@ export async function exportToPhone(ids: string[]): Promise<RemovalResult> {
   }
   return result;
 }
+
+/** The pages `openPdf` reports; a PDF that cannot be opened rejects instead. */
+export const openPdf = jest.fn(
+  async (_id: string): Promise<Array<{ w: number; h: number }>> => [],
+);
+export const renderPdfPage = jest.fn(
+  async (id: string, page: number, widthPx: number) =>
+    `file:///cache/pdf/${id}-${page}-${widthPx}.jpg`,
+);
+export const closePdf = jest.fn(async () => undefined);
 
 /** Records that Cancel was pressed for the running import or export. */
 export const cancelJob = jest.fn(async () => undefined);

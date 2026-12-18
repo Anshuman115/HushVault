@@ -78,7 +78,7 @@ data class CloudCatalog(
       }
       val items = root.getJSONArray("items").objects().map {
         val kind = it.string("kind")
-        require(kind == "photo" || kind == "video") { "Unknown item kind" }
+        require(kind in listOf("photo", "video", "document")) { "Unknown item kind" }
         CatalogItem(
           requireItemId(it.string("id")),
           it.string("name"),

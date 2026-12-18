@@ -17,6 +17,7 @@ import { Dialog } from '../components/Dialog';
 import { FolderNameDialog } from '../components/FolderNameDialog';
 import { IconButton } from '../components/IconButton';
 import { ListRow } from '../components/ListRow';
+import { PdfPage } from '../components/PdfPage';
 import { PhotoPage } from '../components/PhotoPage';
 import { Sheet } from '../components/Sheet';
 import { MARKS } from '../components/StatusMark';
@@ -216,6 +217,15 @@ export function MediaDetailScreen({
           />
         ) : page === 'photo' ? (
           <PhotoPage
+            item={item}
+            width={width}
+            height={height}
+            onTap={() => setBarVisible(visible => !visible)}
+            onZoomChange={zoomed => setZoomedId(zoomed ? id : null)}
+            onFail={markFailed}
+          />
+        ) : active && page === 'document' ? (
+          <PdfPage
             item={item}
             width={width}
             height={height}

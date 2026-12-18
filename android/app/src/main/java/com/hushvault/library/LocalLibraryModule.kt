@@ -19,6 +19,7 @@ import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.ViewManager
 import com.hushvault.cloud.CatalogFolder
 import com.hushvault.cloud.SpaceStore
+import java.io.File
 import java.util.concurrent.Executors
 
 private const val DELETE_ORIGINALS = 7201
@@ -36,6 +37,10 @@ class LocalLibraryModule(
   private val executor = Executors.newSingleThreadExecutor()
   private val lazyStore = lazy { LibraryStore.of(context).also { it.onChange = ::emitChange } }
   private val store get() = lazyStore.value
+
+  // One renderer is open at a time and draws one page at a time, so PDF calls share one thread.
+  private val pdfExecutor = Executors.newSingleThreadExecutor()
+  private val pdf = PdfViewer(File(context.cacheDir, "pdf"))
 
   // Reset when a job is requested, not when it starts, so a cancel that arrives while it is still queued is kept.
   @Volatile
@@ -71,9 +76,11 @@ class LocalLibraryModule(
     if (lazyStore.isInitialized()) store.onChange = null
     reactApplicationContext.removeActivityEventListener(activityListener)
     executor.shutdown()
+    pdfExecutor.execute(pdf::close)
+    pdfExecutor.shutdown()
   }
 
-  /** Resolves the content URIs of the photos and videos shared to the app since the last call, and forgets them. */
+  /** Resolves the content URIs of the photos, videos and PDFs shared to the app since the last call, and forgets them. */
   @ReactMethod
   fun takeSharedUris(promise: Promise) {
     promise.resolve(Arguments.fromList(SharedMedia.take()))
@@ -282,6 +289,39 @@ class LocalLibraryModule(
     run(promise) {
       val progress = jobProgress(reactApplicationContext, "export")
       store.exportToPhone(reactApplicationContext.contentResolver, list, { cancelRequested }, progress::report).toMap()
+    }
+  }
+
+  /** Opens the PDF [id] for the viewer and resolves the size of each page as `{ w, h }`; rejects a protected or damaged file. */
+  @ReactMethod
+  fun openPdf(id: String, promise: Promise) = runPdf(promise) {
+    Arguments.createArray().also { sizes ->
+      pdf.open(id, store.mediaFile(id)).forEach { (w, h) ->
+        sizes.pushMap(Arguments.createMap().apply { putInt("w", w); putInt("h", h) })
+      }
+    }
+  }
+
+  /** Resolves the file URI of page [page] of the open PDF [id], drawn [widthPx] px wide. */
+  @ReactMethod
+  fun renderPdfPage(id: String, page: Int, widthPx: Int, promise: Promise) = runPdf(promise) {
+    "file://${pdf.render(id, page, widthPx).absolutePath}"
+  }
+
+  /** Closes the open PDF and deletes the pages drawn from it. */
+  @ReactMethod
+  fun closePdf(promise: Promise) = runPdf(promise) {
+    pdf.close()
+    null
+  }
+
+  private fun runPdf(promise: Promise, block: () -> Any?) {
+    pdfExecutor.execute {
+      try {
+        promise.resolve(block())
+      } catch (e: Exception) {
+        promise.reject("E_LIBRARY", e)
+      }
     }
   }
 

@@ -12,7 +12,7 @@ Everyday privacy-minded Android users who keep personal photos and videos on the
 
 ## Product Purpose
 
-HushVault is a private vault for photos and videos. It keeps media in app-private storage the system gallery does not index, behind a password or fingerprint lock, and opens it instantly. Success means a user trusts that their private media stays private without having to become an expert.
+HushVault is a private vault for photos, videos and PDFs. It keeps media in app-private storage the system gallery does not index, behind a password or fingerprint lock, and opens it instantly. Success means a user trusts that their private media stays private without having to become an expert.
 
 ## Positioning
 
@@ -21,7 +21,7 @@ No account, no backend, no sign-up. Media stays on the phone behind the app lock
 ## Operating Context
 
 - Android 14 and later.
-- The Android document picker imports photos and videos into app-private storage. Import keeps a copy and does not remove the original from the phone's gallery.
+- The Android document picker imports photos, videos and PDFs into app-private storage. Import keeps a copy and does not remove the original from the phone's gallery.
 - A password creates or unlocks the vault. The recovery key is the only way back if the password is lost.
 - Optional fingerprint unlock sits behind Android Keystore, with the password always available.
 - The app auto-locks after a timeout and when it leaves the foreground; `FLAG_SECURE` blocks screenshots and recent-task previews.

@@ -109,7 +109,7 @@ export function WelcomeScreen({ onOpenExisting, onCreate }: Props) {
           HushVault
         </Text>
         <Text style={styles.tagline}>
-          A private, locked home for your photos and videos.
+          A private, locked home for your photos, videos and PDFs.
         </Text>
       </View>
       <View style={styles.actions}>

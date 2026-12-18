@@ -144,7 +144,7 @@ async function refocus() {
 
 function tiles() {
   return screen
-    .queryAllByLabelText(/^(Photo|Video): /)
+    .queryAllByLabelText(/^(Photo|Video|Document): /)
     .map(tile => tile.props.accessibilityLabel as string);
 }
 
@@ -500,6 +500,21 @@ describe('layout', () => {
     expect(screen.getByText('1:15')).toBeTruthy();
   });
 
+  test('a PDF shows a PDF badge and the Documents filter lists only PDFs', async () => {
+    seedItem({ id: 'p', name: 'p.jpg' });
+    seedItem({
+      id: 'd',
+      name: 'd.pdf',
+      kind: 'document',
+      mimeType: 'application/pdf',
+    });
+    await renderGallery();
+
+    expect(screen.getByText('PDF')).toBeTruthy();
+    await filterBy('Documents');
+    expect(tiles()).toEqual(['Document: d.pdf']);
+  });
+
   test.each([
     [360, 3, 118],
     [360, 4, 88],
@@ -523,11 +538,11 @@ describe('layout', () => {
 
   test('an empty vault offers to add media and a filter with no matches says so', async () => {
     await renderGallery();
-    expect(screen.getByText('No photos or videos yet')).toBeTruthy();
+    expect(screen.getByText('No photos, videos or PDFs yet')).toBeTruthy();
 
     jest.mocked(pickMedia).mockResolvedValueOnce(['content://a']);
     addSource('content://a', { name: 'a.jpg', kind: 'photo', digest: 'da' });
-    await press('Add photos and videos');
+    await press('Add photos, videos and PDFs');
     expect(tiles()).toEqual(['Photo: a.jpg']);
 
     await filterBy('Videos');

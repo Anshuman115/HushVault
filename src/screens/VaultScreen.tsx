@@ -142,7 +142,15 @@ const typeOptions: Array<{ label: string; value: TypeFilter }> = [
   { label: 'All', value: 'all' },
   { label: 'Photos', value: 'photo' },
   { label: 'Videos', value: 'video' },
+  { label: 'Documents', value: 'document' },
 ];
+
+const emptyNouns: Record<TypeFilter, string> = {
+  all: 'items',
+  photo: 'photos',
+  video: 'videos',
+  document: 'documents',
+};
 
 const stateOptions: Array<{ label: string; value: StateFilter }> = [
   { label: 'Any', value: 'any' },
@@ -757,10 +765,10 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
               ListEmptyComponent={
                 scoped.length ? (
                   <EmptyState
-                    icon={view.type === 'video' ? 'video' : 'photo'}
+                    icon={view.type === 'all' ? 'photo' : view.type}
                     title={
                       view.state === 'any'
-                        ? `No ${view.type === 'video' ? 'videos' : 'photos'}`
+                        ? `No ${emptyNouns[view.type]}`
                         : 'No items match'
                     }
                   />
@@ -772,10 +780,10 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
                     title={
                       folder
                         ? 'This folder is empty'
-                        : 'No photos or videos yet'
+                        : 'No photos, videos or PDFs yet'
                     }
                     action={{
-                      label: 'Add photos and videos',
+                      label: 'Add photos, videos and PDFs',
                       onPress: importMedia,
                     }}
                   />

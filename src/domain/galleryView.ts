@@ -1,6 +1,6 @@
 import { GALLERY_SORTS, GallerySort } from './galleryOrder';
 
-export const TYPE_FILTERS = ['all', 'photo', 'video'] as const;
+export const TYPE_FILTERS = ['all', 'photo', 'video', 'document'] as const;
 export type TypeFilter = (typeof TYPE_FILTERS)[number];
 
 export const STATE_FILTERS = [
@@ -43,7 +43,7 @@ export function viewKey(scope: GalleryScope): string {
 }
 
 type Viewable = {
-  kind: 'photo' | 'video';
+  kind: 'photo' | 'video' | 'document';
   state: 'onPhone' | 'uploaded' | 'cloudOnly';
 };
 

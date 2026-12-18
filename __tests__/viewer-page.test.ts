@@ -18,6 +18,12 @@ describe('viewerPage', () => {
     );
   });
 
+  test('a PDF gets the document page, unless it never got a thumbnail', () => {
+    const pdf = { ...photo, kind: 'document' as const };
+    expect(viewerPage(pdf)).toBe('document');
+    expect(viewerPage({ ...pdf, thumbUri: null })).toBe('cantPreview');
+  });
+
   test('a photo that never got a thumbnail cannot be previewed', () => {
     expect(viewerPage({ ...photo, thumbUri: null })).toBe('cantPreview');
   });

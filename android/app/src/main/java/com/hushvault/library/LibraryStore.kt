@@ -375,8 +375,8 @@ class LibraryStore(private val root: File) : CloudLibrary {
   }
 
   /**
-   * Copies the media file of each item of [ids] into Pictures/HushVault (photos) or Movies/HushVault (videos) of the
-   * phone. Items without a local copy are skipped; a cancel takes effect before the next item. Not synchronized: a
+   * Copies the media file of each item of [ids] into Pictures/HushVault (photos), Movies/HushVault (videos) or Documents/HushVault (PDFs) of
+   * the phone. Items without a local copy are skipped; a cancel takes effect before the next item. Not synchronized: a
    * copy of a video is long and must not block the other store calls. MediaProvider gives a display name that already exists in the folder a numbered one, so
    * nothing is overwritten.
    */
@@ -396,16 +396,16 @@ class LibraryStore(private val root: File) : CloudLibrary {
 
   // The row stays pending until the file is complete, and is deleted on failure so no partial file is left.
   private fun exportItem(resolver: ContentResolver, item: StoredItem) {
-    val photo = item.kind == "photo"
-    val collection = if (photo) {
-      MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-    } else {
-      MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
+    val (collection, folder) = when (item.kind) {
+      "photo" -> MediaStore.Images.Media.getContentUri(volume) to "Pictures"
+      "video" -> MediaStore.Video.Media.getContentUri(volume) to "Movies"
+      else -> MediaStore.Files.getContentUri(volume) to "Documents"
     }
     val values = ContentValues().apply {
       put(MediaStore.MediaColumns.DISPLAY_NAME, item.name)
       put(MediaStore.MediaColumns.MIME_TYPE, item.mimeType)
-      put(MediaStore.MediaColumns.RELATIVE_PATH, if (photo) "Pictures/HushVault" else "Movies/HushVault")
+      put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/HushVault")
       put(MediaStore.MediaColumns.IS_PENDING, 1)
     }
     val uri = resolver.insert(collection, values) ?: throw IOException("The phone refused to create the file")
@@ -426,13 +426,8 @@ class LibraryStore(private val root: File) : CloudLibrary {
   @Synchronized
   fun importUri(resolver: ContentResolver, uri: Uri, folderId: String? = null): ImportedItem? {
     val folder = folderId?.let(::findFolder)
-    val mimeType = resolver.getType(uri) ?: return null
-    val kind = when {
-      mimeType.startsWith("image/") -> "photo"
-      mimeType.startsWith("video/") -> "video"
-      else -> return null
-    }
     val name = displayName(resolver, uri)
+    val (kind, mimeType) = mediaKind(resolver.getType(uri) ?: return null, name) ?: return null
     val temp = File(tmpDir, newId())
     try {
       val (digest, size) = copyWithDigest(resolver, uri, temp)
@@ -669,13 +664,14 @@ class LibraryStore(private val root: File) : CloudLibrary {
     return sha.digest().joinToString("") { "%02x".format(it) } to size
   }
 
-  /** The first frame of an image or video as a thumbnail; null when the platform cannot decode the file. */
+  /** The first frame of a video, the first page of a PDF or an image as a thumbnail; null when the platform cannot decode the file. */
   private fun makeThumbnail(file: File, kind: String, mimeType: String): Bitmap? {
     try {
       val size = Size(MAX_THUMB_PX, MAX_THUMB_PX)
       val bitmap = when {
         mimeType == SVG_MIME -> renderSvg(file, MAX_THUMB_PX)
         kind == "photo" -> ThumbnailUtils.createImageThumbnail(file, size, null)
+        kind == "document" -> renderPdfThumbnail(file, MAX_THUMB_PX)
         else -> ThumbnailUtils.createVideoThumbnail(file, size, null)
       }
       // The platform may return a larger bitmap than requested.

@@ -2,17 +2,18 @@ import type { LibraryItem } from '../platform/localLibrary';
 
 export const SVG_MIME = 'image/svg+xml';
 
-export type ViewerPage = 'photo' | 'video' | 'cantPreview';
+export type ViewerPage = 'photo' | 'video' | 'document' | 'cantPreview';
 
 /**
  * The page the viewer opens for an item that is on the phone. A photo without a thumbnail failed to
  * decode at import (damaged or not an image), so it goes straight to the "can't preview" page; the
- * viewer draws an SVG itself, so it needs none. A kind the viewer does not know is not previewed either.
+ * viewer draws an SVG itself, so it needs none. A PDF without a thumbnail is protected or damaged. A kind the viewer does not know is not previewed either.
  */
 export function viewerPage(
   item: Pick<LibraryItem, 'kind' | 'mimeType' | 'thumbUri'>,
 ): ViewerPage {
   if (item.kind === 'video') return 'video';
+  if (item.kind === 'document' && item.thumbUri) return 'document';
   if (item.kind === 'photo' && (item.thumbUri || item.mimeType === SVG_MIME))
     return 'photo';
   return 'cantPreview';

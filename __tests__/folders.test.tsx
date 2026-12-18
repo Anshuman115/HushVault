@@ -421,7 +421,7 @@ describe('inside a folder', () => {
     expect(screen.getByText('This folder is empty')).toBeTruthy();
 
     jest.mocked(pickMedia).mockResolvedValueOnce(['content://a']);
-    await press('Add photos and videos');
+    await press('Add photos, videos and PDFs');
 
     expect(tiles()).toEqual(['Photo: a.jpg']);
     expect(await folderItems('empty')).toEqual(['imported-1']);
@@ -629,7 +629,7 @@ describe('favourites', () => {
     await renderGallery(FAVOURITES);
 
     expect(screen.getByText('No favourites yet')).toBeTruthy();
-    expect(screen.queryByText('Add photos and videos')).toBeNull();
+    expect(screen.queryByText('Add photos, videos and PDFs')).toBeNull();
   });
 
   test('is not a folder: no import, no Folder options, no Remove from folder', async () => {

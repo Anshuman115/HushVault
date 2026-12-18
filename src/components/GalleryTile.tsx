@@ -13,18 +13,22 @@ import { Colors, media, space, typography } from '../theme';
 
 export const TILE_GAP = 2;
 
+const KIND_LABELS = { photo: 'Photo', video: 'Video', document: 'Document' };
+
 /** The props of a tile that come from the item alone. */
 export function itemTileProps(item: LibraryItem) {
   return {
     id: item.id,
-    label: `${item.kind === 'video' ? 'Video' : 'Photo'}: ${item.name}`,
+    label: `${KIND_LABELS[item.kind]}: ${item.name}`,
     kind: item.kind,
     thumbUri: item.thumbUri,
     rotation: item.rotation,
     fetchThumb: needsCloudThumbnail(item),
-    durationMs:
+    badge:
       item.kind === 'video' && item.durationMs !== undefined
-        ? item.durationMs
+        ? formatDuration(item.durationMs)
+        : item.kind === 'document'
+        ? 'PDF'
         : null,
   };
 }
@@ -33,12 +37,13 @@ type Props = {
   id: string;
   /** Read aloud only; tiles show no names. */
   label: string;
-  kind: 'photo' | 'video';
+  kind: LibraryItem['kind'];
   thumbUri: string | null;
   rotation: Rotation;
   /** A Cloud only item without a thumbnail on the phone fetches it from the cloud. */
   fetchThumb: boolean;
-  durationMs: number | null;
+  /** Shown on the tile: a video's length, or PDF. */
+  badge: string | null;
   /** The mark of an item that is not in a running upload. */
   status: ItemStatus | null;
   selecting: boolean;
@@ -57,7 +62,7 @@ export const GalleryTile = memo(function Tile({
   thumbUri,
   rotation,
   fetchThumb,
-  durationMs,
+  badge,
   status,
   selecting,
   selected,
@@ -92,7 +97,13 @@ export const GalleryTile = memo(function Tile({
         ) : (
           <View style={styles.placeholder}>
             <Icon
-              name={kind === 'video' ? 'video' : 'photo'}
+              name={
+                kind === 'video'
+                  ? 'video'
+                  : kind === 'document'
+                  ? 'document'
+                  : 'photo'
+              }
               size={28}
               color={colors.textFaint}
             />
@@ -107,9 +118,7 @@ export const GalleryTile = memo(function Tile({
           ) : null}
         </View>
       ) : null}
-      {durationMs !== null ? (
-        <Text style={styles.duration}>{formatDuration(durationMs)}</Text>
-      ) : null}
+      {badge !== null ? <Text style={styles.duration}>{badge}</Text> : null}
       {selecting ? (
         <View style={styles.check}>
           <CheckMark checked={selected} />
