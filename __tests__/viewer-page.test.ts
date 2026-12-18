@@ -1,4 +1,8 @@
-import { svgSize, viewerPage } from '../src/domain/viewerPage';
+import {
+  svgSize,
+  viewerPage,
+  withoutExternalReferences,
+} from '../src/domain/viewerPage';
 
 const photo = {
   kind: 'photo' as const,
@@ -51,5 +55,38 @@ describe('svgSize', () => {
     expect(svgSize('<svg width="100%" height="100%"/>')).toBeNull();
     expect(svgSize('<svg viewBox="0 0 0 0"/>')).toBeNull();
     expect(svgSize('not an svg')).toBeNull();
+  });
+});
+
+describe('withoutExternalReferences', () => {
+  test('removes href and xlink:href that point outside the document', () => {
+    const xml = [
+      '<svg xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1 1">',
+      '<image href="https://example.com/a.png" width="1" height="1"/>',
+      "<image xlink:href='http://example.com/b.png'/>",
+      '<image href="file:///data/user/0/x.jpg"/>',
+      '<image href=" content://media/1"/>',
+      '<use href="//example.com/s.svg#a"/>',
+      '<feImage href="HTTPS://example.com/c.png"/>',
+      '</svg>',
+    ].join('');
+
+    const clean = withoutExternalReferences(xml);
+
+    expect(clean).not.toMatch(/example\.com|file:|content:/);
+    expect(clean).toContain('<image width="1" height="1"/>');
+  });
+
+  test('keeps references inside the document and data URLs', () => {
+    const xml =
+      '<svg><use href="#a"/><use xlink:href=\'#b\'/><image href="data:image/png;base64,AAAA"/></svg>';
+
+    expect(withoutExternalReferences(xml)).toBe(xml);
+  });
+
+  test('does not touch other attributes that contain href', () => {
+    const xml = '<svg><a data-href="https://example.com"><rect/></a></svg>';
+
+    expect(withoutExternalReferences(xml)).toBe(xml);
   });
 });

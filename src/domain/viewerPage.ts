@@ -36,3 +36,16 @@ export function svgSize(xml: string): { w: number; h: number } | null {
   const h = box?.length === 4 ? box[3] : length('height');
   return w > 0 && h > 0 ? { w, h } : null;
 }
+
+/**
+ * The SVG text without any reference that points outside the document. react-native-svg loads the
+ * `href` of an `<image>` or `<feImage>` from wherever it points (a server, a file), and a vault must
+ * not contact anything when a file is opened. Only `#id` and `data:` references stay.
+ */
+export function withoutExternalReferences(xml: string): string {
+  return xml.replace(
+    /\s(?:xlink:)?href\s*=\s*(?:"\s*([^"]*)"|'\s*([^']*)')/g,
+    (attribute, double?: string, single?: string) =>
+      /^(#|data:)/.test(double ?? single ?? '') ? attribute : '',
+  );
+}

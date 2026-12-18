@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import RNFS from 'react-native-fs';
-import { SVG_MIME } from '../domain/viewerPage';
+import { SVG_MIME, withoutExternalReferences } from '../domain/viewerPage';
 import type { LibraryItem } from '../platform/localLibrary';
 import { ZoomableImage } from './ZoomableImage';
 
@@ -28,7 +28,11 @@ export function PhotoPage({
   const fail = useCallback(() => onFail(item.id), [onFail, item.id]);
 
   useEffect(() => {
-    if (isSvg) RNFS.readFile(item.fileUri, 'utf8').then(setSvg, fail);
+    if (isSvg)
+      RNFS.readFile(item.fileUri, 'utf8').then(
+        xml => setSvg(withoutExternalReferences(xml)),
+        fail,
+      );
   }, [isSvg, item.fileUri, fail]);
 
   if (isSvg && svg === undefined) return null;
