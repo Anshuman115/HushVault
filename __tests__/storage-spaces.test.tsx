@@ -196,6 +196,24 @@ test('a space added on the Add Cloudflare R2 screen is listed when this screen i
   expect(screen.getByText('10.0 GB free')).toBeTruthy();
 });
 
+test('the limit row and the dialog show the exact limit', async () => {
+  cloud.seedSpace({ ...bucket, limitBytes: 1_000_000 });
+  await renderScreen();
+  expect(screen.getByText('Limit 1 MB')).toBeTruthy();
+
+  await press('photos');
+  await press('Change size limit');
+  expect(screen.getByDisplayValue('0.001')).toBeTruthy();
+  await press('Save');
+  expect(screen.getByText('Limit 1 MB')).toBeTruthy();
+});
+
+test('a full space says Full', async () => {
+  cloud.seedSpace({ label: 'one@example.com', freeBytes: 0 });
+  await renderScreen();
+  expect(screen.getByText('Full')).toBeTruthy();
+});
+
 test('only an R2 space shows a limit and offers to change it', async () => {
   cloud.seedSpace({ label: 'one@example.com' });
   cloud.seedSpace(bucket);

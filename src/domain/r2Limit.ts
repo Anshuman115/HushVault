@@ -1,4 +1,4 @@
-import { GB } from './formatBytes';
+import { formatBytes, GB } from './formatBytes';
 
 export const R2_DEFAULT_LIMIT_GB = '10';
 
@@ -10,7 +10,12 @@ export function limitBytesFromGb(text: string): number | null {
   return Number.isFinite(bytes) && bytes > 0 ? bytes : null;
 }
 
-/** The number of GB, as typed in the limit field. */
+/** The exact number of GB, as typed in the limit field. */
 export function gbText(bytes: number) {
-  return String(+(bytes / GB).toFixed(2));
+  return String(bytes / GB);
+}
+
+/** The limit as shown in a row, such as "1 MB" or "12.5 GB". */
+export function limitText(bytes: number) {
+  return formatBytes(bytes).replace('.0 ', ' ');
 }

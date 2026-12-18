@@ -11,7 +11,12 @@ import { TextField } from '../components/TextField';
 import { useToast } from '../components/Toast';
 import { useStyles, useTheme } from '../components/useTheme';
 import { formatFree } from '../domain/formatBytes';
-import { gbText, LIMIT_ERROR, limitBytesFromGb } from '../domain/r2Limit';
+import {
+  gbText,
+  LIMIT_ERROR,
+  limitBytesFromGb,
+  limitText,
+} from '../domain/r2Limit';
 import { RootStackParamList } from '../navigation/types';
 import {
   connectGoogleDrive,
@@ -117,7 +122,7 @@ export function StorageSpacesScreen({
               value={
                 storageSpace.limitBytes === undefined
                   ? undefined
-                  : `Limit ${gbText(storageSpace.limitBytes)} GB`
+                  : `Limit ${limitText(storageSpace.limitBytes)}`
               }
               onPress={() => {
                 setTarget(storageSpace);
