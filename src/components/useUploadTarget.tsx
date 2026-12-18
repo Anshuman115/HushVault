@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { Icon } from './Icon';
+import { SpaceIcon } from './SpaceIcon';
 import { ListRow } from './ListRow';
 import { Sheet } from './Sheet';
 import { SheetTitle } from './SheetTitle';
@@ -53,9 +54,7 @@ export function useUploadTarget() {
       {choice?.spaces.map(storageSpace => (
         <ListRow
           key={storageSpace.key}
-          leading={
-            <Icon name="drive" size={size.icon} color={colors.textMuted} />
-          }
+          leading={<SpaceIcon type={storageSpace.type} />}
           title={storageSpace.label}
           secondary={formatFree(storageSpace.freeBytes)}
           onPress={() => pick(storageSpace.key)}

@@ -33,6 +33,8 @@ export const THEME_MODE_LABELS: Record<ThemeMode, string> = {
 
 export type Preferences = {
   lockTimeoutMs: number;
+  /** Leaving the app locks the vault at once; when off, only the auto-lock timeout and Lock now lock it. */
+  lockWhenLeaving: boolean;
   /** The view of each gallery, by `viewKey`; a gallery without an entry uses `DEFAULT_VIEW`. */
   galleryViews: Record<string, GalleryView>;
   themeMode: ThemeMode;
@@ -46,6 +48,7 @@ export type Preferences = {
 
 export const DEFAULT_PREFERENCES: Preferences = {
   lockTimeoutMs: DEFAULT_LOCK_TIMEOUT_MS,
+  lockWhenLeaving: true,
   galleryViews: {},
   themeMode: 'system',
   galleryColumns: DEFAULT_GALLERY_COLUMNS,
@@ -65,6 +68,7 @@ export function parsePreferences(raw: string | null): Preferences {
       )
         ? (value.lockTimeoutMs as number)
         : DEFAULT_PREFERENCES.lockTimeoutMs,
+      lockWhenLeaving: value.lockWhenLeaving !== false,
       galleryViews: parseViews(value.galleryViews),
       themeMode: THEME_MODES.includes(value.themeMode as ThemeMode)
         ? (value.themeMode as ThemeMode)

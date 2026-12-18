@@ -3,6 +3,7 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from './Button';
 import { ProgressBar } from './ProgressBar';
+import { useLocked } from './useLocked';
 import { useToast } from './Toast';
 import {
   cancelDownload,
@@ -34,6 +35,7 @@ export function CloudOnlyPage({
 }: Props) {
   const insets = useSafeAreaInsets();
   const toast = useToast();
+  const locked = useLocked();
   const [downloading, setDownloading] = useState(false);
   const [progress, setProgress] = useState<DownloadStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,8 +47,8 @@ export function CloudOnlyPage({
     cancelDownload();
   }, []);
 
-  // Leaving the page, the screen or the vault (locking unmounts it) ends the native download.
-  useEffect(() => stop, [active, stop]);
+  // Leaving the page or the screen, or locking the vault, ends the native download.
+  useEffect(() => stop, [active, locked, stop]);
 
   // The download runs in the native module, so progress is read from it.
   useEffect(() => {

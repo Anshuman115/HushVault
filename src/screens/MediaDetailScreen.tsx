@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AppState,
   FlatList,
   Image,
   StatusBar,
@@ -21,6 +22,7 @@ import { Sheet } from '../components/Sheet';
 import { MARKS } from '../components/StatusMark';
 import { useToast } from '../components/Toast';
 import { useAddToFolder } from '../components/useAddToFolder';
+import { useLocked } from '../components/useLocked';
 import { useRunItemAction } from '../components/useRunItemAction';
 import { useUploadTarget } from '../components/useUploadTarget';
 import { ZoomableImage } from '../components/ZoomableImage';
@@ -410,7 +412,11 @@ export function MediaDetailScreen({
 }
 
 function VideoPage({ uri, muted }: { uri: string; muted: boolean }) {
+  const locked = useLocked();
   const [failed, setFailed] = useState(false);
+  // The player's own pause button does not reach the `paused` prop, so it is mirrored here: the video
+  // then stays paused after the app is left or the vault is locked, and plays on only if it was playing.
+  const [paused, setPaused] = useState(false);
   if (failed)
     return (
       <View style={styles.failed}>
@@ -426,7 +432,13 @@ function VideoPage({ uri, muted }: { uri: string; muted: boolean }) {
       style={StyleSheet.absoluteFill}
       controls
       muted={muted}
+      paused={paused || locked}
       resizeMode="contain"
+      onPlaybackStateChanged={({ isPlaying, isSeeking }) => {
+        // Leaving the app or locking pauses the player too; that is not the user's choice.
+        if (!locked && !isSeeking && AppState.currentState === 'active')
+          setPaused(!isPlaying);
+      }}
       onProgress={markActivity}
       onError={() => setFailed(true)}
     />

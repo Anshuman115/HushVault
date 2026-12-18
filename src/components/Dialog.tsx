@@ -1,6 +1,7 @@
 import React, { PropsWithChildren } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button } from './Button';
+import { useLocked } from './useLocked';
 import { useStyles } from './useTheme';
 import { Colors, overlayShadow, radii, space, typography } from '../theme';
 
@@ -28,10 +29,11 @@ export function Dialog({
   children,
 }: Props) {
   const styles = useStyles(makeStyles);
+  const locked = useLocked();
   return (
     <Modal
       transparent
-      visible={visible}
+      visible={visible && !locked}
       animationType="fade"
       onRequestClose={onClose}
       statusBarTranslucent

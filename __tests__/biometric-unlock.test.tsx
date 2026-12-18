@@ -1,4 +1,5 @@
 import React from 'react';
+import { AppState, AppStateStatus } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import * as Keychain from 'react-native-keychain';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
@@ -61,6 +62,41 @@ test('lock screen hides the fingerprint button when biometric unlock is unavaila
     }),
   ).toHaveLength(0);
   expect(renderer.root.findByProps({ children: 'Unlock' })).toBeTruthy();
+});
+
+test('the fingerprint prompt opens once per lock, and only while the app is in front', async () => {
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_, handler) => {
+    const listener = handler as (state: AppStateStatus) => void;
+    listeners.add(listener);
+    return { remove: () => listeners.delete(listener) } as never;
+  });
+  const onBiometric = jest.fn().mockResolvedValue(undefined);
+  const renderer = await renderLocked({
+    onBiometric,
+    biometricAvailable: true,
+  });
+  expect(onBiometric).not.toHaveBeenCalled();
+
+  await ReactTestRenderer.act(async () =>
+    listeners.forEach(listener => listener('active')),
+  );
+  expect(onBiometric).toHaveBeenCalledTimes(1);
+
+  await ReactTestRenderer.act(async () => {
+    listeners.forEach(listener => listener('background'));
+    listeners.forEach(listener => listener('active'));
+  });
+  expect(onBiometric).toHaveBeenCalledTimes(1);
+
+  await ReactTestRenderer.act(async () => {
+    renderer.root
+      .findByProps({ accessibilityLabel: 'Use fingerprint' })
+      .props.onPress();
+  });
+  expect(onBiometric).toHaveBeenCalledTimes(2);
+  expect(renderer.root.findByProps({ children: 'Unlock' })).toBeTruthy();
+  jest.restoreAllMocks();
 });
 
 test('lock screen shows why a biometric unlock failed', async () => {

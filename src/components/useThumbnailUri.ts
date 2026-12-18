@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { loadThumbnail } from '../platform/cloudVault';
+import { useLocked } from './useLocked';
 import type { LibraryItem } from '../platform/localLibrary';
 
 /** A Cloud only item without a thumbnail on the phone fetches it from its connected space. */
@@ -11,17 +12,19 @@ export function needsCloudThumbnail(
 
 /**
  * The thumbnail to show for an item: the one on the phone, or, when `fetchThumb` is set, the one
- * downloaded from the cloud once the view mounts.
+ * downloaded from the cloud once the view mounts. The download needs the unlocked vault, so a tile that is
+ * still empty when the vault unlocks asks again.
  */
 export function useThumbnailUri(
   id: string,
   thumbUri: string | null,
   fetchThumb: boolean,
 ) {
+  const locked = useLocked();
   const [fetchedUri, setFetchedUri] = useState<string | null>(null);
   useEffect(() => {
-    if (!fetchThumb) return;
+    if (!fetchThumb || locked || fetchedUri) return;
     loadThumbnail(id).then(setFetchedUri, () => undefined);
-  }, [fetchThumb, id]);
+  }, [fetchThumb, id, locked, fetchedUri]);
   return thumbUri ?? fetchedUri;
 }

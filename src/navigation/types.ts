@@ -10,11 +10,13 @@ export type RootStackParamList = {
   Search: undefined;
   Settings: undefined;
   StorageSpaces: undefined;
+  AddR2: undefined;
   ChangePassword: undefined;
 };
 
 export type ScreenProps<RouteName extends keyof RootStackParamList> =
   NativeStackScreenProps<RootStackParamList, RouteName> & {
-    session: VaultSession;
+    /** Null while the vault is locked, when only the lock screen can be used. */
+    session: VaultSession | null;
     onLock: () => void;
   };

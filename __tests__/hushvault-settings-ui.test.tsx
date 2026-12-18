@@ -58,6 +58,7 @@ const navigation = {
 
 function Host({ onLock }: { onLock: () => void }) {
   const [timeoutMs, setTimeoutMs] = useState(300000);
+  const [lockWhenLeaving, setLockWhenLeaving] = useState(true);
   return (
     <SafeAreaInsetsContext.Provider
       value={{ top: 24, right: 0, bottom: 24, left: 0 }}
@@ -71,6 +72,8 @@ function Host({ onLock }: { onLock: () => void }) {
             onLock={onLock}
             timeoutMs={timeoutMs}
             onTimeoutChange={setTimeoutMs}
+            lockWhenLeaving={lockWhenLeaving}
+            onLockWhenLeavingChange={setLockWhenLeaving}
           />
         </ToastProvider>
       </ThemeProvider>
@@ -144,18 +147,18 @@ test('Lock now locks the vault', async () => {
 });
 
 test('storage summary shows phone and catalogued space copies', async () => {
-  seedItem({ id: 'phone', name: 'Phone', size: 3 * 1024 * 1024 });
+  seedItem({ id: 'phone', name: 'Phone', size: 3 * 1_000_000 });
   seedItem({
     id: 'uploaded',
     name: 'Uploaded',
-    size: 2 * 1024 * 1024,
+    size: 2 * 1_000_000,
     state: 'uploaded',
     spaceLabel: 'one@example.com',
   });
   seedItem({
     id: 'cloud-only',
     name: 'Cloud only',
-    size: 4 * 1024 * 1024,
+    size: 4 * 1_000_000,
     state: 'cloudOnly',
     spaceLabel: 'one@example.com',
     spaceConnected: false,
@@ -163,7 +166,7 @@ test('storage summary shows phone and catalogued space copies', async () => {
   seedItem({
     id: 'other-space',
     name: 'Other space',
-    size: 1024 * 1024,
+    size: 1_000_000,
     state: 'uploaded',
     spaceLabel: 'two@example.com',
   });
@@ -176,6 +179,29 @@ test('storage summary shows phone and catalogued space copies', async () => {
   expect(screen.getByText('6.0 MB · 2 items')).toBeTruthy();
   expect(screen.getByText('two@example.com')).toBeTruthy();
   expect(screen.getByText('1.0 MB · 1 item')).toBeTruthy();
+});
+
+test('storage summary lists an R2 space by its bucket name', async () => {
+  seedSpace({ label: 'one@example.com' });
+  seedSpace({
+    key: 'r2:acct/photos',
+    type: 'r2',
+    label: 'photos',
+    limitBytes: 10_000_000_000,
+  });
+  seedItem({
+    id: 'in-bucket',
+    name: 'In bucket',
+    size: 2 * 1_000_000,
+    state: 'cloudOnly',
+    spaceLabel: 'photos',
+  });
+
+  await renderSettings();
+
+  expect(screen.getByText('2 connected')).toBeTruthy();
+  expect(screen.getByText('photos')).toBeTruthy();
+  expect(screen.getByText('2.0 MB · 1 item')).toBeTruthy();
 });
 
 test('storage summary shows only the phone row when no copies are in spaces', async () => {

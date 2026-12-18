@@ -6,10 +6,20 @@ import { withSystemDialog } from './systemDialog';
 
 export type StorageSpace = {
   key: string;
-  type: 'gdrive';
+  type: 'gdrive' | 'r2';
   label: string;
   /** Null when the account could not be reached. */
   freeBytes: number | null;
+  /** The size limit of an R2 space; absent for Google Drive. */
+  limitBytes?: number;
+};
+
+export type R2Values = {
+  accountId: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  bucket: string;
+  limitBytes: number;
 };
 
 export type UploadStatus = {
@@ -53,6 +63,8 @@ type NativeCloudVault = {
   loadThumbnail(id: string): Promise<string>;
   listSpaces(): Promise<StorageSpace[]>;
   connectGoogleDrive(): Promise<StorageSpace | null>;
+  connectR2(values: R2Values): Promise<StorageSpace>;
+  setSpaceLimit(spaceKey: string, limitBytes: number): Promise<void>;
   disconnectSpace(spaceKey: string): Promise<void>;
   startUpload(ids: string[], spaceKey: string | null): Promise<void>;
   cancelUpload(): Promise<void>;
@@ -136,6 +148,16 @@ export function listSpaces() {
 /** Resolves the connected space, or null when the user cancelled Google sign-in. */
 export function connectGoogleDrive() {
   return withSystemDialog(() => native.connectGoogleDrive());
+}
+
+/** Checks the keys against the bucket, then resolves the connected space. Rejects with a user-readable message when Cloudflare refuses them. */
+export function connectR2(values: R2Values) {
+  return native.connectR2(values);
+}
+
+/** Sets the size limit of an R2 space, which changes its free space. */
+export function setSpaceLimit(spaceKey: string, limitBytes: number) {
+  return native.setSpaceLimit(spaceKey, limitBytes);
 }
 
 export function disconnectSpace(spaceKey: string) {

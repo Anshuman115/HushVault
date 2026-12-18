@@ -21,7 +21,7 @@ Kotlin compile check, from `android/`: `./gradlew :app:compileDebugKotlin`. Kotl
 - `recovery-unlock.test.ts` covers unlocking with the recovery key and republishing `vault.json`.
 - `vault.test.ts`, `recovery-key.test.ts` and `recovery-key-export.test.ts` cover key wrapping, wrong passwords, tampered envelopes and the recovery key.
 - Lock behavior, lock preferences and gallery ordering have their own unit tests.
-- Kotlin unit tests (`android/app/src/test`): `CloudCryptoTest` (chunked encryption), `CloudEngineTest` with `FakeDrive` and `FakeLibrary` (upload, resume, download, remove, delete, catalog merge), `GoogleDriveSpaceTest` (Drive requests against a mock web server), `GoogleAccountTest`, `SpaceStoreTest`, `LibraryStoreCloudTest` (catalog changes for cloud state) and `VaultKdfTest`.
+- Kotlin unit tests (`android/app/src/test`): `CloudCryptoTest` (chunked encryption), `CloudEngineTest` with `FakeDrive` and `FakeLibrary` (upload, resume, download, remove, delete, catalog merge), `GoogleDriveSpaceTest` (Drive requests against a mock web server), `SigV4Test` (AWS published signing examples), `R2SpaceTest` and `R2CloudEngineTest` with `FakeR2` (S3 requests, multipart upload and resume, listings, key and bucket errors), `GoogleAccountTest`, `SpaceStoreTest`, `LibraryStoreCloudTest` (catalog changes for cloud state) and `VaultKdfTest`.
 
 ## Device-only checks
 

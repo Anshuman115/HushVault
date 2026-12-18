@@ -2,6 +2,7 @@ import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { Image, NativeModules } from 'react-native';
 import { GalleryTile } from '../src/components/GalleryTile';
+import { LockedContext } from '../src/components/useLocked';
 import type { LibraryItem } from '../src/platform/localLibrary';
 import { requestedThumbnails, resetCloud } from './support/fakeCloudVault';
 
@@ -69,6 +70,44 @@ test('items that cannot or need not load a thumbnail make no request', async () 
   await render({ ...item, state: 'onPhone' });
 
   expect(requestedThumbnails()).toEqual([]);
+});
+
+test('a tile that appears while the vault is locked loads its thumbnail after unlock', async () => {
+  const tile = (locked: boolean) => (
+    <LockedContext.Provider value={locked}>
+      <GalleryTile
+        id={item.id}
+        label={item.name}
+        kind={item.kind}
+        rotation={item.rotation}
+        thumbUri={null}
+        fetchThumb
+        durationMs={null}
+        status={null}
+        percent={null}
+        selecting={false}
+        selected={false}
+        edge={100}
+        onPress={jest.fn()}
+        onLongPress={jest.fn()}
+      />
+    </LockedContext.Provider>
+  );
+  let renderer!: ReactTestRenderer.ReactTestRenderer;
+  await act(async () => {
+    renderer = ReactTestRenderer.create(tile(true));
+  });
+  expect(requestedThumbnails()).toEqual([]);
+
+  await act(async () => renderer.update(tile(false)));
+  expect(requestedThumbnails()).toEqual(['one']);
+  expect(renderer.root.findByType(Image).props.source).toEqual({
+    uri: 'file:///library/thumbs/one.jpg',
+  });
+
+  await act(async () => renderer.update(tile(true)));
+  await act(async () => renderer.update(tile(false)));
+  expect(requestedThumbnails()).toEqual(['one']);
 });
 
 describe('thumbnail requests to the native module', () => {

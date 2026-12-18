@@ -15,6 +15,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.uimanager.ViewManager
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.auth.api.signin.GoogleSignInStatusCodes
@@ -180,14 +181,7 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
         } catch (_: Exception) {
           null
         }
-        spaces.pushMap(
-          Arguments.createMap().apply {
-            putString("key", record.info.key)
-            putString("type", record.info.type)
-            putString("label", record.info.label)
-            if (free == null) putNull("freeBytes") else putDouble("freeBytes", free.toDouble())
-          },
-        )
+        spaces.pushMap(spaceMap(record.info, free, record.r2LimitBytes))
       }
       spaces
     }
@@ -215,6 +209,43 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
         .build(),
     )
     activity.startActivityForResult(chooser, PICK_ACCOUNT)
+  }
+
+  /**
+   * [values] holds accountId, accessKeyId, secretAccessKey, bucket and limitBytes. Checks the keys against the bucket,
+   * saves the space and resolves it. Rejects with a message the user can act on when Cloudflare refuses the keys.
+   */
+  @ReactMethod
+  fun connectR2(values: ReadableMap, promise: Promise) {
+    // A new space is merged into the catalog, which an upload in progress would overwrite.
+    if (CloudSession.current != null && UploadState.status.running) {
+      promise.reject("E_CLOUD", "Wait for the upload to finish.")
+      return
+    }
+    val credential = R2Credential(
+      values.getString("accountId")!!,
+      values.getString("accessKeyId")!!,
+      values.getString("secretAccessKey")!!,
+      values.getString("bucket")!!,
+      values.getDouble("limitBytes").toLong(),
+    )
+    run(promise) {
+      R2Space(r2SpaceInfo(credential), "", credential).verify()
+      val record = SpaceRecord(r2SpaceInfo(credential), credential.toJson())
+      saveAndAttach(record)
+      spaceMap(record.info, null, credential.limitBytes)
+    }
+  }
+
+  /** Changes the size limit of the R2 space [spaceKey], and with it the free space placement sees. */
+  @ReactMethod
+  fun setSpaceLimit(spaceKey: String, limitBytes: Double, promise: Promise) {
+    run(promise) {
+      val store = SpaceStore.of(reactApplicationContext)
+      store.add(store.list().first { it.info.key == spaceKey }.withR2Limit(limitBytes.toLong()))
+      CloudSession.current?.dropSharedEngine()
+      null
+    }
   }
 
   @ReactMethod
@@ -391,33 +422,40 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
     executor.execute {
       try {
         val info = fetchGoogleAccount(accessToken)
-        val store = SpaceStore.of(reactApplicationContext)
-        val first = store.list().none { it.info.key == info.key }
-        store.add(SpaceRecord(info, account))
-        // Without a session this is Open existing vault, which has no vault key yet and reads the catalog itself.
-        val session = CloudSession.current
-        session?.dropSharedEngine()
-        if (first && session != null) {
-          try {
-            session.sharedEngine(reactApplicationContext).attach(info.key)
-          } catch (e: Exception) {
-            store.remove(info.key)
-            session.dropSharedEngine()
-            throw e
-          }
-        }
-        finishConnect(
-          Arguments.createMap().apply {
-            putString("key", info.key)
-            putString("type", info.type)
-            putString("label", info.label)
-            putNull("freeBytes")
-          },
-        )
+        saveAndAttach(SpaceRecord(info, account))
+        finishConnect(spaceMap(info, null, null))
       } catch (e: Exception) {
         failConnect(e)
       }
     }
+  }
+
+  /** Saves a verified space and, when it is the first of its kind, merges its catalog into the open vault; a failed attach removes it again. */
+  private fun saveAndAttach(record: SpaceRecord) {
+    val store = SpaceStore.of(reactApplicationContext)
+    val first = store.list().none { it.info.key == record.info.key }
+    store.add(record)
+    // Without a session this is Open existing vault, which has no vault key yet and reads the catalog itself.
+    val session = CloudSession.current
+    session?.dropSharedEngine()
+    if (first && session != null) {
+      try {
+        session.sharedEngine(reactApplicationContext).attach(record.info.key)
+      } catch (e: Exception) {
+        store.remove(record.info.key)
+        session.dropSharedEngine()
+        throw e
+      }
+    }
+  }
+
+  /** A space as the JS side sees it; [limitBytes] is set for an R2 space only. */
+  private fun spaceMap(info: SpaceInfo, freeBytes: Long?, limitBytes: Long?) = Arguments.createMap().apply {
+    putString("key", info.key)
+    putString("type", info.type)
+    putString("label", info.label)
+    if (freeBytes == null) putNull("freeBytes") else putDouble("freeBytes", freeBytes.toDouble())
+    if (limitBytes != null) putDouble("limitBytes", limitBytes.toDouble())
   }
 
   private fun finishConnect(space: Any?) {

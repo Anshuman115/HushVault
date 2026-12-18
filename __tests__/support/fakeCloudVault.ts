@@ -1,6 +1,7 @@
 import type { VaultConfig } from '../../src/crypto/vault';
 import type {
   DownloadStatus,
+  R2Values,
   StorageSpace,
   UploadStatus,
 } from '../../src/platform/cloudVault';
@@ -34,6 +35,7 @@ const idle: UploadStatus = {
 let spaces: StorageSpace[] = [];
 let nextConnect: StorageSpace | null = null;
 let nextConnectError: Error | null = null;
+let r2Connection: R2Values | null = null;
 let status: UploadStatus = idle;
 let queue: string[] = [];
 let uploadTarget: string | null = null;
@@ -59,6 +61,7 @@ export function resetCloud() {
   published = null;
   passwordChange = null;
   nextConnectError = null;
+  r2Connection = null;
   thumbnailRequests = [];
   spaces = [];
   nextConnect = null;
@@ -89,7 +92,12 @@ export function changedPassword() {
   return passwordChange;
 }
 
-/** Makes the next Connect Google Drive fail as an authorization error does. */
+/** What the last connectR2 call received. */
+export function connectedR2() {
+  return r2Connection;
+}
+
+/** Makes the next Connect Google Drive or Connect R2 fail as an authorization error does. */
 export function setNextConnectError(message: string) {
   nextConnectError = new Error(message);
 }
@@ -121,7 +129,7 @@ export function seedSpace(space: Partial<StorageSpace> & { label: string }) {
   spaces.push({
     key: `gdrive:${space.label}`,
     type: 'gdrive',
-    freeBytes: 5 * 1024 * 1024 * 1024,
+    freeBytes: 5 * 1_000_000_000,
     ...space,
   });
 }
@@ -218,6 +226,37 @@ export async function connectGoogleDrive() {
   if (!nextConnect) return null;
   spaces = [...spaces.filter(s => s.key !== nextConnect!.key), nextConnect];
   return nextConnect;
+}
+
+export async function connectR2(values: R2Values) {
+  requireNoUpload();
+  if (nextConnectError) throw nextConnectError;
+  r2Connection = values;
+  const connected: StorageSpace = {
+    key: `r2:${values.accountId}/${values.bucket}`,
+    type: 'r2',
+    label: values.bucket,
+    freeBytes: values.limitBytes,
+    limitBytes: values.limitBytes,
+  };
+  spaces = [...spaces.filter(s => s.key !== connected.key), connected];
+  return connected;
+}
+
+/** Changes the limit and the free space with it, as the native side does. */
+export async function setSpaceLimit(spaceKey: string, limitBytes: number) {
+  spaces = spaces.map(space =>
+    space.key === spaceKey
+      ? {
+          ...space,
+          limitBytes,
+          freeBytes:
+            space.freeBytes === null
+              ? null
+              : space.freeBytes + limitBytes - space.limitBytes!,
+        }
+      : space,
+  );
 }
 
 export async function disconnectSpace(spaceKey: string) {

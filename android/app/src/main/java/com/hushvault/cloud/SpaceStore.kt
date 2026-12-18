@@ -39,9 +39,12 @@ class SpaceStore(private val file: File, private val key: SecretKey) {
     }
   }
 
-  /** Adds [record], replacing the one with the same space key. */
+  /** Adds [record], replacing the one with the same space key in place. */
   @Synchronized
-  fun add(record: SpaceRecord) = write(list().filter { it.info.key != record.info.key } + record)
+  fun add(record: SpaceRecord) {
+    val records = list()
+    write(if (records.any { it.info.key == record.info.key }) records.map { if (it.info.key == record.info.key) record else it } else records + record)
+  }
 
   @Synchronized
   fun remove(spaceKey: String) = write(list().filter { it.info.key != spaceKey })

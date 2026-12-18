@@ -7,6 +7,7 @@ import { createVault, unlockVault } from '../src/crypto/vault';
 import { formatRecoveryKey } from '../src/crypto/recovery';
 import { saveVaultConfig } from '../src/platform/secureConfig';
 import {
+  connectedR2,
   listSpaces,
   openedVault,
   resetCloud,
@@ -89,6 +90,26 @@ async function connect() {
   await press('Connect Google Drive');
 }
 
+const bucketKey = 'r2:acct/photos';
+
+async function connectR2Bucket() {
+  await render();
+  await act(async () => {
+    renderer.root
+      .findAll(
+        node =>
+          node.props.accessibilityRole === 'radio' &&
+          node.findAllByProps({ children: 'Cloudflare R2' }).length > 0,
+      )[0]
+      .props.onPress();
+  });
+  await enter('Account ID', ' acct ');
+  await enter('Access Key ID', 'key-id');
+  await enter('Secret Access Key', 'secret');
+  await enter('Bucket name', 'photos');
+  await press('Connect Cloudflare R2');
+}
+
 async function useRecoveryKey() {
   await act(async () => {
     renderer.root
@@ -111,6 +132,53 @@ test('connecting an account that holds a vault asks for the password', async () 
     renderer.root.findAllByProps({ accessibilityLabel: 'Vault password' })
       .length,
   ).toBeGreaterThan(0);
+});
+
+test('a vault in an R2 bucket asks for the password and unlocks', async () => {
+  const setup = await createVault('old password long');
+  seedVault(bucketKey, JSON.stringify(setup.config));
+
+  await connectR2Bucket();
+
+  expect(connectedR2()).toEqual({
+    accountId: 'acct',
+    accessKeyId: 'key-id',
+    secretAccessKey: 'secret',
+    bucket: 'photos',
+    limitBytes: 10_000_000_000,
+  });
+  expect(has('photos')).toBe(true);
+  await enter('Vault password', 'old password long');
+  await press('Unlock');
+  expect(onOpened.mock.calls[0][0].vaultKey).toEqual(setup.vaultKey);
+  expect(openedVault()!.config).toEqual(setup.config);
+});
+
+test('a bucket without a vault says so and is disconnected', async () => {
+  await connectR2Bucket();
+
+  expect(has('No HushVault vault in this account')).toBe(true);
+  expect(await listSpaces()).toEqual([]);
+});
+
+test('an error from Cloudflare is shown and nothing is connected', async () => {
+  setNextConnectError('Bucket photos was not found.');
+
+  await connectR2Bucket();
+
+  expect(has('Bucket photos was not found.')).toBe(true);
+  expect(await listSpaces()).toEqual([]);
+});
+
+test('going back from a connected R2 bucket disconnects it', async () => {
+  const setup = await createVault('old password long');
+  seedVault(bucketKey, JSON.stringify(setup.config));
+  await connectR2Bucket();
+
+  await press('Back');
+
+  expect(await listSpaces()).toEqual([]);
+  expect(onBack).toHaveBeenCalledTimes(1);
 });
 
 test('an account without a vault says so and is disconnected', async () => {

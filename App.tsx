@@ -8,6 +8,7 @@ import React, {
 import {
   AppState,
   BackHandler,
+  Keyboard,
   Platform,
   StatusBar,
   StyleSheet,
@@ -34,10 +35,12 @@ import { OpenVaultScreen } from './src/screens/OpenVaultScreen';
 import { FingerprintOfferScreen } from './src/screens/FingerprintOfferScreen';
 import { RecoveryKeyScreen } from './src/screens/RecoveryKeyScreen';
 import { StorageSpacesScreen } from './src/screens/StorageSpacesScreen';
+import { AddR2Screen } from './src/screens/AddR2Screen';
 import { ChangePasswordScreen } from './src/screens/ChangePasswordScreen';
 import { BrandMark } from './src/components/BrandMark';
 import { SharedImport } from './src/components/SharedImport';
 import { ThemeProvider } from './src/components/ThemeProvider';
+import { LockedContext } from './src/components/useLocked';
 import { useStyles, useTheme } from './src/components/useTheme';
 import { ToastProvider } from './src/components/Toast';
 import { Colors } from './src/theme';
@@ -89,13 +92,37 @@ function App() {
   const [offerFor, setOfferFor] = useState<VaultSession | null>(null);
   const [opening, setOpening] = useState(false);
   const [locked, setLocked] = useState(false);
+  // Once the vault has been opened the screens stay mounted for the rest of the run; locking covers them.
+  const [everOpened, setEverOpened] = useState(false);
+  if (session && !everOpened) setEverOpened(true);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [lockTimeoutMs, setLockTimeoutMsState] = useState(
     DEFAULT_LOCK_TIMEOUT_MS,
   );
+  const [lockWhenLeaving, setLockWhenLeavingState] = useState(true);
+  // "Immediately" locks on leaving the app, whatever the switch says.
+  const leaveLocks = lockWhenLeaving || lockTimeoutMs === 0;
   const navigationRef = useNavigationContainerRef<RootStackParamList>();
   const lockGate = useRef(createLockGeneration()).current;
   const foreground = useRef(true);
+
+  const refreshBiometricAvailable = useCallback(
+    () =>
+      biometricUnlockIsAvailable()
+        .then(setBiometricAvailable)
+        .catch(() => setBiometricAvailable(false)),
+    [],
+  );
+
+  // The key leaves memory; Settings can have turned biometrics on or off meanwhile, so re-read them.
+  const lock = useCallback(() => {
+    Keyboard.dismiss();
+    lockGate.lock();
+    setLocked(true);
+    setSession(null);
+    setBiometricAvailable(false);
+    refreshBiometricAvailable();
+  }, [lockGate, refreshBiometricAvailable]);
 
   useEffect(() => {
     Promise.all([
@@ -103,29 +130,23 @@ function App() {
         .then(config => setLocked(Boolean(config)))
         .catch(() => undefined),
       loadPreferences()
-        .then(preferences => setLockTimeoutMsState(preferences.lockTimeoutMs))
+        .then(preferences => {
+          setLockTimeoutMsState(preferences.lockTimeoutMs);
+          setLockWhenLeavingState(preferences.lockWhenLeaving);
+        })
         .catch(() => undefined),
       refreshBiometricAvailable(),
     ]).finally(() => setReady(true));
-  }, []);
-
-  function refreshBiometricAvailable() {
-    return biometricUnlockIsAvailable()
-      .then(setBiometricAvailable)
-      .catch(() => setBiometricAvailable(false));
-  }
-
-  // Settings can turn biometrics on or off while unlocked, so re-read when the vault locks.
-  useEffect(() => {
-    if (!session) return undefined;
-    return () => {
-      refreshBiometricAvailable();
-    };
-  }, [session]);
+  }, [refreshBiometricAvailable]);
 
   function setLockTimeoutMs(next: number) {
     setLockTimeoutMsState(next);
     savePreferences({ lockTimeoutMs: next }).catch(() => undefined);
+  }
+
+  function setLockWhenLeaving(next: boolean) {
+    setLockWhenLeavingState(next);
+    savePreferences({ lockWhenLeaving: next }).catch(() => undefined);
   }
 
   useEffect(() => {
@@ -138,25 +159,21 @@ function App() {
   useEffect(() => {
     if (!session) return undefined;
     markActivity();
+    // 0 means "Immediately": lock only on leaving the app, handled below.
+    const idle = () => lockTimeoutMs > 0 && msSinceActivity() >= lockTimeoutMs;
     const timer = setInterval(() => {
-      // 0 means "Immediately": lock only on leaving the app, handled below.
-      if (lockTimeoutMs > 0 && msSinceActivity() >= lockTimeoutMs) {
-        setLocked(true);
-        setSession(null);
-      }
+      if (idle()) lock();
     }, 5000);
+    // Time spent outside the app counts, and the timer may not have run meanwhile, so check on return.
     const state = AppState.addEventListener('change', next => {
-      if (next !== 'active' && !systemDialogIsOpen()) {
-        lockGate.lock();
-        setLocked(true);
-        setSession(null);
-      }
+      if (next === 'active' ? idle() : leaveLocks && !systemDialogIsOpen())
+        lock();
     });
     return () => {
       clearInterval(timer);
       state.remove();
     };
-  }, [session, lockTimeoutMs, lockGate]);
+  }, [session, lockTimeoutMs, leaveLocks, lock]);
 
   useEffect(() => {
     if (!session) return undefined;
@@ -166,11 +183,16 @@ function App() {
     };
   }, [session]);
 
+  // Registered after the navigator's own handler, which would otherwise pop a screen hidden under the lock screen.
   useEffect(() => {
-    if (Platform.OS !== 'android' || !session) return undefined;
+    if (Platform.OS !== 'android' || !everOpened) return undefined;
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
+        if (!session) {
+          BackHandler.exitApp();
+          return true;
+        }
         if (navigationRef.isReady() && navigationRef.canGoBack()) {
           navigationRef.goBack();
           return true;
@@ -179,7 +201,7 @@ function App() {
       },
     );
     return () => subscription.remove();
-  }, [navigationRef, session]);
+  }, [navigationRef, session, everOpened]);
 
   async function create(password: string) {
     setNewVault(await createVaultSession(password));
@@ -227,12 +249,6 @@ function App() {
     await start(next);
   }
 
-  function lock() {
-    lockGate.lock();
-    setLocked(true);
-    setSession(null);
-  }
-
   // The galleries read the library when they open, so showing All items is how shared items appear.
   const showSharedItems = useCallback(() => {
     if (navigationRef.isReady())
@@ -273,103 +289,139 @@ function App() {
               onBack={() => setOpening(false)}
               onOpened={opened}
             />
-          ) : !session && locked ? (
-            <LockedScreen
-              onUnlock={unlock}
-              onBiometric={biometric}
-              onRecovery={recovery}
-              biometricAvailable={biometricAvailable}
-            />
-          ) : !session ? (
-            <WelcomeScreen
-              onOpenExisting={() => setOpening(true)}
-              onCreate={create}
-            />
-          ) : offerFor === session ? (
-            <FingerprintOfferScreen
-              vaultKey={session.vaultKey}
-              onDone={() => setOfferFor(null)}
-            />
           ) : (
-            <NavigationContainer ref={navigationRef} theme={navigationTheme}>
-              <SharedImport onImported={showSharedItems} />
-              <Stack.Navigator screenOptions={{ headerShown: false }}>
-                <Stack.Screen name="Home">
-                  {props => (
-                    <HomeScreen
-                      {...props}
-                      onSearch={() => props.navigation.navigate('Search')}
-                      onSettings={() => props.navigation.navigate('Settings')}
-                      onOpen={scope =>
-                        props.navigation.navigate('Gallery', { scope })
-                      }
+            <LockedContext.Provider value={locked}>
+              {session || everOpened ? (
+                <View
+                  style={styles.root}
+                  importantForAccessibility={
+                    locked ? 'no-hide-descendants' : 'auto'
+                  }
+                >
+                  {session && offerFor === session ? (
+                    <FingerprintOfferScreen
+                      vaultKey={session.vaultKey}
+                      onDone={() => setOfferFor(null)}
                     />
+                  ) : (
+                    <NavigationContainer
+                      ref={navigationRef}
+                      theme={navigationTheme}
+                    >
+                      {session ? (
+                        <SharedImport onImported={showSharedItems} />
+                      ) : null}
+                      <Stack.Navigator screenOptions={{ headerShown: false }}>
+                        <Stack.Screen name="Home">
+                          {props => (
+                            <HomeScreen
+                              {...props}
+                              onSearch={() =>
+                                props.navigation.navigate('Search')
+                              }
+                              onSettings={() =>
+                                props.navigation.navigate('Settings')
+                              }
+                              onOpen={scope =>
+                                props.navigation.navigate('Gallery', {
+                                  scope,
+                                })
+                              }
+                            />
+                          )}
+                        </Stack.Screen>
+                        <Stack.Screen name="Gallery">
+                          {props => (
+                            <VaultScreen
+                              scope={props.route.params.scope}
+                              onBack={props.navigation.goBack}
+                              onOpen={(id, ids) =>
+                                props.navigation.navigate('MediaDetail', {
+                                  id,
+                                  ids,
+                                  folderId:
+                                    props.route.params.scope.kind === 'folder'
+                                      ? props.route.params.scope.id
+                                      : null,
+                                })
+                              }
+                            />
+                          )}
+                        </Stack.Screen>
+                        <Stack.Screen name="MediaDetail">
+                          {props => <MediaDetailScreen {...props} />}
+                        </Stack.Screen>
+                        <Stack.Screen name="Search">
+                          {props => (
+                            <SearchScreen
+                              onBack={props.navigation.goBack}
+                              onOpenFolder={scope =>
+                                props.navigation.navigate('Gallery', {
+                                  scope,
+                                })
+                              }
+                              onOpenItem={(id, ids) =>
+                                props.navigation.navigate('MediaDetail', {
+                                  id,
+                                  ids,
+                                  folderId: null,
+                                })
+                              }
+                            />
+                          )}
+                        </Stack.Screen>
+                        <Stack.Screen name="Settings">
+                          {props => (
+                            <SettingsScreen
+                              {...props}
+                              session={session}
+                              onLock={lock}
+                              timeoutMs={lockTimeoutMs}
+                              onTimeoutChange={setLockTimeoutMs}
+                              lockWhenLeaving={leaveLocks}
+                              onLockWhenLeavingChange={setLockWhenLeaving}
+                            />
+                          )}
+                        </Stack.Screen>
+                        <Stack.Screen name="StorageSpaces">
+                          {props => <StorageSpacesScreen {...props} />}
+                        </Stack.Screen>
+                        <Stack.Screen name="AddR2">
+                          {props => <AddR2Screen {...props} />}
+                        </Stack.Screen>
+                        <Stack.Screen name="ChangePassword">
+                          {props => (
+                            <ChangePasswordScreen
+                              {...props}
+                              onPasswordChanged={config =>
+                                setSession(
+                                  current => current && { ...current, config },
+                                )
+                              }
+                            />
+                          )}
+                        </Stack.Screen>
+                      </Stack.Navigator>
+                    </NavigationContainer>
                   )}
-                </Stack.Screen>
-                <Stack.Screen name="Gallery">
-                  {props => (
-                    <VaultScreen
-                      scope={props.route.params.scope}
-                      onBack={props.navigation.goBack}
-                      onOpen={(id, ids) =>
-                        props.navigation.navigate('MediaDetail', {
-                          id,
-                          ids,
-                          folderId:
-                            props.route.params.scope.kind === 'folder'
-                              ? props.route.params.scope.id
-                              : null,
-                        })
-                      }
-                    />
-                  )}
-                </Stack.Screen>
-                <Stack.Screen name="MediaDetail">
-                  {props => <MediaDetailScreen {...props} />}
-                </Stack.Screen>
-                <Stack.Screen name="Search">
-                  {props => (
-                    <SearchScreen
-                      onBack={props.navigation.goBack}
-                      onOpenFolder={scope =>
-                        props.navigation.navigate('Gallery', { scope })
-                      }
-                      onOpenItem={(id, ids) =>
-                        props.navigation.navigate('MediaDetail', {
-                          id,
-                          ids,
-                          folderId: null,
-                        })
-                      }
-                    />
-                  )}
-                </Stack.Screen>
-                <Stack.Screen name="Settings">
-                  {props => (
-                    <SettingsScreen
-                      {...props}
-                      session={session}
-                      onLock={lock}
-                      timeoutMs={lockTimeoutMs}
-                      onTimeoutChange={setLockTimeoutMs}
-                    />
-                  )}
-                </Stack.Screen>
-                <Stack.Screen name="StorageSpaces">
-                  {props => <StorageSpacesScreen {...props} />}
-                </Stack.Screen>
-                <Stack.Screen name="ChangePassword">
-                  {props => (
-                    <ChangePasswordScreen
-                      {...props}
-                      onPasswordChanged={config =>
-                        setSession({ ...session, config })
-                      }
-                    />
-                  )}
-                </Stack.Screen>
-              </Stack.Navigator>
-            </NavigationContainer>
+                </View>
+              ) : !locked ? (
+                <WelcomeScreen
+                  onOpenExisting={() => setOpening(true)}
+                  onCreate={create}
+                />
+              ) : null}
+              {locked ? (
+                <View style={StyleSheet.absoluteFill}>
+                  <LockedScreen
+                    onUnlock={unlock}
+                    onBiometric={biometric}
+                    onRecovery={recovery}
+                    biometricAvailable={biometricAvailable}
+                  />
+                </View>
+              ) : null}
+            </LockedContext.Provider>
           )}
         </GestureHandlerRootView>
       </ToastProvider>

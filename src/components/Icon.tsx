@@ -29,6 +29,7 @@ export type IconName =
   | 'cloudUpload'
   | 'phoneOff'
   | 'drive'
+  | 'bucket'
   | 'folder'
   | 'folderPlus'
   | 'folderMinus'
@@ -281,6 +282,18 @@ export function Icon({
       ) : null}
       {name === 'filter' ? (
         <Path d="M4 5.5h16l-6.2 7.2V18l-3.6 1.8v-7.1z" {...common} />
+      ) : null}
+      {name === 'bucket' ? (
+        <>
+          <Path
+            d="M4.5 6.5 6.6 19a1.5 1.5 0 0 0 1.5 1.3h7.8a1.5 1.5 0 0 0 1.5-1.3l2.1-12.5"
+            {...common}
+          />
+          <Path
+            d="M4.5 6.5a7.5 2.5 0 0 0 15 0 7.5 2.5 0 0 0-15 0z"
+            {...common}
+          />
+        </>
       ) : null}
       {name === 'drive' ? (
         <>

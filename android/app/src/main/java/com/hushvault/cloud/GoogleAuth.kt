@@ -21,7 +21,3 @@ object GoogleAuth {
     return result.accessToken!!
   }
 }
-
-/** An empty [vaultId] opens the account only to look for its vaults. */
-fun openSpace(context: Context, record: SpaceRecord, vaultId: String): StorageSpace =
-  GoogleDriveSpace(record.info, vaultId, { GoogleAuth.accessToken(context, record.credential) })

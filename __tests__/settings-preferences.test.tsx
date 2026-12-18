@@ -91,3 +91,24 @@ test('the stored theme applies when the app starts', async () => {
   await openSettings();
   await waitFor(() => expect(screen.getByText('Dark')).toBeTruthy());
 });
+
+const leavingSwitch = () =>
+  screen.getByRole('switch', { name: 'Lock when leaving the app' });
+
+test('the Lock when leaving the app switch is saved and read back', async () => {
+  await openSettings();
+  expect(screen.getByText(/stays open while you use other apps/)).toBeTruthy();
+  expect(leavingSwitch()).toBeChecked();
+
+  fireEvent.press(leavingSwitch());
+  await waitFor(() =>
+    expect(JSON.parse(mockPreferencesFile!).lockWhenLeaving).toBe(false),
+  );
+  expect(leavingSwitch()).not.toBeChecked();
+});
+
+test('a stored Lock when leaving the app choice applies when the app starts', async () => {
+  mockPreferencesFile = JSON.stringify({ lockWhenLeaving: false });
+  await openSettings();
+  await waitFor(() => expect(leavingSwitch()).not.toBeChecked());
+});

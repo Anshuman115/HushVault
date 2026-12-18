@@ -581,8 +581,8 @@ describe('selection', () => {
   });
 
   test('the bar shows the count and the total size, and follows every toggle and Select all', async () => {
-    seedItem({ id: 'm1', name: 'm1.jpg', size: 1024 * 1024 });
-    seedItem({ id: 'm2', name: 'm2.jpg', size: 1.5 * 1024 * 1024 });
+    seedItem({ id: 'm1', name: 'm1.jpg', size: 1_000_000 });
+    seedItem({ id: 'm2', name: 'm2.jpg', size: 1.5 * 1_000_000 });
     await renderGallery();
 
     await longPress('Photo: m1.jpg');
@@ -982,7 +982,7 @@ describe('upload', () => {
 
   test('with two storage spaces Upload asks where and the chosen account receives the items', async () => {
     cloud.seedSpace({ label: 'one@example.com' });
-    cloud.seedSpace({ label: 'two@example.com', freeBytes: 2 * 1024 ** 3 });
+    cloud.seedSpace({ label: 'two@example.com', freeBytes: 2 * 1_000_000_000 });
     await renderGallery();
     await longPress('Photo: a.jpg');
 
