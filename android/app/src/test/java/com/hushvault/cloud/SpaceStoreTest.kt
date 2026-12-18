@@ -38,6 +38,16 @@ class SpaceStoreTest {
   }
 
   @Test
+  fun replacingARecordKeepsItsPosition() {
+    val store = SpaceStore(file, key)
+    store.add(record("1"))
+    store.add(record("2"))
+    store.add(record("1", "new@example.com"))
+
+    assertEquals(listOf(record("1", "new@example.com"), record("2")), store.list())
+  }
+
+  @Test
   fun removeDropsOnlyThatSpace() {
     val store = SpaceStore(file, key)
     store.add(record("1"))
