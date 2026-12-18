@@ -125,6 +125,21 @@ data class StoredCatalog(
 )
 
 /**
+ * What one catalog save changed in what the screens show. [changed] holds the new items and those whose shown fields
+ * differ, [removed] the ids that are gone. [order] is set when the custom order is not the old one without the removed
+ * items plus the new ones at the end, and [folders] when the folders changed. [catalog] is the catalog after the save and
+ * [version] counts saves, so a reader can tell which of two views of the library is newer.
+ */
+data class LibraryChange(
+  val version: Long,
+  val catalog: StoredCatalog,
+  val changed: List<StoredItem>,
+  val removed: List<String>,
+  val order: List<String>?,
+  val folders: List<CatalogFolder>?,
+)
+
+/**
  * Owns the library folder and is the phone side of the cloud engine. Public calls are synchronized
  * because the upload job and the React module share one instance.
  * catalog.json is the commit point: an item exists only once it is in the catalog.
@@ -135,10 +150,19 @@ class LibraryStore(private val root: File) : CloudLibrary {
   private val tmpDir = File(root, "tmp")
   private val catalogFile = File(root, "catalog.json")
   private val random = SecureRandom()
+  private var version = 0L
 
   @Volatile
   var catalog: StoredCatalog
     private set
+
+  /** Called, under the store's lock and so in save order, after every save that changes what the screens show. */
+  @Volatile
+  var onChange: ((LibraryChange) -> Unit)? = null
+
+  /** The catalog with the [LibraryChange.version] it has. */
+  @Synchronized
+  fun snapshot() = version to catalog
 
   init {
     listOf(mediaDir, thumbsDir, tmpDir).forEach { it.mkdirs() }
@@ -561,7 +585,36 @@ class LibraryStore(private val root: File) : CloudLibrary {
       StandardCopyOption.ATOMIC_MOVE,
       StandardCopyOption.REPLACE_EXISTING,
     )
+    val previous = catalog
     catalog = next
+    version += 1
+    // The save is done; a screen that misses its change is only stale, so a failing listener must not fail the save.
+    onChange?.let { listener -> runCatching { change(previous, next)?.let(listener) } }
+  }
+
+  /** Null when the save changed nothing the screens show; the pending upload session is not shown. */
+  private fun change(previous: StoredCatalog, next: StoredCatalog): LibraryChange? {
+    val before = previous.items.associateBy { it.id }
+    val after = next.items.mapTo(HashSet()) { it.id }
+    // The items of a space that is new or has a new label show it.
+    val relabelled = (next.spaces - previous.spaces.toSet()).map { it.key }.toSet()
+    val changed = next.items.filter {
+      val old = before[it.id]
+      old == null || (old !== it && old.copy(pending = it.pending) != it) || it.spaceKey in relabelled
+    }
+    val removed = before.keys.filter { it !in after }
+    val newIds = changed.filter { it.id !in before }.map { it.id }
+    val order = next.order.takeIf { it != previous.order.filter { id -> id in after } + newIds }
+    val folders = next.folders.takeIf { it != previous.folders }
+    if (changed.isEmpty() && removed.isEmpty() && order == null && folders == null) return null
+    return LibraryChange(version, next, changed, removed, order, folders)
+  }
+
+  /** The connected storage spaces changed, which changes how the items in the cloud show. */
+  @Synchronized
+  fun spacesChanged() {
+    version += 1
+    onChange?.invoke(LibraryChange(version, catalog, catalog.items.filter { it.spaceKey != null }, emptyList(), null, null))
   }
 
   private fun newId(): String {

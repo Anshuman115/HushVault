@@ -254,6 +254,7 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
       check(!UploadState.status.running) { "Wait for the upload to finish." }
       SpaceStore.of(reactApplicationContext).remove(spaceKey)
       CloudSession.current?.dropSharedEngine()
+      LibraryStore.of(reactApplicationContext).spacesChanged()
       null
     }
   }
@@ -446,6 +447,7 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
         session.dropSharedEngine()
         throw e
       }
+      LibraryStore.of(reactApplicationContext).spacesChanged()
     }
   }
 

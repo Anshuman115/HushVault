@@ -13,6 +13,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.ViewManager
@@ -22,6 +23,9 @@ import java.util.concurrent.Executors
 
 private const val DELETE_ORIGINALS = 7201
 
+/** The event that carries a [LibraryChange] to JS. */
+private const val LIBRARY_CHANGED = "HushVaultLibraryChanged"
+
 /** The delete request Android is asking the user to confirm; the counts are what the result reports. */
 private class PendingDelete(val promise: Promise, val deleted: Int, val notDeleted: Int)
 
@@ -30,7 +34,8 @@ class LocalLibraryModule(
 ) : ReactContextBaseJavaModule(context) {
   // Store calls block on file work, so they stay off the bridge thread.
   private val executor = Executors.newSingleThreadExecutor()
-  private val store by lazy { LibraryStore.of(context) }
+  private val lazyStore = lazy { LibraryStore.of(context).also { it.onChange = ::emitChange } }
+  private val store get() = lazyStore.value
 
   @Volatile
   private var pendingDelete: PendingDelete? = null
@@ -59,6 +64,7 @@ class LocalLibraryModule(
 
   override fun invalidate() {
     SharedMedia.onShared = null
+    if (lazyStore.isInitialized()) store.onChange = null
     reactApplicationContext.removeActivityEventListener(activityListener)
     executor.shutdown()
   }
@@ -133,21 +139,38 @@ class LocalLibraryModule(
   @ReactMethod
   fun list(promise: Promise) {
     run(promise) {
-      val connected = SpaceStore.of(reactApplicationContext).list().map { it.info.key }.toSet()
-      val catalog = store.catalog
-      val items = Arguments.createArray()
-      catalog.items.forEach { items.pushMap(it.toMap(catalog, connected)) }
-      val order = Arguments.createArray()
-      catalog.order.forEach { order.pushString(it) }
-      val folders = Arguments.createArray()
-      catalog.folders.forEach { folders.pushMap(it.toMap()) }
+      val (version, catalog) = store.snapshot()
       Arguments.createMap().apply {
-        putArray("items", items)
-        putArray("order", order)
-        putArray("folders", folders)
+        putDouble("version", version.toDouble())
+        putArray("items", itemMaps(catalog.items, catalog))
+        putArray("order", Arguments.fromList(catalog.order))
+        putArray("folders", folderMaps(catalog.folders))
       }
     }
   }
+
+  // Runs on the thread that saved, which holds the store's lock, so events arrive in save order.
+  private fun emitChange(change: LibraryChange) {
+    // The upload job can save while the app has no JS context; the next load reads the library.
+    if (!reactApplicationContext.hasActiveReactInstance()) return
+    val event = Arguments.createMap().apply {
+      putDouble("version", change.version.toDouble())
+      putArray("items", itemMaps(change.changed, change.catalog))
+      putArray("removed", Arguments.fromList(change.removed))
+      change.order?.let { putArray("order", Arguments.fromList(it)) }
+      change.folders?.let { putArray("folders", folderMaps(it)) }
+    }
+    reactApplicationContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(LIBRARY_CHANGED, event)
+  }
+
+  private fun itemMaps(items: List<StoredItem>, catalog: StoredCatalog): WritableArray {
+    // Reading the connected spaces opens the keystore, so it is skipped when no item is in the cloud.
+    val connected = if (items.any { it.spaceKey != null }) SpaceStore.of(reactApplicationContext).list().map { it.info.key }.toSet() else emptySet()
+    return Arguments.createArray().also { array -> items.forEach { array.pushMap(it.toMap(catalog, connected)) } }
+  }
+
+  private fun folderMaps(folders: List<CatalogFolder>): WritableArray =
+    Arguments.createArray().also { array -> folders.forEach { array.pushMap(it.toMap()) } }
 
   @ReactMethod
   fun setFavourite(id: String, favourite: Boolean, promise: Promise) = run(promise) {
