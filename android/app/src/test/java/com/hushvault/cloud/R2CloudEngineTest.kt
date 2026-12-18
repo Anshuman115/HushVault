@@ -64,6 +64,56 @@ class R2CloudEngineTest {
   }
 
   @Test
+  fun manyPhotosUploadAtOnceAndEveryOneIsInTheCatalogAndTheBucket() {
+    val ids = (1..8).map { itemId("p$it") }
+    ids.forEach { library.addItem(it, "$it.jpg", bytes(2000, it.hashCode().toLong()), thumb = bytes(200, 5)) }
+
+    val result = engine(r2.space(VAULT)).upload(ids.toSet(), { false }, { _, _, _ -> })
+
+    assertEquals(ids, result.uploaded)
+    for (id in ids) {
+      assertNotNull(r2.file(VAULT, "items/$id.enc"))
+      assertNotNull(r2.file(VAULT, "thumbs/$id.enc"))
+    }
+    assertEquals(ids, CloudCatalog.parse(CloudCrypto.decryptCatalog(key, VAULT, r2.file(VAULT, "catalog.enc")!!)).items.map { it.id })
+    assertTrue(r2.requests.none { it.method == "POST" })
+  }
+
+  @Test
+  fun removeFromCloudDeletesEveryThumbnailInOneRequestThenEveryMedia() {
+    val ids = (1..5).map { itemId("p$it") }
+    ids.forEach { library.addItem(it, "$it.jpg", bytes(100), thumb = bytes(50)) }
+    val engine = engine(r2.space(VAULT))
+    engine.upload(ids.toSet(), { false }, { _, _, _ -> })
+
+    val result = engine.removeFromCloud(ids)
+
+    assertEquals(RemovalResult(ids, emptyList(), emptyList()), result)
+    assertEquals(listOf(5, 5), r2.deletedKeyCounts())
+    assertEquals(setOf("HushVault/$VAULT/catalog.enc", "HushVault/$VAULT/vault.json"), r2.objects.keys)
+    assertTrue(library.items.all { it.spaceKey == null })
+  }
+
+  @Test
+  fun aThumbnailTheBucketRefusesToDeleteKeepsThatItemsMediaAndTheOthersAreRemoved() {
+    val ids = (1..3).map { itemId("p$it") }
+    ids.forEach { library.addItem(it, "$it.jpg", bytes(100), thumb = bytes(50)) }
+    val engine = engine(r2.space(VAULT))
+    engine.upload(ids.toSet(), { false }, { _, _, _ -> })
+    r2.refuseDelete = { it.endsWith("/thumbs/${ids[1]}.enc") }
+
+    val result = engine.removeFromCloud(ids)
+
+    assertEquals(listOf(ids[0], ids[2]), result.done)
+    assertEquals(listOf(ids[1]), result.failed.map { it.id })
+    assertTrue(result.failed.single().reason.contains("AccessDenied"))
+    assertNotNull(r2.file(VAULT, "items/${ids[1]}.enc"))
+    assertNull(r2.file(VAULT, "items/${ids[0]}.enc"))
+    assertEquals("r2:account/vault-bucket", library.items.first { it.id == ids[1] }.spaceKey)
+    assertEquals(listOf(ids[1]), CloudCatalog.parse(CloudCrypto.decryptCatalog(key, VAULT, r2.file(VAULT, "catalog.enc")!!)).items.map { it.id })
+  }
+
+  @Test
   fun stoppedMultipartUploadResumesThroughTheEngineWithoutResendingTheFirstPart() {
     val original = bytes(9 * MIB.toInt())
     library.addItem(itemId("a"), "a.mp4", original)

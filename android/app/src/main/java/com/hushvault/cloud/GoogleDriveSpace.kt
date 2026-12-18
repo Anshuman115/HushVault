@@ -3,8 +3,11 @@ package com.hushvault.cloud
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONArray
@@ -13,10 +16,19 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 private const val FOLDER_MIME = "application/vnd.google-apps.folder"
 private const val SLICE_UNIT = 256 * 1024
+private const val DELETE_PARALLEL = 4
+
+// Drive recommends multipart uploads for files of 5 MB or less.
+private const val MULTIPART_MAX = 5_000_000
 private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+private val BINARY = "application/octet-stream".toMediaType()
+private val RELATED = "multipart/related".toMediaType()
 
 /** One client, so every Drive and account call shares its connection pool and threads. */
 val sharedHttpClient = OkHttpClient()
@@ -24,7 +36,8 @@ val sharedHttpClient = OkHttpClient()
 /**
  * Google Drive v3 with the drive.file scope. Files live in ordinary Drive folders
  * `HushVault/<vaultId>/...`. Folder and file ids are cached, and an existing file is updated by id.
- * [chunkSize] is the upload slice and must be a multiple of 256 KiB.
+ * [chunkSize] is the upload slice and must be a multiple of 256 KiB. A file of at most one slice (and 5 MB)
+ * is sent in one multipart request; a larger one in a resumable session. Safe for concurrent calls.
  */
 class GoogleDriveSpace(
   override val info: SpaceInfo,
@@ -34,8 +47,9 @@ class GoogleDriveSpace(
   private val baseUrl: String = "https://www.googleapis.com",
   private val chunkSize: Int = 8 * 1024 * 1024,
 ) : StorageSpace {
+  // Read and written only by the synchronized [folder], so two uploads never create the same folder twice.
   private val folders = HashMap<String, String>()
-  private val files = HashMap<String, String>()
+  private val files = ConcurrentHashMap<String, String>()
 
   init {
     require(chunkSize % SLICE_UNIT == 0) { "Drive upload slices must be multiples of 256 KiB" }
@@ -48,9 +62,13 @@ class GoogleDriveSpace(
     return if (quota.has("limit")) quota.getString("limit").toLong() - quota.getString("usage").toLong() else Long.MAX_VALUE
   }
 
-  override fun put(path: String, file: File, resume: UploadSession?, onProgress: (UploadSession) -> Unit) {
+  override fun put(path: String, file: File, resume: UploadSession?, isNew: Boolean, onProgress: (UploadSession) -> Unit) {
     val total = file.length()
-    var session = resume ?: startSession(path, total).also(onProgress)
+    if (resume == null && total <= minOf(chunkSize, MULTIPART_MAX)) {
+      putOnce(path, file, isNew)
+      return
+    }
+    var session = resume ?: startSession(path, total, isNew).also(onProgress)
     val buffer = ByteArray(minOf(chunkSize.toLong(), total).toInt())
     RandomAccessFile(file, "r").use { source ->
       while (true) {
@@ -88,7 +106,23 @@ class GoogleDriveSpace(
     }
   }
 
-  override fun delete(path: String) {
+  override fun delete(paths: List<String>): Map<String, IOException> {
+    val workers = Executors.newFixedThreadPool(DELETE_PARALLEL)
+    try {
+      val outcomes = workers.invokeAll(paths.map { path -> Callable { runCatching { deleteOne(path) } } })
+      val failures = LinkedHashMap<String, IOException>()
+      for ((path, outcome) in paths.zip(outcomes)) {
+        val error = outcome.get().exceptionOrNull() ?: continue
+        if (error !is IOException) throw error
+        failures[path] = error
+      }
+      return failures
+    } finally {
+      workers.shutdown()
+    }
+  }
+
+  private fun deleteOne(path: String) {
     val id = fileId(path) ?: return
     call(Request.Builder().url(api("/drive/v3/files/$id")).delete()).use { check(it) }
     files.remove(path)
@@ -124,26 +158,43 @@ class GoogleDriveSpace(
     return names
   }
 
-  /** Returns the resumable session URL; the file is created or updated when the last slice lands. */
-  private fun startSession(path: String, total: Long): UploadSession {
-    val parent = folder(path.substringBeforeLast('/', ""), create = true)!!
-    val id = fileId(path)
-    val request = if (id == null) {
-      val metadata = JSONObject().put("name", path.substringAfterLast('/')).put("parents", JSONArray().put(parent))
-      Request.Builder()
-        .url(api("/upload/drive/v3/files", "uploadType" to "resumable", "fields" to "id"))
-        .post(metadata.toString().toRequestBody(JSON_TYPE))
-    } else {
-      Request.Builder()
-        .url(api("/upload/drive/v3/files/$id", "uploadType" to "resumable", "fields" to "id"))
-        .patch("{}".toRequestBody(JSON_TYPE))
+  /** Sends metadata and bytes in one request, creating the file or updating it by id. */
+  private fun putOnce(path: String, file: File, isNew: Boolean) {
+    val request = uploadRequest(path, isNew, "multipart") { metadata ->
+      MultipartBody.Builder().setType(RELATED).addPart(metadata).addPart(file.asRequestBody(BINARY)).build()
     }
-    call(request.header("X-Upload-Content-Length", total.toString())).use {
+    call(request).use {
+      check(it)
+      files[path] = JSONObject(it.body!!.string()).getString("id")
+    }
+  }
+
+  /** Returns the resumable session URL; the file is created or updated when the last slice lands. */
+  private fun startSession(path: String, total: Long, isNew: Boolean): UploadSession {
+    val request = uploadRequest(path, isNew, "resumable") { it }.header("X-Upload-Content-Length", total.toString())
+    call(request).use {
       check(it)
       return UploadSession(it.header("Location")!!, 0)
     }
   }
 
+  /**
+   * A create request for [path], or an update by id when the file exists; [isNew] skips the lookup.
+   * [body] builds the request body around the JSON metadata.
+   */
+  private fun uploadRequest(path: String, isNew: Boolean, uploadType: String, body: (metadata: RequestBody) -> RequestBody): Request.Builder {
+    val id = if (isNew) null else fileId(path)
+    val metadata = JSONObject()
+    if (id == null) {
+      val parent = folder(path.substringBeforeLast('/', ""), create = true)!!
+      metadata.put("name", path.substringAfterLast('/')).put("parents", JSONArray().put(parent))
+    }
+    val request = Request.Builder().url(api("/upload/drive/v3/files" + (id?.let { "/$it" } ?: ""), "uploadType" to uploadType, "fields" to "id"))
+    val content = body(metadata.toString().toRequestBody(JSON_TYPE))
+    return if (id == null) request.post(content) else request.patch(content)
+  }
+
+  @Synchronized
   private fun folder(dir: String, create: Boolean): String? {
     var parent = "root"
     var key = ""

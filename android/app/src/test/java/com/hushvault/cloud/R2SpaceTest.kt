@@ -135,15 +135,47 @@ class R2SpaceTest {
   }
 
   @Test
-  fun deleteRemovesTheObjectAndAMissingKeyIsIgnored() {
+  fun deleteRemovesTheObjectsInOneRequestAndAMissingKeyIsIgnored() {
     val space = r2.space("vault")
     space.put("items/a.enc", fileOf(10))
-    space.delete("items/a.enc")
-    space.delete("items/a.enc")
+    space.put("items/b.enc", fileOf(10))
+
+    assertEquals(emptyMap<String, IOException>(), space.delete(listOf("items/a.enc", "items/b.enc", "items/missing.enc")))
 
     assertNull(r2.file("vault", "items/a.enc"))
-    r2.fail = { it.method == "DELETE" }
-    assertThrows(IOException::class.java) { space.delete("items/a.enc") }
+    assertNull(r2.file("vault", "items/b.enc"))
+    val request = r2.deleteRequests().single()
+    assertEquals("/vault-bucket?delete=", request.path)
+    assertTrue(request.getHeader("Authorization")!!.contains("SignedHeaders=content-md5;host;x-amz-content-sha256;x-amz-date"))
+    assertEquals(emptyMap<String, IOException>(), space.delete(emptyList()))
+    assertEquals(1, r2.deleteRequests().size)
+  }
+
+  @Test
+  fun deleteSendsAThousandKeysAtATimeAndNamesEachKeyTheAnswerRefuses() {
+    for (i in 1..2050) r2.objects["HushVault/vault/items/$i.enc"] = ByteArray(1)
+    r2.refuseDelete = { it.endsWith("/items/7.enc") }
+
+    val failures = r2.space("vault").delete((1..2050).map { "items/$it.enc" })
+
+    assertEquals(listOf(1000, 1000, 50), r2.deletedKeyCounts())
+    assertEquals(setOf("items/7.enc"), failures.keys)
+    assertTrue(failures.getValue("items/7.enc").message!!.contains("AccessDenied"))
+    assertEquals(setOf("HushVault/vault/items/7.enc"), r2.objects.keys)
+  }
+
+  @Test
+  fun aDeleteRequestThatFailsAsAWholeFailsEveryPathInIt() {
+    val space = r2.space("vault")
+    space.put("items/a.enc", fileOf(10))
+    space.put("items/b.enc", fileOf(10))
+    r2.fail = { it.method == "POST" }
+
+    val failures = space.delete(listOf("items/a.enc", "items/b.enc"))
+
+    assertEquals(setOf("items/a.enc", "items/b.enc"), failures.keys)
+    assertTrue(failures.values.all { it.message!!.startsWith("R2 request failed with 500") })
+    assertEquals(setOf("HushVault/vault/items/a.enc", "HushVault/vault/items/b.enc"), r2.objects.keys)
   }
 
   @Test

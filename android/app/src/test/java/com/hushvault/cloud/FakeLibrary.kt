@@ -5,7 +5,7 @@ import java.security.MessageDigest
 
 fun sha256Hex(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-/** In-memory [CloudLibrary]; items are plain files under [dir]. */
+/** In-memory [CloudLibrary]; items are plain files under [dir]. The calls an upload's worker threads make are synchronized. */
 class FakeLibrary(private val dir: File) : CloudLibrary {
   var rev = 0L
   var publishedRev = 0L
@@ -23,19 +23,22 @@ class FakeLibrary(private val dir: File) : CloudLibrary {
     mimeType: String = "image/jpeg",
     thumb: ByteArray? = null,
     declaredSize: Long = bytes.size.toLong(),
+    kind: String = "photo",
   ) {
     mediaFile(id).writeBytes(bytes)
     thumb?.let { thumbFile(id).writeBytes(it) }
-    items += CatalogItem(id, name, "photo", mimeType, declaredSize, "2024-05-01T10:00:00Z", null, null, sha256Hex(bytes))
+    items += CatalogItem(id, name, kind, mimeType, declaredSize, "2024-05-01T10:00:00Z", null, null, sha256Hex(bytes))
     order += id
   }
 
   /** A folder edit, which raises the rev like the real library does. */
+  @Synchronized
   fun editFolders(change: (List<CatalogFolder>) -> List<CatalogFolder>) {
     folders = change(folders)
     rev += 1
   }
 
+  @Synchronized
   override fun state() = CloudState(rev, publishedRev, spaces, items.toList(), order.toList(), pending.toMap(), folders)
 
   override fun mediaFile(id: String) = File(dir, "$id.media")
@@ -44,6 +47,7 @@ class FakeLibrary(private val dir: File) : CloudLibrary {
 
   override fun hasLocalCopy(id: String) = mediaFile(id).exists()
 
+  @Synchronized
   override fun savePending(id: String, pending: Pending) {
     this.pending[id] = pending
   }

@@ -27,7 +27,7 @@ OAuth access is limited to the Google `drive.file` scope: HushVault reaches only
 
 A Cloudflare R2 space is reached with an access key pair that the user pastes in. Cloudflare sees the account, the bucket, the `HushVault/<vaultId>/` object names, the sizes and times of the encrypted objects, and `vault.json`; names, types and sizes of media stay inside the encrypted payloads and no object carries custom metadata. The secret access key is stored only in the Keystore-sealed space file, is never logged, and signs requests without being sent. The token should be limited to the one bucket with Object Read & Write, so a leaked key reaches nothing else in the Cloudflare account.
 
-Remove from cloud and Delete from both send delete requests to Drive for the encrypted item and its thumbnail, and the catalog is rewritten without the item. Copies that Google keeps on its side are outside HushVault's control.
+Remove from cloud and Delete from both send delete requests to Drive or R2 for the encrypted item and its thumbnail, and the catalog is rewritten without the item. Copies that Google keeps on its side are outside HushVault's control.
 
 ## Key storage
 
