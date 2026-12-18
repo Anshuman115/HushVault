@@ -6,7 +6,7 @@ import { FormError } from '../components/FormError';
 import { PasswordField } from '../components/PasswordField';
 import { ScrollPage } from '../components/ScrollPage';
 import { useToast } from '../components/Toast';
-import type { VaultConfig } from '../crypto/vault';
+import { PASSWORD_NOT_ACCEPTED, type VaultConfig } from '../crypto/vault';
 import { newPasswordError } from '../domain/newPassword';
 import { changeVaultPassword } from '../domain/vaultSession';
 import type { RootStackParamList } from '../navigation/types';
@@ -55,7 +55,10 @@ export function ChangePasswordScreen({
       toast('Password changed');
       navigation.goBack();
     } catch (error) {
-      setFormError(errorText(error, 'Please try again.'));
+      const message = errorText(error, 'Please try again.');
+      (message === PASSWORD_NOT_ACCEPTED ? setCurrentError : setFormError)(
+        message,
+      );
       setBusy(false);
     }
   }
@@ -70,6 +73,7 @@ export function ChangePasswordScreen({
             setCurrent(value);
             clearErrors();
           }}
+          placeholder="Your current password"
           error={currentError}
         />
         <PasswordField

@@ -5,6 +5,7 @@ import {
   renderAsync,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { ThemeProvider } from '../src/components/ThemeProvider';
@@ -116,8 +117,9 @@ test('after the change only the new password unlocks, and the recovery key still
 test('a wrong current password is refused and nothing changes', async () => {
   await fill('not the password', NEW);
 
+  const field = (await screen.findByText('Current password')).parent!.parent!;
   expect(
-    await screen.findByText('Vault password was not accepted'),
+    await within(field).findByText('Vault password was not accepted'),
   ).toBeTruthy();
   expect(mockStored).toBe(original);
   expect(changedPassword()).toBeNull();
