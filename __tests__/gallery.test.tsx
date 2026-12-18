@@ -912,22 +912,20 @@ describe('selection', () => {
 
   test('a working message shows while a removal of one item runs and the result replaces it', async () => {
     seedItem({ id: 'u1', name: 'u1.jpg', ...connected });
-    seedItem({ id: 'u2', name: 'u2.jpg', ...connected });
     const release = cloud.holdRemovals();
     await renderGallery();
     await longPress('Photo: u1.jpg');
-    await press('Photo: u2.jpg');
 
     await press('Remove from cloud');
 
-    expect(screen.getByText('Removing 2 items from cloud')).toBeTruthy();
+    expect(screen.getByText('Removing 1 item from cloud')).toBeTruthy();
     expect(isDisabled('Remove from cloud')).toBe(true);
     await act(async () => {
       release();
     });
 
-    expect(screen.queryByText('Removing 2 items from cloud')).toBeNull();
-    expect(screen.getByText('2 removed from cloud')).toBeTruthy();
+    expect(screen.queryByText('Removing 1 item from cloud')).toBeNull();
+    expect(screen.getByText('1 removed from cloud')).toBeTruthy();
   });
 
   test('a removal of several items shows its progress with Cancel and the result counts the cancelled ones', async () => {
@@ -977,11 +975,13 @@ describe('selection', () => {
     jest
       .mocked(pickMedia)
       .mockResolvedValueOnce(['content://a', 'content://b']);
-    let finish!: (result: unknown) => void;
+    let finish!: (
+      result: Awaited<ReturnType<typeof library.importMedia>>,
+    ) => void;
     jest.spyOn(library, 'importMedia').mockReturnValueOnce(
       new Promise(resolve => {
         finish = resolve;
-      }) as ReturnType<typeof library.importMedia>,
+      }),
     );
     library.cancelJob.mockClear();
     await renderGallery();
