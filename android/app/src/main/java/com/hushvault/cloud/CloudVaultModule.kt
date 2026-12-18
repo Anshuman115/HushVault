@@ -23,6 +23,7 @@ import com.google.android.gms.common.AccountPicker
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.hushvault.library.LibraryStore
+import com.hushvault.library.jobProgress
 import org.json.JSONObject
 import java.util.Base64
 import java.util.concurrent.Executors
@@ -38,6 +39,10 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
 
   // Thumbnails load on their own thread so a download or a cancel never waits behind a screenful of them.
   private val thumbnailExecutor = Executors.newSingleThreadExecutor()
+
+  // Reset when a removal is requested, not when it starts, so a cancel that arrives while it is still queued is kept.
+  @Volatile
+  private var jobCancelRequested = false
 
   @Volatile
   private var connecting: Promise? = null
@@ -335,18 +340,33 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
     )
   }
 
-  /** Rejects while an upload runs. Resolves `{ done, skipped, failed }`. */
+  /** Rejects while an upload runs. Resolves `{ done, skipped, failed, cancelled }`; reports `removeFromCloud` job progress. */
   @ReactMethod
   fun removeFromCloud(ids: ReadableArray, promise: Promise) {
     val list = List(ids.size()) { ids.getString(it)!! }
-    run(promise) { unlockedSession().sharedEngine(reactApplicationContext).removeFromCloud(list).toMap() }
+    jobCancelRequested = false
+    run(promise) {
+      val progress = jobProgress(reactApplicationContext, "removeFromCloud")
+      unlockedSession().sharedEngine(reactApplicationContext).removeFromCloud(list, { jobCancelRequested }, progress::report).toMap()
+    }
   }
 
-  /** Rejects while an upload runs. Resolves `{ done, skipped, failed }`. */
+  /** Rejects while an upload runs. Resolves `{ done, skipped, failed, cancelled }`; reports `delete` job progress. */
   @ReactMethod
   fun deleteFromBoth(ids: ReadableArray, promise: Promise) {
     val list = List(ids.size()) { ids.getString(it)!! }
-    run(promise) { unlockedSession().sharedEngine(reactApplicationContext).deleteFromBoth(list).toMap() }
+    jobCancelRequested = false
+    run(promise) {
+      val progress = jobProgress(reactApplicationContext, "delete")
+      unlockedSession().sharedEngine(reactApplicationContext).deleteFromBoth(list, { jobCancelRequested }, progress::report).toMap()
+    }
+  }
+
+  /** Stops the running removal or delete before its next chunk of items; the chunks it finished stay done. */
+  @ReactMethod
+  fun cancelJob(promise: Promise) {
+    jobCancelRequested = true
+    promise.resolve(null)
   }
 
   @ReactMethod

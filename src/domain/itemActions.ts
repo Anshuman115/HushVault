@@ -145,9 +145,14 @@ export function workingMessage(
 /** The toast after a removal or an export. */
 export function removalMessage(
   action: Exclude<ItemAction, 'upload'>,
-  { done, skipped, failed }: RemovalResult,
+  { done, skipped, failed, cancelled }: RemovalResult,
 ) {
-  if (action === 'deleteFromBoth' && !failed.length && !skipped.length) {
+  if (
+    action === 'deleteFromBoth' &&
+    !failed.length &&
+    !skipped.length &&
+    !cancelled.length
+  ) {
     return `Deleted ${countText(done.length)}`;
   }
   const doneText = {
@@ -168,6 +173,7 @@ export function removalMessage(
           action === 'exportToPhone' ? ': download first' : ''
         }`
       : '',
+    cancelled.length ? `${cancelled.length} cancelled` : '',
   ]
     .filter(Boolean)
     .join(', ');

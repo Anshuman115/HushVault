@@ -34,6 +34,7 @@ import { IconButton } from '../components/IconButton';
 import { ListRow } from '../components/ListRow';
 import { LoadingState } from '../components/LoadingState';
 import { OptionSheet } from '../components/OptionSheet';
+import { JobStrip } from '../components/JobStrip';
 import { ProgressStrip } from '../components/ProgressStrip';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SelectionBar } from '../components/SelectionBar';
@@ -69,6 +70,7 @@ import {
   ItemAction,
   skippedText,
 } from '../domain/itemActions';
+import { JobName, jobOf } from '../domain/jobProgress';
 import {
   deleteSummary,
   importSummary,
@@ -205,6 +207,8 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   );
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
+  // A job over several items shows its progress; one item finishes too fast for a strip.
+  const [job, setJob] = useState<JobName | null>(null);
   const [sortOpen, setSortOpen] = useState(false);
   const [stateOpen, setStateOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -341,12 +345,14 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     try {
       const uris = await pickMedia();
       if (!uris.length) return;
+      if (uris.length > 1) setJob('import');
       const result = await importLibraryMedia(uris, folder?.id);
       toast(importSummary(result));
       if (result.stored.length) setOriginals(result.stored);
     } catch (error) {
       toast(errorText(error, 'The file could not be imported.'));
     } finally {
+      setJob(null);
       setBusy(false);
     }
   }
@@ -385,6 +391,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     } catch (error) {
       toast(errorText(error, 'Try again.'));
     } finally {
+      setJob(null);
       setBusy(false);
     }
   }
@@ -395,6 +402,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     spaceKey: string | null = null,
   ) {
     setPending(null);
+    if (ids.length > 1) setJob(jobOf(action));
     return perform(async () => {
       const { message: result } = await runItemAction(action, ids, spaceKey);
       if (action === 'upload') setUploadStatus(await uploadStatus());
@@ -661,6 +669,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
         />
       </View>
       <UploadStrip />
+      {job ? <JobStrip key={job} job={job} /> : null}
       {loadError ? (
         <ErrorState message={loadError} onRetry={loadLibrary} />
       ) : !loaded ? (

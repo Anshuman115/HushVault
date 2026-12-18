@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   BackHandler,
+  DeviceEventEmitter,
   Dimensions,
   FlatList,
   RefreshControl,
@@ -909,7 +910,7 @@ describe('selection', () => {
     expect(tiles()).toHaveLength(3);
   });
 
-  test('a working message shows while a removal runs and the result replaces it', async () => {
+  test('a working message shows while a removal of one item runs and the result replaces it', async () => {
     seedItem({ id: 'u1', name: 'u1.jpg', ...connected });
     seedItem({ id: 'u2', name: 'u2.jpg', ...connected });
     const release = cloud.holdRemovals();
@@ -927,6 +928,82 @@ describe('selection', () => {
 
     expect(screen.queryByText('Removing 2 items from cloud')).toBeNull();
     expect(screen.getByText('2 removed from cloud')).toBeTruthy();
+  });
+
+  test('a removal of several items shows its progress with Cancel and the result counts the cancelled ones', async () => {
+    seedItem({ id: 'u1', name: 'u1.jpg', ...connected });
+    seedItem({ id: 'u2', name: 'u2.jpg', ...connected });
+    let finish!: (result: RemovalResult) => void;
+    jest.spyOn(cloud, 'removeFromCloud').mockReturnValueOnce(
+      new Promise(resolve => {
+        finish = resolve;
+      }),
+    );
+    cloud.cancelJob.mockClear();
+    await renderGallery();
+    await longPress('Photo: u1.jpg');
+    await press('Photo: u2.jpg');
+
+    await press('Remove from cloud');
+
+    expect(screen.getByText('Removing from cloud')).toBeTruthy();
+    expect(screen.queryByText('Removing 2 items from cloud')).toBeNull();
+    act(() => {
+      DeviceEventEmitter.emit('HushVaultJobProgress', {
+        job: 'removeFromCloud',
+        done: 1,
+        total: 2,
+      });
+    });
+    expect(screen.getByText('Removing from cloud 1 of 2')).toBeTruthy();
+    expect(
+      screen.getByRole('progressbar').props.accessibilityValue,
+    ).toMatchObject({ now: 50 });
+
+    await press('Cancel');
+    expect(cloud.cancelJob).toHaveBeenCalledTimes(1);
+    expect(library.cancelJob).not.toHaveBeenCalled();
+    await act(async () =>
+      finish({ done: ['u1'], skipped: [], failed: [], cancelled: ['u2'] }),
+    );
+
+    expect(screen.queryByText(/Removing from cloud/)).toBeNull();
+    expect(screen.getByText('1 removed from cloud, 1 cancelled')).toBeTruthy();
+  });
+
+  test('an import of several files shows its progress and Cancel reaches the library module', async () => {
+    addSource('content://a', { name: 'a.jpg', kind: 'photo', digest: 'a' });
+    addSource('content://b', { name: 'b.jpg', kind: 'photo', digest: 'b' });
+    jest
+      .mocked(pickMedia)
+      .mockResolvedValueOnce(['content://a', 'content://b']);
+    let finish!: (result: unknown) => void;
+    jest.spyOn(library, 'importMedia').mockReturnValueOnce(
+      new Promise(resolve => {
+        finish = resolve;
+      }) as ReturnType<typeof library.importMedia>,
+    );
+    library.cancelJob.mockClear();
+    await renderGallery();
+
+    await press('Add media');
+    act(() => {
+      DeviceEventEmitter.emit('HushVaultJobProgress', {
+        job: 'import',
+        done: 1,
+        total: 2,
+      });
+    });
+    expect(screen.getByText('Importing 1 of 2')).toBeTruthy();
+
+    await press('Cancel');
+    expect(library.cancelJob).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      finish({ added: [], stored: [], skipped: 0, failed: 0, cancelled: 2 }),
+    );
+
+    expect(screen.queryByText(/Importing/)).toBeNull();
+    expect(screen.getByText('0 added, 2 cancelled')).toBeTruthy();
   });
 
   test('Cancel on the delete confirmation deletes nothing and keeps the selection', async () => {
@@ -1018,7 +1095,9 @@ describe('selection', () => {
     await press('Remove from cloud');
     expect(isDisabled('Remove from cloud')).toBe(true);
     expect(isDisabled('Delete')).toBe(true);
-    await act(async () => finish({ done: ['u1'], skipped: [], failed: [] }));
+    await act(async () =>
+      finish({ done: ['u1'], skipped: [], failed: [], cancelled: [] }),
+    );
 
     expect(screen.getByText('1 removed from cloud')).toBeTruthy();
   });

@@ -361,3 +361,6 @@ export async function deleteFromBoth(ids: string[]) {
   await removalGate;
   return removeItems(ids, 'both', removalFailures);
 }
+
+/** Records that Cancel was pressed for the running removal or delete. */
+export const cancelJob = jest.fn(async () => undefined);

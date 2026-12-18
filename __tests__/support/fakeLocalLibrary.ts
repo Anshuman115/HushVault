@@ -238,7 +238,12 @@ export function removeItems(
   failures: Map<string, string> = new Map(),
 ): RemovalResult {
   const { applies, apply } = removals[action];
-  const result: RemovalResult = { done: [], skipped: [], failed: [] };
+  const result: RemovalResult = {
+    done: [],
+    skipped: [],
+    failed: [],
+    cancelled: [],
+  };
   for (const id of new Set(ids)) {
     const item = items.find(value => value.id === id);
     if (!item || !applies(item)) result.skipped.push(id);
@@ -308,7 +313,7 @@ export async function importMedia(uris: string[], folderId?: string) {
     added.push(items[items.length - 1]);
   }
   emitLibraryChanges();
-  return { added, stored, skipped, failed: 0 };
+  return { added, stored, skipped, failed: 0, cancelled: 0 };
 }
 
 export async function listLibrary() {
@@ -426,7 +431,12 @@ export function failExport(id: string, reason: string) {
 
 /** Exports the way the native side does: Cloud only ids are skipped, failing ids report their reason. */
 export async function exportToPhone(ids: string[]): Promise<RemovalResult> {
-  const result: RemovalResult = { done: [], skipped: [], failed: [] };
+  const result: RemovalResult = {
+    done: [],
+    skipped: [],
+    failed: [],
+    cancelled: [],
+  };
   for (const id of new Set(ids)) {
     const item = items.find(value => value.id === id);
     if (!item || item.state === 'cloudOnly') result.skipped.push(id);
@@ -439,3 +449,6 @@ export async function exportToPhone(ids: string[]): Promise<RemovalResult> {
   }
   return result;
 }
+
+/** Records that Cancel was pressed for the running import or export. */
+export const cancelJob = jest.fn(async () => undefined);

@@ -62,6 +62,7 @@ type NativeLocalLibrary = {
     stored: string[];
     skipped: number;
     failed: number;
+    cancelled: number;
   }>;
   takeSharedUris(): Promise<string[]>;
   deleteOriginals(
@@ -74,6 +75,7 @@ type NativeLocalLibrary = {
   renameItem(id: string, name: string): Promise<void>;
   removeFromPhone(ids: string[]): Promise<RemovalResult>;
   exportToPhone(ids: string[]): Promise<RemovalResult>;
+  cancelJob(): Promise<void>;
   createFolder(name: string): Promise<LibraryFolder>;
   renameFolder(id: string, name: string): Promise<void>;
   deleteFolder(id: string): Promise<void>;
@@ -88,7 +90,8 @@ const native = NativeModules.LocalLibrary as NativeLocalLibrary;
 
 /**
  * New items go into the folder `folderId` when it is given. `stored` lists the picked URIs whose content is in
- * the vault, added now or already there; unsupported and unreadable ones are not in it.
+ * the vault, added now or already there; unsupported and unreadable ones are not in it. `cancelled` counts the
+ * picked URIs not started after `cancelJob`. Reports `import` progress.
  */
 export function importMedia(uris: string[], folderId?: string) {
   return native.importUris(uris, folderId ?? null);
@@ -152,9 +155,15 @@ export function removeFromPhone(ids: string[]) {
 /**
  * Saves copies of the items with a local copy to Pictures/HushVault (photos) or Movies/HushVault (videos); Cloud only
  * items are skipped. A copy that fails leaves no file behind. The copies are outside the vault.
+ * Reports `export` progress.
  */
 export function exportToPhone(ids: string[]) {
   return native.exportToPhone(ids);
+}
+
+/** Stops the running import or export before its next item; the items it finished stay done. */
+export function cancelJob() {
+  return native.cancelJob();
 }
 
 const PUBLISH_DELAY_MS = 3000;

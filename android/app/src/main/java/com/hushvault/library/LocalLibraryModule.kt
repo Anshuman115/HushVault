@@ -37,6 +37,10 @@ class LocalLibraryModule(
   private val lazyStore = lazy { LibraryStore.of(context).also { it.onChange = ::emitChange } }
   private val store get() = lazyStore.value
 
+  // Reset when a job is requested, not when it starts, so a cancel that arrives while it is still queued is kept.
+  @Volatile
+  private var cancelRequested = false
+
   @Volatile
   private var pendingDelete: PendingDelete? = null
 
@@ -108,32 +112,38 @@ class LocalLibraryModule(
 
   /**
    * The new items go into the folder [folderId] when it is given. `stored` lists the picked URIs whose content
-   * is in the vault: added, or already stored. Unsupported and failed URIs are not in it.
+   * is in the vault: added, or already stored. Unsupported and failed URIs are not in it. A [cancelJob] stops
+   * before the next file; `cancelled` counts the files not started. Progress goes out as `import` job events.
    */
   @ReactMethod
   fun importUris(uris: ReadableArray, folderId: String?, promise: Promise) {
     val list = List(uris.size()) { uris.getString(it)!! }
+    cancelRequested = false
     run(promise) {
       val added = Arguments.createArray()
       val stored = Arguments.createArray()
-      var skipped = 0
-      var failed = 0
-      for (uri in list) {
-        try {
-          val imported = store.importUri(reactApplicationContext.contentResolver, Uri.parse(uri), folderId)
-          if (imported != null) stored.pushString(uri)
-          if (imported?.added == true) added.pushMap(imported.item.toMap()) else skipped += 1
-        } catch (_: Exception) {
-          failed += 1
-        }
+      val progress = jobProgress(reactApplicationContext, "import")
+      val outcome = runItems(list, { cancelRequested }, progress::report, "The file could not be read") { uri ->
+        val imported = store.importUri(reactApplicationContext.contentResolver, Uri.parse(uri), folderId)
+        if (imported != null) stored.pushString(uri)
+        if (imported?.added == true) added.pushMap(imported.item.toMap())
+        imported?.added == true
       }
       Arguments.createMap().apply {
         putArray("added", added)
         putArray("stored", stored)
-        putInt("skipped", skipped)
-        putInt("failed", failed)
+        putInt("skipped", outcome.skipped.size)
+        putInt("failed", outcome.failed.size)
+        putInt("cancelled", outcome.cancelled.size)
       }
     }
+  }
+
+  /** Stops the running import or export before its next item; the items it finished stay done. */
+  @ReactMethod
+  fun cancelJob(promise: Promise) {
+    cancelRequested = true
+    promise.resolve(null)
   }
 
   @ReactMethod
@@ -257,18 +267,22 @@ class LocalLibraryModule(
     }
   }
 
-  /** Resolves `{ done, skipped, failed }`; only Uploaded items are removed. */
+  /** Resolves `{ done, skipped, failed, cancelled }`; only Uploaded items are removed. */
   @ReactMethod
   fun removeFromPhone(ids: ReadableArray, promise: Promise) {
     val list = List(ids.size()) { ids.getString(it)!! }
     run(promise) { store.removeLocalCopies(list).toMap() }
   }
 
-  /** Resolves `{ done, skipped, failed }`; items without a local copy are skipped. */
+  /** Resolves `{ done, skipped, failed, cancelled }`; items without a local copy are skipped. Reports `export` job progress. */
   @ReactMethod
   fun exportToPhone(ids: ReadableArray, promise: Promise) {
     val list = List(ids.size()) { ids.getString(it)!! }
-    run(promise) { store.exportToPhone(reactApplicationContext.contentResolver, list).toMap() }
+    cancelRequested = false
+    run(promise) {
+      val progress = jobProgress(reactApplicationContext, "export")
+      store.exportToPhone(reactApplicationContext.contentResolver, list, { cancelRequested }, progress::report).toMap()
+    }
   }
 
   // Blocks must return null, not Unit: the bridge cannot convert kotlin.Unit and the promise would never settle.

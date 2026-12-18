@@ -75,6 +75,7 @@ type NativeCloudVault = {
   downloadStatus(): Promise<DownloadStatus>;
   removeFromCloud(ids: string[]): Promise<RemovalResult>;
   deleteFromBoth(ids: string[]): Promise<RemovalResult>;
+  cancelJob(): Promise<void>;
 };
 
 const native = NativeModules.CloudVault as NativeCloudVault;
@@ -263,12 +264,17 @@ export function downloadStatus() {
   return native.downloadStatus();
 }
 
-/** Deletes the cloud copy of Uploaded items; they stay on the phone. Rejects while an upload runs. */
+/** Deletes the cloud copy of Uploaded items; they stay on the phone. Rejects while an upload runs. Reports `removeFromCloud` progress. */
 export function removeFromCloud(ids: string[]) {
   return native.removeFromCloud(ids);
 }
 
-/** Deletes items from the cloud when they are there and from the phone. Rejects while an upload runs. */
+/** Deletes items from the cloud when they are there and from the phone. Rejects while an upload runs. Reports `delete` progress. */
 export function deleteFromBoth(ids: string[]) {
   return native.deleteFromBoth(ids);
+}
+
+/** Stops the running removal or delete before its next chunk of items; the chunks it finished stay done. */
+export function cancelJob() {
+  return native.cancelJob();
 }

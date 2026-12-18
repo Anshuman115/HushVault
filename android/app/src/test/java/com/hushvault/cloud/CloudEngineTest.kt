@@ -1063,4 +1063,31 @@ class CloudEngineTest {
     val listed = catalog(driveA).getJSONArray("items")
     assertEquals(setOf(ids[2], ids[7]), (0 until listed.length()).map { listed.getJSONObject(it).getString("id") }.toSet())
   }
+
+  @Test
+  fun cancelBeforeRemovalStartsChangesNothingAndReportsEveryItemCancelled() {
+    library.addItem(itemId("a"), "a.jpg", bytes(100), thumb = bytes(50))
+    run(engineAB())
+    val rev = library.rev
+
+    val result = engineAB().removeFromCloud(listOf(itemId("a"), itemId("missing")), { true })
+
+    assertEquals(RemovalResult(emptyList(), listOf(itemId("missing")), emptyList(), listOf(itemId("a"))), result)
+    assertNotNull(spaceKeyOf(itemId("a")))
+    assertTrue(listOf(driveA, driveB).any { uploadedTo(it, itemId("a")) })
+    assertEquals(rev, library.rev)
+  }
+
+  @Test
+  fun removalReportsSkippedItemsAsProgressFromTheStart() {
+    library.addItem(itemId("up"), "up.jpg", bytes(100))
+    run(engine(space(driveA, "a")))
+    library.addItem(itemId("onphone"), "p.jpg", bytes(100))
+    val progress = ArrayList<Pair<Int, Int>>()
+
+    val result = engine(space(driveA, "a")).removeFromCloud(listOf(itemId("onphone"), itemId("up"))) { done, total -> progress += done to total }
+
+    assertEquals(listOf(itemId("up")), result.done)
+    assertEquals(listOf(1 to 2, 2 to 2), progress)
+  }
 }

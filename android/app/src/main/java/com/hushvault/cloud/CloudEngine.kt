@@ -14,6 +14,7 @@ import kotlin.coroutines.cancellation.CancellationException
 
 private const val HEADROOM_BYTES = 10L * 1024 * 1024
 private const val MAX_PARALLEL_UPLOADS = 3
+private const val REMOVAL_CHUNK = 50
 private val ITEM_ID = Regex("[A-Za-z0-9_-]{22}")
 
 /** Item and vault ids become file names and Drive queries, so every id from a catalog or a remote listing passes through here. */
@@ -175,17 +176,32 @@ class CloudEngine(
 
   /**
    * Deletes the cloud copy of each Uploaded item of [ids] whose space is connected; the items stay on the phone.
-   * Any other item is skipped, so a Remove never deletes the last copy.
+   * Any other item is skipped, so a Remove never deletes the last copy. See [deleteFromBoth] for [isCancelled] and [onProgress].
    */
-  fun removeFromCloud(ids: List<String>) = removeCloudCopies(ids, deleteLocal = false)
+  fun removeFromCloud(
+    ids: List<String>,
+    isCancelled: () -> Boolean = { false },
+    onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+  ) = removeCloudCopies(ids, deleteLocal = false, isCancelled, onProgress)
 
   /**
    * Deletes each item of [ids] from the cloud and the phone. An item whose space is not connected is skipped;
-   * an On phone item is deleted from the phone only.
+   * an On phone item is deleted from the phone only. The items go in chunks of [REMOVAL_CHUNK] with one catalog
+   * write each. [isCancelled] is checked before each chunk: the chunks that finished stay done and the rest is
+   * reported as cancelled. [onProgress] gets the count of items handled so far, after each chunk.
    */
-  fun deleteFromBoth(ids: List<String>) = removeCloudCopies(ids, deleteLocal = true)
+  fun deleteFromBoth(
+    ids: List<String>,
+    isCancelled: () -> Boolean = { false },
+    onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+  ) = removeCloudCopies(ids, deleteLocal = true, isCancelled, onProgress)
 
-  private fun removeCloudCopies(ids: List<String>, deleteLocal: Boolean): RemovalResult {
+  private fun removeCloudCopies(
+    ids: List<String>,
+    deleteLocal: Boolean,
+    isCancelled: () -> Boolean,
+    onProgress: (done: Int, total: Int) -> Unit,
+  ): RemovalResult {
     // The upload job runs its own engine, and two engines must not write the catalog together.
     check(!UploadState.status.running) { "Wait for the upload to finish." }
     ids.forEach(::requireItemId)
@@ -194,41 +210,54 @@ class CloudEngine(
     val done = ArrayList<String>()
     val skipped = ArrayList<String>()
     val failed = ArrayList<RemovalFailure>()
-    val cloud = ArrayList<Pair<String, StorageSpace>>()
-    val republish = lazy { republishIfStale(state) }
-    for (id in ids.distinct()) {
+    val cancelled = ArrayList<String>()
+    // The space is null for an On phone item that Delete removes from the phone only.
+    val work = ArrayList<Pair<String, StorageSpace?>>()
+    val distinct = ids.distinct()
+    for (id in distinct) {
       val item = items[id]
       if (item == null) {
         skipped += id
       } else if (item.spaceKey == null) {
-        if (deleteLocal) done += id else skipped += id
+        if (deleteLocal) work += id to null else skipped += id
       } else {
         val space = spaces.firstOrNull { it.info.key == item.spaceKey }
-        if (space == null || (!deleteLocal && !library.hasLocalCopy(id))) {
-          skipped += id
+        if (space == null || (!deleteLocal && !library.hasLocalCopy(id))) skipped += id else work += id to space
+      }
+    }
+    val handled = { skipped.size + done.size + failed.size }
+    onProgress(handled(), distinct.size)
+    val republish = lazy { republishIfStale(state) }
+    var remaining = state.items
+    val chunks = work.chunked(REMOVAL_CHUNK)
+    for ((index, chunk) in chunks.withIndex()) {
+      if (isCancelled()) {
+        cancelled += chunks.drop(index).flatten().map { it.first }
+        break
+      }
+      val cloud = chunk.mapNotNull { (id, space) -> space?.let { id to it } }
+      if (cloud.isNotEmpty()) republish.value
+      val failures = deleteRemote(cloud)
+      val fromCloud = cloud.map { it.first }.filter { it !in failures }.toSet()
+      if (fromCloud.isNotEmpty()) {
+        remaining = if (deleteLocal) remaining.filter { it.id !in fromCloud } else remaining.map { if (it.id in fromCloud) it.copy(spaceKey = null) else it }
+        writeCatalog(remaining)
+      }
+      for ((id, _) in chunk) {
+        val reason = failures[id]
+        if (reason != null) {
+          failed += RemovalFailure(id, reason)
           continue
         }
-        republish.value
-        cloud += id to space
+        if (deleteLocal) {
+          File(tempDir, "$id.enc").delete()
+          library.deleteItem(id)
+        }
         done += id
       }
+      onProgress(handled(), distinct.size)
     }
-    val failures = deleteRemote(cloud)
-    done.removeAll(failures.keys)
-    failures.forEach { (id, reason) -> failed += RemovalFailure(id, reason) }
-    val fromCloud = cloud.map { it.first }.filter { it !in failures }.toSet()
-    if (fromCloud.isNotEmpty()) {
-      writeCatalog(
-        if (deleteLocal) state.items.filter { it.id !in fromCloud } else state.items.map { if (it.id in fromCloud) it.copy(spaceKey = null) else it },
-      )
-    }
-    if (deleteLocal) {
-      for (id in done) {
-        File(tempDir, "$id.enc").delete()
-        library.deleteItem(id)
-      }
-    }
-    return RemovalResult(done, skipped, failed)
+    return RemovalResult(done, skipped, failed, cancelled)
   }
 
   /** [saved] is the pending record the run started with, null for an item never tried: its files cannot exist yet. */

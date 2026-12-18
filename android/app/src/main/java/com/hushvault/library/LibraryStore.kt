@@ -19,7 +19,6 @@ import com.hushvault.cloud.CloudCatalog
 import com.hushvault.cloud.CloudLibrary
 import com.hushvault.cloud.CloudState
 import com.hushvault.cloud.Pending
-import com.hushvault.cloud.RemovalFailure
 import com.hushvault.cloud.RemovalResult
 import com.hushvault.cloud.SpaceInfo
 import com.hushvault.cloud.UploadSession
@@ -378,29 +377,22 @@ class LibraryStore(private val root: File) : CloudLibrary {
 
   /**
    * Copies the media file of each item of [ids] into Pictures/HushVault (photos) or Movies/HushVault (videos) of the
-   * phone. Items without a local copy are skipped. Not synchronized: a copy of a video is long and must not block
-   * the other store calls. MediaProvider gives a display name that already exists in the folder a numbered one, so
+   * phone. Items without a local copy are skipped; a cancel takes effect before the next item. Not synchronized: a
+   * copy of a video is long and must not block the other store calls. MediaProvider gives a display name that already exists in the folder a numbered one, so
    * nothing is overwritten.
    */
-  fun exportToPhone(resolver: ContentResolver, ids: List<String>): RemovalResult {
+  fun exportToPhone(
+    resolver: ContentResolver,
+    ids: List<String>,
+    isCancelled: () -> Boolean = { false },
+    onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+  ): RemovalResult {
     val items = catalog.items
-    val done = mutableListOf<String>()
-    val skipped = mutableListOf<String>()
-    val failed = mutableListOf<RemovalFailure>()
-    for (id in ids.distinct()) {
-      val item = items.firstOrNull { it.id == id }?.takeIf { it.hasLocalCopy }
-      if (item == null) {
-        skipped.add(id)
-        continue
-      }
-      try {
-        exportItem(resolver, item)
-        done.add(id)
-      } catch (e: Exception) {
-        failed.add(RemovalFailure(id, e.message ?: "Could not save to the phone"))
-      }
-    }
-    return RemovalResult(done, skipped, failed)
+    return runItems(ids.distinct(), isCancelled, onProgress, "Could not save to the phone") { id ->
+      val item = items.firstOrNull { it.id == id }?.takeIf { it.hasLocalCopy } ?: return@runItems false
+      exportItem(resolver, item)
+      true
+    }.toRemovalResult()
   }
 
   // The row stays pending until the file is complete, and is deleted on failure so no partial file is left.

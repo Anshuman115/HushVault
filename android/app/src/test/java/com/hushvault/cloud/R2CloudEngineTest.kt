@@ -170,4 +170,41 @@ class R2CloudEngineTest {
       assertFalse(secret, traffic.contains(secret))
     }
   }
+
+  @Test
+  fun removingManyItemsGoesInChunksWithOneCatalogWriteAndProgressEach() {
+    val ids = (1..120).map { itemId("p$it") }
+    ids.forEach { library.addItem(it, "$it.jpg", bytes(100), thumb = bytes(50)) }
+    val engine = engine(r2.space(VAULT))
+    engine.upload(ids.toSet(), { false }, { _, _, _ -> })
+    val revBefore = library.rev
+    val progress = ArrayList<Pair<Int, Int>>()
+
+    val result = engine.removeFromCloud(ids, { false }) { done, total -> progress += done to total }
+
+    assertEquals(ids, result.done)
+    assertEquals(listOf(0, 50, 100, 120).map { it to 120 }, progress)
+    assertEquals(listOf(50, 50, 50, 50, 20, 20), r2.deletedKeyCounts())
+    assertEquals(revBefore + 3, library.rev)
+  }
+
+  @Test
+  fun cancelDuringDeleteLeavesTheNextChunksUntouchedAndReportsThemCancelled() {
+    val ids = (1..120).map { itemId("p$it") }
+    ids.forEach { library.addItem(it, "$it.jpg", bytes(100), thumb = bytes(50)) }
+    val engine = engine(r2.space(VAULT))
+    engine.upload(ids.toSet(), { false }, { _, _, _ -> })
+    var handled = 0
+
+    val result = engine.deleteFromBoth(ids, { handled >= 50 }) { done, _ -> handled = done }
+
+    assertEquals(ids.take(50), result.done)
+    assertEquals(ids.drop(50), result.cancelled)
+    assertEquals(ids.drop(50), library.items.map { it.id })
+    assertTrue(library.items.all { it.spaceKey != null })
+    for (id in ids.drop(50)) assertNotNull(r2.file(VAULT, "items/$id.enc"))
+    for (id in ids.take(50)) assertNull(r2.file(VAULT, "items/$id.enc"))
+    val catalog = CloudCatalog.parse(CloudCrypto.decryptCatalog(key, VAULT, r2.file(VAULT, "catalog.enc")!!))
+    assertEquals(ids.drop(50), catalog.items.map { it.id })
+  }
 }
