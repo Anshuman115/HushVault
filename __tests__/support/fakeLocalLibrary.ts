@@ -1,4 +1,4 @@
-import { nextRotation } from '../../src/domain/rotation';
+import type { Rotation } from '../../src/domain/rotation';
 import type { RemovalResult } from '../../src/domain/removalResult';
 import type {
   LibraryFolder,
@@ -140,6 +140,9 @@ export function removeItems(
 export async function setFavourite(id: string, favourite: boolean) {
   setState(id, { favourite });
 }
+
+const nextRotation = (rotation: Rotation) =>
+  ((rotation + 90) % 360) as Rotation;
 
 export async function rotateItem(id: string) {
   const item = items.find(value => value.id === id)!;
