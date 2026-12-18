@@ -133,6 +133,10 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+    // The image pipeline of react-android decodes only the first frame without these; keep them on its Fresco version.
+    implementation("com.facebook.fresco:animated-gif:3.9.0")
+    implementation("com.facebook.fresco:animated-webp:3.9.0")
+    implementation("com.caverock:androidsvg-aar:1.4")
 
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

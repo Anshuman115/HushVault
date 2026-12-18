@@ -5,19 +5,19 @@ import {
   Image,
   StatusBar,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import Video from 'react-native-video';
+import { CantPreviewPage } from '../components/CantPreviewPage';
 import { CloudOnlyPage } from '../components/CloudOnlyPage';
 import { DetailsSheet } from '../components/DetailsSheet';
 import { Dialog } from '../components/Dialog';
 import { FolderNameDialog } from '../components/FolderNameDialog';
-import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
 import { ListRow } from '../components/ListRow';
+import { PhotoPage } from '../components/PhotoPage';
 import { Sheet } from '../components/Sheet';
 import { MARKS } from '../components/StatusMark';
 import { useToast } from '../components/Toast';
@@ -25,9 +25,9 @@ import { useAddToFolder } from '../components/useAddToFolder';
 import { useLocked } from '../components/useLocked';
 import { useRunItemAction } from '../components/useRunItemAction';
 import { useUploadTarget } from '../components/useUploadTarget';
-import { ZoomableImage } from '../components/ZoomableImage';
 import { markActivity } from '../domain/activity';
 import { availableActions, confirmation } from '../domain/itemActions';
+import { viewerPage } from '../domain/viewerPage';
 import type { RootStackParamList } from '../navigation/types';
 import { uploadStatus } from '../platform/cloudVault';
 import {
@@ -43,7 +43,7 @@ import {
 } from '../platform/localLibrary';
 import { loadPreferences, savePreferences } from '../platform/preferences';
 import type { RunnableAction } from '../platform/runItemAction';
-import { media, size, space, typography } from '../theme';
+import { media, size, space } from '../theme';
 import { errorText } from '../domain/errorText';
 
 // Insertion order is the order of the menu.
@@ -78,6 +78,8 @@ export function MediaDetailScreen({
     height: number;
   } | null>(null);
   const [zoomedId, setZoomedId] = useState<string | null>(null);
+  // Items that failed to load show the "can't preview" page instead.
+  const [failedIds, setFailedIds] = useState<string[]>([]);
   const [barVisible, setBarVisible] = useState(true);
   const [sheet, setSheet] = useState<'actions' | 'details' | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -158,6 +160,12 @@ export function MediaDetailScreen({
     }
   }
 
+  const markFailed = useCallback(
+    (id: string) =>
+      setFailedIds(failed => (failed.includes(id) ? failed : [...failed, id])),
+    [],
+  );
+
   function toggleMuted() {
     setMuted(!muted);
     savePreferences({ muted: !muted }).catch(() => undefined);
@@ -190,6 +198,7 @@ export function MediaDetailScreen({
     const item = byId.get(id);
     const { width, height } = viewport!;
     const active = position === index;
+    const page = item && viewerPage(item);
     return (
       <View style={{ width, height }}>
         {!item ? null : item.state === 'cloudOnly' ? (
@@ -199,18 +208,27 @@ export function MediaDetailScreen({
             width={width}
             height={height}
           />
-        ) : item.kind === 'photo' ? (
-          <ZoomableImage
-            uri={item.fileUri}
-            label={`Photo: ${item.name}`}
-            rotation={item.rotation}
+        ) : page === 'cantPreview' || failedIds.includes(id) ? (
+          <CantPreviewPage
+            name={item.name}
+            onDetails={() => openSheet('details')}
+            onExport={() => run('exportToPhone')}
+          />
+        ) : page === 'photo' ? (
+          <PhotoPage
+            item={item}
             width={width}
             height={height}
             onTap={() => setBarVisible(visible => !visible)}
             onZoomChange={zoomed => setZoomedId(zoomed ? id : null)}
+            onFail={markFailed}
           />
         ) : active ? (
-          <VideoPage uri={item.fileUri} muted={muted} />
+          <VideoPage
+            uri={item.fileUri}
+            muted={muted}
+            onError={() => markFailed(id)}
+          />
         ) : item.thumbUri ? (
           <Image
             source={{ uri: item.thumbUri }}
@@ -234,7 +252,7 @@ export function MediaDetailScreen({
           horizontal
           pagingEnabled
           data={ids}
-          extraData={[byId, index]}
+          extraData={[byId, index, failedIds]}
           keyExtractor={id => id}
           renderItem={renderPage}
           getItemLayout={(_data, position) => ({
@@ -400,21 +418,19 @@ export function MediaDetailScreen({
   );
 }
 
-function VideoPage({ uri, muted }: { uri: string; muted: boolean }) {
+function VideoPage({
+  uri,
+  muted,
+  onError,
+}: {
+  uri: string;
+  muted: boolean;
+  onError: () => void;
+}) {
   const locked = useLocked();
-  const [failed, setFailed] = useState(false);
   // The player's own pause button does not reach the `paused` prop, so it is mirrored here: the video
   // then stays paused after the app is left or the vault is locked, and plays on only if it was playing.
   const [paused, setPaused] = useState(false);
-  if (failed)
-    return (
-      <View style={styles.failed}>
-        <Icon name="video" size={44} color={media.foreground} />
-        <Text style={styles.failedText}>
-          This video could not be played on this device.
-        </Text>
-      </View>
-    );
   return (
     <Video
       source={{ uri }}
@@ -429,7 +445,7 @@ function VideoPage({ uri, muted }: { uri: string; muted: boolean }) {
           setPaused(!isPlaying);
       }}
       onProgress={markActivity}
-      onError={() => setFailed(true)}
+      onError={onError}
     />
   );
 }
@@ -448,16 +464,4 @@ const styles = StyleSheet.create({
   },
   spacer: { flex: 1 },
   actions: { paddingTop: space.lg },
-  failed: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.md,
-    padding: space.xl,
-  },
-  failedText: {
-    ...typography.body,
-    color: media.foreground,
-    textAlign: 'center',
-  },
 });

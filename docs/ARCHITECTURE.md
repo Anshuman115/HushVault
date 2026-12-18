@@ -50,6 +50,8 @@ Export to phone copies the media file of each item with a local copy into the ph
 
 `src/platform/localLibrary.ts` is the only TypeScript code that calls the module (`list`, the edits and `onLibraryChanged`). Screens show thumbnails and media straight from their `file://` URIs, so photos open and videos play and seek without a copy.
 
+Formats: the Files picker and the share target offer every `image/*` and `video/*` type, and import sorts a file into `photo` or `video` by that prefix. The thumbnail is the first frame from the platform decoders (`ThumbnailUtils`, so HEIC, AVIF, BMP, WebP and GIF as the Android version allows); an SVG, which they cannot read, is drawn by AndroidSVG onto white (`Thumbnails.kt`). A file the decoders cannot read imports without a thumbnail. The viewer (`viewerPage`) shows a photo without a thumbnail, an image that fails to load, a video the player rejects and any other kind on the "can't preview" page, which offers Details and Export; an SVG is the exception, read from its file and drawn by `react-native-svg` in the zoomable container. Animated GIF and WebP play in the viewer through Fresco's `animated-gif` and `animated-webp` modules, which must stay on the Fresco version of `react-android`.
+
 ## Cloud storage
 
 The cloud package (Kotlin) keeps encrypted copies of items in connected storage spaces. A storage space is a Google Drive account, authorized with the `drive.file` scope, or a Cloudflare R2 bucket.

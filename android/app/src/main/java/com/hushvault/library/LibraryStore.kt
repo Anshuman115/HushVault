@@ -37,7 +37,6 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Base64
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 private const val MAX_THUMB_PX = 512
 private val VIDEO_DATE = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")
@@ -454,7 +453,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
         ext = extensionFor(name, mimeType),
       )
       try {
-        makeThumbnail(temp, kind)?.let { writeJpeg(it, thumbFile(item)) }
+        makeThumbnail(temp, kind, mimeType)?.let { writeJpeg(it, thumbFile(item)) }
         Files.move(temp.toPath(), mediaFile(item).toPath(), StandardCopyOption.ATOMIC_MOVE)
         save(
           catalog.copy(
@@ -670,23 +669,19 @@ class LibraryStore(private val root: File) : CloudLibrary {
     return sha.digest().joinToString("") { "%02x".format(it) } to size
   }
 
-  private fun makeThumbnail(file: File, kind: String): Bitmap? {
+  /** The first frame of an image or video as a thumbnail; null when the platform cannot decode the file. */
+  private fun makeThumbnail(file: File, kind: String, mimeType: String): Bitmap? {
     try {
       val size = Size(MAX_THUMB_PX, MAX_THUMB_PX)
-      val bitmap = if (kind == "photo") {
-        ThumbnailUtils.createImageThumbnail(file, size, null)
-      } else {
-        ThumbnailUtils.createVideoThumbnail(file, size, null)
+      val bitmap = when {
+        mimeType == SVG_MIME -> renderSvg(file, MAX_THUMB_PX)
+        kind == "photo" -> ThumbnailUtils.createImageThumbnail(file, size, null)
+        else -> ThumbnailUtils.createVideoThumbnail(file, size, null)
       }
       // The platform may return a larger bitmap than requested.
-      val scale = MAX_THUMB_PX / max(bitmap.width, bitmap.height).toFloat()
-      if (scale >= 1f) return bitmap
-      return Bitmap.createScaledBitmap(
-        bitmap,
-        (bitmap.width * scale).roundToInt().coerceAtLeast(1),
-        (bitmap.height * scale).roundToInt().coerceAtLeast(1),
-        true,
-      )
+      val (width, height) = fitWithin(bitmap.width, bitmap.height, MAX_THUMB_PX)
+      if (width == bitmap.width && height == bitmap.height) return bitmap
+      return Bitmap.createScaledBitmap(bitmap, width, height, true)
     } catch (_: IOException) {
       return null
     }

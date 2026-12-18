@@ -26,9 +26,11 @@ jest.mock('../src/platform/cloudVault', () =>
   require('./support/fakeCloudVault'),
 );
 jest.mock('react-native-video', () => 'Video');
+const mockReadFile = jest.fn();
 jest.mock('react-native-fs', () => ({
   DocumentDirectoryPath: '/documents',
   exists: async () => false,
+  readFile: (...args: unknown[]) => mockReadFile(...args),
 }));
 
 const WIDTH = 400;
@@ -47,6 +49,7 @@ const ACTIONS = [
 ];
 
 beforeEach(() => {
+  mockReadFile.mockReset();
   resetLibrary();
   cloud.resetCloud();
   jest
@@ -159,6 +162,130 @@ describe('paging', () => {
     expect(screen.UNSAFE_getByType('Video' as never).props.source).toEqual({
       uri: 'file:///library/media/v.mp4',
     });
+  });
+});
+
+describe('a file that cannot be previewed', () => {
+  const CANT = /can't be previewed/;
+
+  async function pressFirst(label: string) {
+    await act(async () => {
+      fireEvent.press(screen.getAllByLabelText(label)[0]);
+    });
+    await settle();
+  }
+
+  test('a photo that never got a thumbnail opens the page with its name, Details and Export', async () => {
+    seedItem({ id: 'x', name: 'broken.jpg', thumbUri: null });
+    await renderViewer('x', ['x']);
+
+    expect(screen.getByText('broken.jpg')).toBeTruthy();
+    expect(screen.getByText(CANT)).toBeTruthy();
+    expect(screen.queryByLabelText('Photo: broken.jpg')).toBeNull();
+
+    await press('Export');
+    expect(exportedIds()).toEqual(['x']);
+
+    await pressFirst('Details');
+    expect(screen.getByText('image/jpeg')).toBeTruthy();
+  });
+
+  test('an image that fails to load is replaced by the page', async () => {
+    seedItem({ id: 'x', name: 'x.jpg' });
+    await renderViewer('x', ['x']);
+    expect(screen.queryByText(CANT)).toBeNull();
+
+    await act(async () => {
+      fireEvent(screen.getByLabelText('Photo: x.jpg'), 'error');
+    });
+
+    expect(screen.getByText(CANT)).toBeTruthy();
+    expect(screen.queryByLabelText('Photo: x.jpg')).toBeNull();
+  });
+
+  test('an image whose size cannot be read shows the page', async () => {
+    jest
+      .spyOn(Image, 'getSize')
+      .mockImplementation(((
+        _uri: string,
+        _success: unknown,
+        failure: () => void,
+      ) => failure()) as never);
+    seedItem({ id: 'x', name: 'x.jpg' });
+
+    await renderViewer('x', ['x']);
+
+    expect(screen.getByText(CANT)).toBeTruthy();
+  });
+
+  test('a video the player rejects shows the page', async () => {
+    seedItem({
+      id: 'v',
+      name: 'v.mkv',
+      kind: 'video',
+      mimeType: 'video/x-matroska',
+    });
+    await renderViewer('v', ['v']);
+
+    await act(async () => {
+      fireEvent(screen.UNSAFE_getByType('Video' as never), 'error');
+    });
+
+    expect(screen.getByText(CANT)).toBeTruthy();
+  });
+
+  test('a kind the viewer does not know shows the page', async () => {
+    seedItem({ id: 'd', name: 'd.bin', kind: 'archive' as never });
+    await renderViewer('d', ['d']);
+
+    expect(screen.getByText(CANT)).toBeTruthy();
+  });
+
+  test('swiping on from the page shows the next item', async () => {
+    seedItem({ id: 'x', name: 'x.jpg', thumbUri: null });
+    seedItem({ id: 'b', name: 'b.jpg' });
+    await renderViewer('x', ['x', 'b']);
+    expect(screen.getByText(CANT)).toBeTruthy();
+
+    await swipeTo(1);
+
+    await pressFirst('Details');
+    expect(screen.getByText('b.jpg')).toBeTruthy();
+  });
+});
+
+describe('SVG', () => {
+  const svgItem = {
+    id: 's',
+    name: 's.svg',
+    mimeType: 'image/svg+xml',
+    fileUri: 'file:///library/media/s.svg',
+    thumbUri: null,
+  };
+
+  test('is drawn from its file even without a thumbnail', async () => {
+    mockReadFile.mockResolvedValue(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 20"><rect width="30" height="20"/></svg>',
+    );
+    seedItem(svgItem);
+
+    await renderViewer('s', ['s']);
+
+    expect(mockReadFile).toHaveBeenCalledWith(svgItem.fileUri, 'utf8');
+    expect(screen.getByLabelText('Photo: s.svg')).toBeTruthy();
+    expect(screen.queryByText(/can't be previewed/)).toBeNull();
+  });
+
+  test('a file that cannot be read or has no size shows the page', async () => {
+    mockReadFile.mockRejectedValue(new Error('gone'));
+    seedItem(svgItem);
+    await renderViewer('s', ['s']);
+    expect(screen.getByText(/can't be previewed/)).toBeTruthy();
+
+    mockReadFile.mockReset().mockResolvedValue('<svg xmlns="x"></svg>');
+    seedItem({ ...svgItem, id: 't', name: 't.svg' });
+    await renderViewer('t', ['t']);
+    expect(screen.getAllByText(/can't be previewed/).length).toBeGreaterThan(0);
   });
 });
 

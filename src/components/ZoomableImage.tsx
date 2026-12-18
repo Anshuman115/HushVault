@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { SvgXml } from 'react-native-svg';
 import { Rotation, rotationStyle, turnsSideways } from '../domain/rotation';
+import { svgSize } from '../domain/viewerPage';
+import { media } from '../theme';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -15,6 +18,8 @@ const DOUBLE_TAP_MS = 250;
 
 type Props = {
   uri: string;
+  /** The text of an SVG file; it is drawn instead of the image at `uri`, on white. */
+  svg?: string;
   label: string;
   rotation: Rotation;
   /** Size of the area the photo fits into. */
@@ -23,6 +28,8 @@ type Props = {
   onTap: () => void;
   /** Reports whether the photo is zoomed in, so the pager can stop swiping. */
   onZoomChange: (zoomed: boolean) => void;
+  /** The image cannot be read or decoded. Must keep its identity between renders. */
+  onError: () => void;
 };
 
 /** Keeps a pan offset inside the zoomed content: no pan on an axis where the content fits. */
@@ -35,12 +42,14 @@ function limit(offset: number, scale: number, content: number, view: number) {
 /** A photo fitted to its area (1x) with pinch zoom up to 4x, pan while zoomed and double-tap zoom. */
 export function ZoomableImage({
   uri,
+  svg,
   label,
   rotation,
   width,
   height,
   onTap,
   onZoomChange,
+  onError,
 }: Props) {
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [zoomed, setZoomed] = useState(false);
@@ -63,8 +72,14 @@ export function ZoomableImage({
   const rebase = useSharedValue(false);
 
   useEffect(() => {
-    Image.getSize(uri, (w, h) => setNatural({ w, h }));
-  }, [uri]);
+    if (svg === undefined) {
+      Image.getSize(uri, (w, h) => setNatural({ w, h }), onError);
+      return;
+    }
+    const size = svgSize(svg);
+    if (size) setNatural(size);
+    else onError();
+  }, [uri, svg, onError]);
   const changeZoom = (next: boolean) => {
     setZoomed(next);
     onZoomChange(next);
@@ -78,6 +93,10 @@ export function ZoomableImage({
   const fitWidth = shownW * fit;
   const fitHeight = shownH * fit;
 
+  const box = {
+    width: sideways ? fitHeight : fitWidth,
+    height: sideways ? fitWidth : fitHeight,
+  };
   const turn = rotationStyle(rotation).transform;
   const style = useAnimatedStyle(() => ({
     transform: [
@@ -198,20 +217,23 @@ export function ZoomableImage({
       )}
     >
       <View style={[styles.area, { width, height }]}>
-        {natural ? (
+        {!natural ? null : svg !== undefined ? (
+          <Animated.View
+            accessible
+            accessibilityLabel={label}
+            style={[styles.paper, box, style]}
+          >
+            <SvgXml xml={svg} width="100%" height="100%" />
+          </Animated.View>
+        ) : (
           <Animated.Image
             accessibilityLabel={label}
             source={{ uri }}
             resizeMethod="scale"
-            style={[
-              {
-                width: sideways ? fitHeight : fitWidth,
-                height: sideways ? fitWidth : fitHeight,
-              },
-              style,
-            ]}
+            style={[box, style]}
+            onError={onError}
           />
-        ) : null}
+        )}
       </View>
     </GestureDetector>
   );
@@ -219,4 +241,5 @@ export function ZoomableImage({
 
 const styles = StyleSheet.create({
   area: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  paper: { backgroundColor: media.foreground },
 });
