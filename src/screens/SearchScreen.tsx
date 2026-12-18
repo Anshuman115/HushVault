@@ -1,5 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { useFocusEffect } from '@react-navigation/native';
+import React, { useMemo, useState } from 'react';
 import {
   FlatList,
   StyleSheet,
@@ -22,11 +21,7 @@ import { useStyles, useTheme } from '../components/useTheme';
 import { countText } from '../domain/itemActions';
 import { GalleryScope } from '../domain/galleryView';
 import { searchLibrary } from '../domain/search';
-import {
-  LibraryFolder,
-  LibraryItem,
-  listLibrary,
-} from '../platform/localLibrary';
+import { useLibraryFolders, useLibraryItems } from '../platform/libraryStore';
 import { Colors, space, typography } from '../theme';
 
 type Props = {
@@ -46,20 +41,12 @@ export function SearchScreen({ onBack, onOpenFolder, onOpenItem }: Props) {
   const styles = useStyles(makeStyles);
   const edge = Math.floor((width - TILE_GAP * (COLUMNS - 1)) / COLUMNS);
   const [query, setQuery] = useState('');
-  const [library, setLibrary] = useState<{
-    items: LibraryItem[];
-    folders: LibraryFolder[];
-  }>({ items: [], folders: [] });
-
-  useFocusEffect(
-    useCallback(() => {
-      listLibrary().then(setLibrary).catch(noop);
-    }, []),
-  );
+  const items = useLibraryItems();
+  const folders = useLibraryFolders();
 
   const found = useMemo(
-    () => searchLibrary(query, library.items, library.folders),
-    [query, library],
+    () => searchLibrary(query, items, folders),
+    [query, items, folders],
   );
   const ids = useMemo(() => found.items.map(item => item.id), [found]);
   const hasResults = found.folders.length > 0 || found.items.length > 0;

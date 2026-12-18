@@ -86,12 +86,19 @@ import {
   uploadStatus,
 } from '../platform/cloudVault';
 import {
+  loadLibrary,
+  useLibraryError,
+  useLibraryFolders,
+  useLibraryItems,
+  useLibraryLoaded,
+  useLibraryOrder,
+} from '../platform/libraryStore';
+import {
   deleteFolder,
   deleteOriginals,
   importMedia as importLibraryMedia,
   LibraryFolder,
   LibraryItem,
-  listLibrary,
   renameFolder,
   setLibraryOrder,
 } from '../platform/localLibrary';
@@ -171,10 +178,11 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     DEFAULT_GALLERY_COLUMNS,
   );
   const edge = Math.floor((width - TILE_GAP * (columns - 1)) / columns);
-  const [items, setItems] = useState<LibraryItem[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [folders, setFolders] = useState<LibraryFolder[]>([]);
+  const items = useLibraryItems();
+  const folders = useLibraryFolders();
+  const customOrder = useLibraryOrder();
+  const loaded = useLibraryLoaded();
+  const loadError = useLibraryError();
   const [view, setView] = useState<GalleryView>(DEFAULT_VIEW);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -183,7 +191,6 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [customOrder, setCustomOrder] = useState<string[]>([]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<Pending | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
@@ -224,38 +231,30 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     return () => subscription.remove();
   }, [selecting]);
 
-  const refresh = useCallback(async () => {
+  // Only a pull on the grid shows the spinner; the items change through the store's events.
+  const pullToRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const library = await listLibrary();
-      setItems(library.items);
-      setCustomOrder(library.order);
-      setFolders(library.folders);
-      setLoadError(null);
-    } catch (error) {
-      setLoadError(errorText(error, 'The gallery could not be read.'));
+      await loadLibrary();
     } finally {
       setRefreshing(false);
-      setLoaded(true);
     }
   }, []);
 
   // The summary of a run that ended is kept natively until it is shown once here.
   const showFinishedUpload = useCallback(
     async (finished: UploadStatus) => {
-      await refresh();
       const summary = uploadSummary(finished);
       if (finished.error || finished.noRoom.length)
         setMessage({ title: 'Upload not finished', message: summary });
       else toast(summary);
       await acknowledgeUpload();
     },
-    [refresh, toast],
+    [toast],
   );
 
   useFocusEffect(
     useCallback(() => {
-      refresh();
       loadPreferences().then(preferences =>
         setColumns(preferences.galleryColumns),
       );
@@ -263,7 +262,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
         setUpload(next);
         if (!next.running && uploadSummary(next)) showFinishedUpload(next);
       });
-    }, [refresh, showFinishedUpload]),
+    }, [showFinishedUpload]),
   );
 
   // The upload runs in a native job that outlives this screen, so progress is read from it.
@@ -343,7 +342,6 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
       const uris = await pickMedia();
       if (!uris.length) return;
       const result = await importLibraryMedia(uris, folder?.id);
-      await refresh();
       toast(importSummary(result));
       if (result.stored.length) setOriginals(result.stored);
     } catch (error) {
@@ -372,20 +370,18 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     const nextOrder = reorderVisible(customOrder, nextVisibleOrder);
     try {
       await setLibraryOrder(nextOrder);
-      setCustomOrder(nextOrder);
     } catch (error) {
       toast(errorText(error, 'Try again.'));
     }
   }
 
-  // Runs an action on the selection: its message, when it returns one, is toasted, the selection ends and the gallery reloads.
+  // Runs an action on the selection: its message, when it returns one, is toasted and the selection ends.
   async function perform(work: () => Promise<string | void>) {
     setBusy(true);
     try {
       const result = await work();
       if (result) toast(result);
       setSelected(new Set());
-      await refresh();
     } catch (error) {
       toast(errorText(error, 'Try again.'));
     } finally {
@@ -406,15 +402,12 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     });
   }
 
-  const editFolders = useFolderEdit(refresh);
+  const editFolders = useFolderEdit();
   const {
     chooseFolder,
     chooseMoveTarget,
     sheet: addToFolderSheet,
-  } = useAddToFolder(() => {
-    setSelected(new Set());
-    refresh();
-  }, refresh);
+  } = useAddToFolder(() => setSelected(new Set()));
 
   function requestAction(action: BarAction) {
     if (action === 'addToFolder') {
@@ -675,10 +668,10 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
           onCancel={() => cancelUpload()}
         />
       ) : null}
-      {!loaded ? (
+      {loadError ? (
+        <ErrorState message={loadError} onRetry={loadLibrary} />
+      ) : !loaded ? (
         <LoadingState />
-      ) : loadError ? (
-        <ErrorState message={loadError} onRetry={refresh} />
       ) : (
         <GestureDetector gesture={gridGesture}>
           <View style={styles.grid}>
@@ -749,7 +742,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
               refreshControl={
                 <RefreshControl
                   refreshing={refreshing}
-                  onRefresh={refresh}
+                  onRefresh={pullToRefresh}
                   colors={[colors.accent]}
                   progressBackgroundColor={colors.surfaceRaised}
                 />
@@ -811,7 +804,6 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
         onSubmit={async name => {
           await renameFolder(folder!.id, name);
           setRenaming(false);
-          await refresh();
         }}
         onClose={() => setRenaming(false)}
       />

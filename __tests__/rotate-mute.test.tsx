@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { MediaDetailScreen } from '../src/screens/MediaDetailScreen';
 import { ToastProvider } from '../src/components/Toast';
 import { LockedContext } from '../src/components/useLocked';
+import { loadLibrary } from '../src/platform/libraryStore';
 import * as cloud from './support/fakeCloudVault';
 import {
   listLibrary,
@@ -53,6 +54,9 @@ async function settle() {
 }
 
 async function renderViewer(ids: string[]) {
+  await act(async () => {
+    await loadLibrary();
+  });
   const { unmount } = render(
     <ToastProvider>
       <MediaDetailScreen
@@ -155,6 +159,9 @@ test('a video pauses while the vault is locked and plays on only if it was playi
       </ToastProvider>
     </LockedContext.Provider>
   );
+  await act(async () => {
+    await loadLibrary();
+  });
   const { rerender } = render(viewer(false));
   await settle();
   act(() => {

@@ -3,7 +3,9 @@ import { FlatList, Image } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { MediaDetailScreen } from '../src/screens/MediaDetailScreen';
 import { ToastProvider } from '../src/components/Toast';
+import { loadLibrary } from '../src/platform/libraryStore';
 import * as cloud from './support/fakeCloudVault';
+import * as library from './support/fakeLocalLibrary';
 import {
   exportedIds,
   failExport,
@@ -72,6 +74,9 @@ async function renderViewer(
   folderId: string | null = null,
 ) {
   const goBack = jest.fn();
+  await act(async () => {
+    await loadLibrary();
+  });
   const { unmount } = render(
     <ToastProvider>
       <MediaDetailScreen
@@ -154,6 +159,37 @@ describe('paging', () => {
     expect(screen.UNSAFE_getByType('Video' as never).props.source).toEqual({
       uri: 'file:///library/media/v.mp4',
     });
+  });
+});
+
+describe('opening', () => {
+  test('the tapped item and its sheets show without waiting for the library or the upload status', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedItem({ id: 'b', name: 'b.jpg' });
+    jest
+      .spyOn(cloud, 'uploadStatus')
+      .mockReturnValue(new Promise(() => undefined));
+    const list = jest.spyOn(library, 'listLibrary');
+    await renderViewer('b', ['a', 'b']);
+
+    expect(screen.getByLabelText('Photo: b.jpg')).toBeTruthy();
+    await press('More');
+    expect(screen.getByText('Rename')).toBeTruthy();
+    await pressText('Rename');
+    expect(screen.getByLabelText('Name').props.value).toBe('b.jpg');
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  test('a change made elsewhere shows on the open page', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    await renderViewer('a', ['a']);
+    expect(screen.getByLabelText('Add to favourites')).toBeTruthy();
+
+    await act(async () => {
+      await library.setFavourite('a', true);
+    });
+
+    expect(screen.getByLabelText('Remove from favourites')).toBeTruthy();
   });
 });
 

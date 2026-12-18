@@ -2,6 +2,7 @@ import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { SearchScreen } from '../src/screens/SearchScreen';
+import { loadLibrary } from '../src/platform/libraryStore';
 import {
   renameItem,
   resetLibrary,
@@ -39,6 +40,9 @@ async function renderSearch() {
     onOpenFolder: jest.fn(),
     onOpenItem: jest.fn(),
   };
+  await act(async () => {
+    await loadLibrary();
+  });
   render(
     <NavigationContext.Provider value={navigation}>
       <SearchScreen {...handlers} />

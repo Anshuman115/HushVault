@@ -62,6 +62,7 @@ import { createLockGeneration } from './src/domain/lockGeneration';
 import { markActivity, msSinceActivity } from './src/domain/activity';
 import { systemDialogIsOpen } from './src/platform/systemDialog';
 import { clearCloudSession, setCloudSession } from './src/platform/cloudVault';
+import { getLibrary, loadLibrary } from './src/platform/libraryStore';
 import { flushCatalogPublish } from './src/platform/localLibrary';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -185,6 +186,13 @@ function App() {
     };
   }, [session]);
 
+  // The library is read at the first unlock. Native change events keep it current after that, also while the vault
+  // is locked, so the screens kept behind the lock screen are not stale when it opens.
+  const unlocked = session !== null;
+  useEffect(() => {
+    if (unlocked && !getLibrary().loaded) loadLibrary();
+  }, [unlocked]);
+
   // Registered after the navigator's own handler, which would otherwise pop a screen hidden under the lock screen.
   useEffect(() => {
     if (Platform.OS !== 'android' || !everOpened) return undefined;
@@ -251,7 +259,7 @@ function App() {
     await start(next);
   }
 
-  // The galleries read the library when they open, so showing All items is how shared items appear.
+  // Shared items are added to All items, so the app shows that gallery to make them visible.
   const showSharedItems = useCallback(() => {
     if (navigationRef.isReady())
       navigationRef.dispatch(

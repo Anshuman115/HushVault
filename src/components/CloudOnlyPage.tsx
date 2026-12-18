@@ -22,17 +22,10 @@ type Props = {
   active: boolean;
   width: number;
   height: number;
-  onDownloaded: () => void;
 };
 
 /** The thumbnail of a Cloud only item with Download and its progress. */
-export function CloudOnlyPage({
-  item,
-  active,
-  width,
-  height,
-  onDownloaded,
-}: Props) {
+export function CloudOnlyPage({ item, active, width, height }: Props) {
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const locked = useLocked();
@@ -76,7 +69,6 @@ export function CloudOnlyPage({
     setDownloading(true);
     try {
       await downloadItem(item.id);
-      if (!current.cancelled) onDownloaded();
     } catch (failure) {
       if (!current.cancelled)
         setError(errorText(failure, 'The download did not finish.'));

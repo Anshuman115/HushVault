@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { version } from '../../package.json';
 import { ListRow } from '../components/ListRow';
 import { ListSection } from '../components/ListSection';
@@ -18,14 +18,10 @@ import {
   THEME_MODES,
   lockTimeoutLabel,
 } from '../domain/preferences';
-import {
-  storageSummary,
-  usageLabel,
-  type StorageSummary,
-} from '../domain/storageSummary';
+import { storageSummary, usageLabel } from '../domain/storageSummary';
 import { ScreenProps } from '../navigation/types';
 import { listSpaces } from '../platform/cloudVault';
-import { listLibrary } from '../platform/localLibrary';
+import { useLibraryItems, useLibraryLoaded } from '../platform/libraryStore';
 import { errorText } from '../domain/errorText';
 
 const lockTimeoutOptions = LOCK_TIMEOUT_OPTIONS_MS.map(value => ({
@@ -56,19 +52,15 @@ export function SettingsScreen({
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [biometric, setBiometric] = useState(false);
   const [connected, setConnected] = useState<number | null>(null);
-  const [summary, setSummary] = useState<StorageSummary | null>(null);
+  const loaded = useLibraryLoaded();
+  const items = useLibraryItems();
+  const summary = useMemo(() => storageSummary(items), [items]);
   const [picker, setPicker] = useState<'timeout' | 'theme' | null>(null);
 
   const loadConnected = useCallback(() => {
     listSpaces()
       .then(spaces => setConnected(spaces.length))
       .catch(() => setConnected(null));
-  }, []);
-
-  const loadSummary = useCallback(() => {
-    listLibrary()
-      .then(library => setSummary(storageSummary(library.items)))
-      .catch(() => setSummary(null));
   }, []);
 
   useEffect(() => {
@@ -83,13 +75,8 @@ export function SettingsScreen({
   // Storage spaces can change on the screen this one opens.
   useEffect(() => {
     loadConnected();
-    loadSummary();
-    const removeFocusListener = navigation.addListener('focus', () => {
-      loadConnected();
-      loadSummary();
-    });
-    return removeFocusListener;
-  }, [navigation, loadConnected, loadSummary]);
+    return navigation.addListener('focus', loadConnected);
+  }, [navigation, loadConnected]);
 
   async function toggleBiometric(value: boolean) {
     if (!session) return;
@@ -153,7 +140,7 @@ export function SettingsScreen({
           chevron
           onPress={() => navigation.navigate('StorageSpaces')}
         />
-        {summary && (
+        {loaded && (
           <>
             <ListRow title="On this phone" value={usageLabel(summary.phone)} />
             {summary.spaces.map(space => (

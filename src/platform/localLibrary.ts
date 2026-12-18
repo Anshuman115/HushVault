@@ -33,6 +33,26 @@ export type LibraryFolder = {
   coverId: string | null;
 };
 
+/** The whole library, as of `version`. */
+export type Library = {
+  version: number;
+  items: LibraryItem[];
+  order: string[];
+  folders: LibraryFolder[];
+};
+
+/**
+ * What one save changed in the library, as of `version`: `items` are new or different, `removed` are gone. The order
+ * is the old one without the removed items plus the new items at the end unless `order` says otherwise.
+ */
+export type LibraryChange = {
+  version: number;
+  items: LibraryItem[];
+  removed: string[];
+  order?: string[];
+  folders?: LibraryFolder[];
+};
+
 type NativeLocalLibrary = {
   importUris(
     uris: string[],
@@ -47,11 +67,7 @@ type NativeLocalLibrary = {
   deleteOriginals(
     uris: string[],
   ): Promise<{ deleted: number; notDeleted: number }>;
-  list(): Promise<{
-    items: LibraryItem[];
-    order: string[];
-    folders: LibraryFolder[];
-  }>;
+  list(): Promise<Library>;
   setOrder(ids: string[]): Promise<void>;
   setFavourite(id: string, favourite: boolean): Promise<void>;
   rotateItem(id: string): Promise<void>;
@@ -113,6 +129,15 @@ export async function deleteOriginals(uris: string[]) {
 
 export function listLibrary() {
   return native.list();
+}
+
+/** Calls `listener` with every change to the library, whatever made it; returns the way to stop. */
+export function onLibraryChanged(listener: (change: LibraryChange) => void) {
+  const subscription = DeviceEventEmitter.addListener(
+    'HushVaultLibraryChanged',
+    listener,
+  );
+  return () => subscription.remove();
 }
 
 export function setLibraryOrder(ids: string[]) {

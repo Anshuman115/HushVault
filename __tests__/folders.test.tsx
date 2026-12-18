@@ -12,6 +12,7 @@ import type { GalleryScope } from '../src/domain/galleryView';
 import { HomeScreen } from '../src/screens/HomeScreen';
 import { VaultScreen } from '../src/screens/VaultScreen';
 import { ToastProvider } from '../src/components/Toast';
+import { loadLibrary } from '../src/platform/libraryStore';
 import { pickMedia } from '../src/platform/mediaPicker';
 import * as cloud from './support/fakeCloudVault';
 import * as fakeLibrary from './support/fakeLocalLibrary';
@@ -90,6 +91,9 @@ function wrap(screenElement: React.ReactElement) {
 }
 
 async function renderHome(onOpen = jest.fn()) {
+  await act(async () => {
+    await loadLibrary();
+  });
   const { unmount } = render(
     wrap(
       <HomeScreen
@@ -110,6 +114,9 @@ const inFolder = (id: string): GalleryScope => ({ kind: 'folder', id });
 
 async function renderGallery(scope: GalleryScope) {
   const onOpen = jest.fn();
+  await act(async () => {
+    await loadLibrary();
+  });
   const view = render(
     wrap(<VaultScreen scope={scope} onBack={onBack} onOpen={onOpen} />),
   );

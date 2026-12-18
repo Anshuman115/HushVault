@@ -20,6 +20,7 @@ import type { GalleryScope } from '../src/domain/galleryView';
 import type { RemovalResult } from '../src/domain/removalResult';
 import { VaultScreen } from '../src/screens/VaultScreen';
 import { ToastProvider } from '../src/components/Toast';
+import { loadLibrary } from '../src/platform/libraryStore';
 import { pickMedia } from '../src/platform/mediaPicker';
 import * as cloud from './support/fakeCloudVault';
 import * as library from './support/fakeLocalLibrary';
@@ -93,6 +94,9 @@ async function renderGallery(
   onOpen = jest.fn(),
   scope: GalleryScope = { kind: 'all' },
 ) {
+  await act(async () => {
+    await loadLibrary();
+  });
   render(
     <NavigationContext.Provider value={navigation}>
       <ToastProvider>

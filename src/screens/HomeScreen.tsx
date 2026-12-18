@@ -1,5 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useFocusEffect } from '@react-navigation/native';
+import React, { useEffect, useMemo, useState } from 'react';
 import { FlatList, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppBar } from '../components/AppBar';
@@ -16,10 +15,15 @@ import { arrangeFolders, FolderArrangement } from '../domain/folderOrder';
 import { moveId, sortItems } from '../domain/galleryOrder';
 import { GalleryScope, viewKey } from '../domain/galleryView';
 import {
+  loadLibrary,
+  useLibraryError,
+  useLibraryFolders,
+  useLibraryItems,
+  useLibraryLoaded,
+} from '../platform/libraryStore';
+import {
   createFolder,
-  LibraryFolder,
   LibraryItem,
-  listLibrary,
   setFolderOrder,
 } from '../platform/localLibrary';
 import { loadPreferences, savePreferences } from '../platform/preferences';
@@ -39,8 +43,6 @@ type Tile = {
   cover: LibraryItem | null;
 };
 
-type Library = { items: LibraryItem[]; folders: LibraryFolder[] };
-
 const arrangeOptions: Array<{ label: string; value: FolderArrangement }> = [
   { label: 'Name', value: 'name' },
   { label: 'Newest', value: 'newest' },
@@ -58,8 +60,10 @@ export function HomeScreen({ onSearch, onSettings, onOpen }: Props) {
   const styles = useStyles(makeStyles);
   const columns = width >= WIDE_SCREEN_DP ? 4 : 2;
   const edge = Math.floor((width - GAP * (columns + 1)) / columns);
-  const [library, setLibrary] = useState<Library | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const items = useLibraryItems();
+  const folders = useLibraryFolders();
+  const loaded = useLibraryLoaded();
+  const loadError = useLibraryError();
   const [creating, setCreating] = useState(false);
   const [arrangement, setArrangement] = useState<FolderArrangement>('custom');
   const [arranging, setArranging] = useState(false);
@@ -80,57 +84,41 @@ export function HomeScreen({ onSearch, onSettings, onOpen }: Props) {
 
   async function moveFolder(id: string, direction: -1 | 1) {
     const ids = moveId(
-      library!.folders.map(folder => folder.id),
+      folders.map(folder => folder.id),
       id,
       direction,
     );
     if (!ids) return;
     try {
       await setFolderOrder(ids);
-      await refresh();
     } catch (error) {
       toast(errorText(error, 'Try again.'));
     }
   }
 
-  const refresh = useCallback(async () => {
-    try {
-      setLibrary(await listLibrary());
-      setLoadError(null);
-    } catch (error) {
-      setLoadError(errorText(error, 'The folders could not be read.'));
-    }
-  }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      refresh();
-    }, [refresh]),
-  );
-
   const tiles = useMemo((): Tile[] => {
-    if (!library) return [];
-    const newest = (items: LibraryItem[]) =>
-      sortItems(items, 'date-desc')[0] ?? null;
-    const byId = new Map(library.items.map(item => [item.id, item]));
-    const folders = library.folders.map(folder => {
-      const items = folder.itemIds.map(id => byId.get(id)!);
-      const newestItem = newest(items);
+    if (!loaded) return [];
+    const newest = (candidates: LibraryItem[]) =>
+      sortItems(candidates, 'date-desc')[0] ?? null;
+    const byId = new Map(items.map(item => [item.id, item]));
+    const folderTiles = folders.map(folder => {
+      const members = folder.itemIds.map(id => byId.get(id)!);
+      const newestItem = newest(members);
       return {
         scope: { kind: 'folder', id: folder.id } as const,
         name: folder.name,
-        count: items.length,
+        count: members.length,
         newest: newestItem,
         cover: (folder.coverId && byId.get(folder.coverId)) || newestItem,
       };
     });
-    const favourites = library.items.filter(item => item.favourite);
+    const favourites = items.filter(item => item.favourite);
     return [
       {
         scope: { kind: 'all' },
         name: 'All items',
-        count: library.items.length,
-        cover: newest(library.items),
+        count: items.length,
+        cover: newest(items),
       },
       {
         scope: { kind: 'favourites' },
@@ -138,9 +126,9 @@ export function HomeScreen({ onSearch, onSettings, onOpen }: Props) {
         count: favourites.length,
         cover: newest(favourites),
       },
-      ...arrangeFolders(folders, arrangement),
+      ...arrangeFolders(folderTiles, arrangement),
     ];
-  }, [library, arrangement]);
+  }, [loaded, items, folders, arrangement]);
 
   return (
     <View style={styles.root}>
@@ -164,8 +152,8 @@ export function HomeScreen({ onSearch, onSettings, onOpen }: Props) {
         }
       />
       {loadError ? (
-        <ErrorState message={loadError} onRetry={refresh} />
-      ) : !library ? (
+        <ErrorState message={loadError} onRetry={loadLibrary} />
+      ) : !loaded ? (
         <LoadingState />
       ) : (
         <FlatList
@@ -179,11 +167,11 @@ export function HomeScreen({ onSearch, onSettings, onOpen }: Props) {
             { paddingBottom: insets.bottom + space.xl },
           ]}
           ListHeaderComponent={
-            reordering && library.folders.length ? (
+            reordering && folders.length ? (
               <View style={styles.order}>
                 <CustomOrderPanel
                   hint="Move folders to set their order."
-                  items={library.folders}
+                  items={folders}
                   onMove={moveFolder}
                   onDone={() => setReordering(false)}
                 />
@@ -216,7 +204,6 @@ export function HomeScreen({ onSearch, onSettings, onOpen }: Props) {
         onSubmit={async name => {
           await createFolder(name);
           setCreating(false);
-          await refresh();
         }}
         onClose={() => setCreating(false)}
       />

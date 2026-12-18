@@ -1,3 +1,4 @@
+import { act } from '@testing-library/react-native';
 import type { VaultConfig } from '../../src/crypto/vault';
 import type {
   DownloadStatus,
@@ -182,7 +183,7 @@ export function finishUploads(
   outcome?: Partial<UploadStatus>,
 ) {
   const done = queue.splice(0, count);
-  markUploaded(done, spaces[0].label);
+  act(() => markUploaded(done, spaces[0].label));
   status = {
     ...status,
     doneItems: status.doneItems + done.length,
@@ -325,7 +326,7 @@ export function downloadItem(id: string) {
     download = {
       id,
       finish: () => {
-        markDownloaded(id);
+        act(() => markDownloaded(id));
         done();
         resolve();
       },

@@ -1,12 +1,16 @@
 import type { Rotation } from '../../src/domain/rotation';
 import type { RemovalResult } from '../../src/domain/removalResult';
 import type {
+  Library,
+  LibraryChange,
   LibraryFolder,
   LibraryItem,
 } from '../../src/platform/localLibrary';
 
 // In-memory stand-in for the native LocalLibrary module. Mock the facade with
 // jest.mock('../src/platform/localLibrary', () => require('./support/fakeLocalLibrary')).
+// Like the native module it emits one change event after every edit; seeding does not, so a test that seeds after
+// the library was loaded calls emitLibraryChanges.
 
 type Source = {
   name: string;
@@ -28,8 +32,60 @@ const sharedListeners = new Set<() => void>();
 let mediaStoreUris = new Set<string>();
 let declineDelete = false;
 let deleteRequests: string[][] = [];
+let version = 0;
+let published: Library = { version, items: [], order: [], folders: [] };
+const changeListeners = new Set<(change: LibraryChange) => void>();
+
+/** Sends the change from the library as it was last read or announced to the library as it is now, if there is one. */
+export function emitLibraryChanges() {
+  const before = new Map(published.items.map(item => [item.id, item]));
+  const after = new Set(items.map(item => item.id));
+  const changed = items.filter(item => before.get(item.id) !== item);
+  const removed = [...before.keys()].filter(id => !after.has(id));
+  const added = changed.filter(item => !before.has(item.id)).map(i => i.id);
+  const expectedOrder = [
+    ...published.order.filter(id => after.has(id)),
+    ...added,
+  ];
+  const sameOrder = JSON.stringify(order) === JSON.stringify(expectedOrder);
+  const sameFolders =
+    JSON.stringify(folders) === JSON.stringify(published.folders);
+  if (!changed.length && !removed.length && sameOrder && sameFolders) return;
+  version += 1;
+  const change: LibraryChange = {
+    version,
+    items: changed,
+    removed,
+    ...(sameOrder ? {} : { order: order.slice() }),
+    ...(sameFolders ? {} : { folders: folders.map(f => ({ ...f })) }),
+  };
+  published = snapshot();
+  sendLibraryChange(change);
+}
+
+/** Delivers `change` as the native module's event does, whatever the fake library holds. */
+export function sendLibraryChange(change: LibraryChange) {
+  changeListeners.forEach(listener => listener(change));
+}
+
+function snapshot(): Library {
+  return {
+    version,
+    items: items.slice(),
+    order: order.slice(),
+    folders: folders.map(folder => ({ ...folder })),
+  };
+}
+
+export function onLibraryChanged(listener: (change: LibraryChange) => void) {
+  changeListeners.add(listener);
+  return () => {
+    changeListeners.delete(listener);
+  };
+}
 
 export function resetLibrary() {
+  version = 0;
   sharedUris = [];
   sharedListeners.clear();
   mediaStoreUris = new Set();
@@ -43,6 +99,7 @@ export function resetLibrary() {
   counter = 0;
   exported = [];
   exportFailures = new Map();
+  published = snapshot();
 }
 
 export function seedFolder(id: string, name: string, itemIds: string[] = []) {
@@ -128,6 +185,7 @@ export function markUploaded(ids: string[], spaceLabel: string) {
   items = items.map(item =>
     ids.includes(item.id) ? { ...item, state: 'uploaded', spaceLabel } : item,
   );
+  emitLibraryChanges();
 }
 
 function setState(id: string, change: Partial<LibraryItem>) {
@@ -136,6 +194,7 @@ function setState(id: string, change: Partial<LibraryItem>) {
 
 export function markDownloaded(id: string) {
   setState(id, { state: 'uploaded' });
+  emitLibraryChanges();
 }
 
 function dropItem(id: string) {
@@ -190,6 +249,7 @@ export function removeItems(
       result.done.push(id);
     }
   }
+  emitLibraryChanges();
   return result;
 }
 
@@ -197,6 +257,7 @@ export function flushCatalogPublish() {}
 
 export async function setFavourite(id: string, favourite: boolean) {
   setState(id, { favourite });
+  emitLibraryChanges();
 }
 
 const nextRotation = (rotation: Rotation) =>
@@ -206,11 +267,13 @@ export async function rotateItem(id: string) {
   const item = items.find(value => value.id === id)!;
   if (item.kind !== 'photo') throw new Error('Only a photo can be rotated');
   setState(id, { rotation: nextRotation(item.rotation) });
+  emitLibraryChanges();
 }
 
 export async function renameItem(id: string, name: string) {
   if (!name.trim()) throw new Error('A name is required');
   setState(id, { name: name.trim() });
+  emitLibraryChanges();
 }
 
 export async function importMedia(uris: string[], folderId?: string) {
@@ -244,15 +307,13 @@ export async function importMedia(uris: string[], folderId?: string) {
       }));
     added.push(items[items.length - 1]);
   }
+  emitLibraryChanges();
   return { added, stored, skipped, failed: 0 };
 }
 
 export async function listLibrary() {
-  return {
-    items: items.slice(),
-    order: order.slice(),
-    folders: folders.map(folder => ({ ...folder })),
-  };
+  published = snapshot();
+  return published;
 }
 
 function editFolder(
@@ -272,11 +333,13 @@ export async function createFolder(name: string) {
     coverId: null,
   };
   folders.push(folder);
+  emitLibraryChanges();
   return { ...folder };
 }
 
 export async function renameFolder(id: string, name: string) {
   editFolder(id, folder => ({ ...folder, name }));
+  emitLibraryChanges();
 }
 
 export async function deleteFolder(id: string) {
@@ -284,9 +347,10 @@ export async function deleteFolder(id: string) {
   if (folder?.itemIds.length)
     throw new Error('Only an empty folder can be deleted');
   folders = folders.filter(candidate => candidate.id !== id);
+  emitLibraryChanges();
 }
 
-export async function addToFolder(id: string, itemIds: string[]) {
+function addMembers(id: string, itemIds: string[]) {
   editFolder(id, folder => ({
     ...folder,
     itemIds: [
@@ -296,7 +360,7 @@ export async function addToFolder(id: string, itemIds: string[]) {
   }));
 }
 
-export async function removeFromFolder(id: string, itemIds: string[]) {
+function removeMembers(id: string, itemIds: string[]) {
   editFolder(id, folder => ({
     ...folder,
     itemIds: folder.itemIds.filter(value => !itemIds.includes(value)),
@@ -305,6 +369,16 @@ export async function removeFromFolder(id: string, itemIds: string[]) {
         ? null
         : folder.coverId,
   }));
+}
+
+export async function addToFolder(id: string, itemIds: string[]) {
+  addMembers(id, itemIds);
+  emitLibraryChanges();
+}
+
+export async function removeFromFolder(id: string, itemIds: string[]) {
+  removeMembers(id, itemIds);
+  emitLibraryChanges();
 }
 
 export async function moveToFolder(
@@ -316,20 +390,24 @@ export async function moveToFolder(
   for (const id of [fromId, toId])
     if (!folders.some(folder => folder.id === id))
       throw new Error(`Unknown folder ${id}`);
-  await removeFromFolder(fromId, itemIds);
-  await addToFolder(toId, itemIds);
+  removeMembers(fromId, itemIds);
+  addMembers(toId, itemIds);
+  emitLibraryChanges();
 }
 
 export async function setFolderOrder(ids: string[]) {
   folders = ids.map(id => folders.find(folder => folder.id === id)!);
+  emitLibraryChanges();
 }
 
 export async function setFolderCover(id: string, itemId: string) {
   editFolder(id, folder => ({ ...folder, coverId: itemId }));
+  emitLibraryChanges();
 }
 
 export async function setLibraryOrder(ids: string[]) {
   order = ids.slice();
+  emitLibraryChanges();
 }
 
 export async function removeFromPhone(ids: string[]) {

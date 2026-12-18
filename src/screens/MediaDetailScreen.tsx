@@ -30,9 +30,8 @@ import { markActivity } from '../domain/activity';
 import { availableActions, confirmation } from '../domain/itemActions';
 import type { RootStackParamList } from '../navigation/types';
 import { UploadStatus, uploadStatus } from '../platform/cloudVault';
+import { useLibraryById } from '../platform/libraryStore';
 import {
-  LibraryItem,
-  listLibrary,
   renameItem,
   rotateItem,
   setFavourite,
@@ -66,10 +65,8 @@ export function MediaDetailScreen({
   const first = useRef(route.params.ids.indexOf(route.params.id));
   const [ids, setIds] = useState(route.params.ids);
   const [index, setIndex] = useState(first.current);
-  const [loaded, setLoaded] = useState<{
-    items: Map<string, LibraryItem>;
-    upload: UploadStatus;
-  } | null>(null);
+  const byId = useLibraryById();
+  const [upload, setUpload] = useState<UploadStatus | null>(null);
   const [viewport, setViewport] = useState<{
     width: number;
     height: number;
@@ -82,42 +79,31 @@ export function MediaDetailScreen({
   const [busy, setBusy] = useState(false);
   const [muted, setMuted] = useState(false);
 
-  const refresh = useCallback(async () => {
-    const [library, status] = await Promise.all([
-      listLibrary(),
-      uploadStatus(),
-    ]);
-    setLoaded({
-      items: new Map(library.items.map(item => [item.id, item])),
-      upload: status,
-    });
-  }, []);
+  const refreshUpload = useCallback(() => uploadStatus().then(setUpload), []);
 
   useEffect(() => {
-    refresh();
+    refreshUpload();
     loadPreferences().then(preferences => setMuted(preferences.muted));
-  }, [refresh]);
+  }, [refreshUpload]);
 
   const {
     chooseFolder,
     chooseMoveTarget,
     sheet: addToFolderSheet,
-  } = useAddToFolder(undefined, refresh);
+  } = useAddToFolder();
 
   const currentId = ids[index];
-  const current = loaded?.items.get(currentId);
+  const current = byId.get(currentId);
   const runState = {
-    active: Boolean(loaded?.upload.running),
-    inRun: Boolean(
-      loaded?.upload.running && loaded.upload.runIds.includes(currentId),
-    ),
+    active: Boolean(upload?.running),
+    inRun: Boolean(upload?.running && upload.runIds.includes(currentId)),
   };
   const available = current ? availableActions(current, runState) : null;
 
-  // The sheets show what the library and the running upload say now.
-  async function openSheet(next: 'actions' | 'details') {
-    await refresh();
+  // The sheets open at once on the library as it is; the running upload's status follows.
+  function openSheet(next: 'actions' | 'details') {
     setSheet(next);
+    refreshUpload();
   }
 
   function leave(id: string) {
@@ -145,7 +131,7 @@ export function MediaDetailScreen({
     } catch (error) {
       toast(errorText(error, 'Try again.'));
     }
-    await refresh();
+    await refreshUpload();
     setBusy(false);
   }
 
@@ -155,7 +141,6 @@ export function MediaDetailScreen({
     } catch (error) {
       toast(errorText(error, 'Try again.'));
     }
-    await refresh();
   }
 
   async function rotate() {
@@ -164,7 +149,6 @@ export function MediaDetailScreen({
     } catch (error) {
       toast(errorText(error, 'Try again.'));
     }
-    await refresh();
   }
 
   function toggleMuted() {
@@ -196,7 +180,7 @@ export function MediaDetailScreen({
     item: string;
     index: number;
   }) => {
-    const item = loaded?.items.get(id);
+    const item = byId.get(id);
     const { width, height } = viewport!;
     const active = position === index;
     return (
@@ -207,7 +191,6 @@ export function MediaDetailScreen({
             active={active}
             width={width}
             height={height}
-            onDownloaded={refresh}
           />
         ) : item.kind === 'photo' ? (
           <ZoomableImage
@@ -238,13 +221,13 @@ export function MediaDetailScreen({
       onLayout={event => setViewport(event.nativeEvent.layout)}
     >
       <StatusBar barStyle="light-content" backgroundColor={media.background} />
-      {viewport && loaded ? (
+      {viewport ? (
         <FlatList
           ref={list}
           horizontal
           pagingEnabled
           data={ids}
-          extraData={[loaded, index]}
+          extraData={[byId, index]}
           keyExtractor={id => id}
           renderItem={renderPage}
           getItemLayout={(_data, position) => ({
@@ -388,7 +371,6 @@ export function MediaDetailScreen({
             onSubmit={async name => {
               await renameItem(currentId, name);
               setRenaming(false);
-              await refresh();
             }}
             onClose={() => setRenaming(false)}
           />
