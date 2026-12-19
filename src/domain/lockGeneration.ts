@@ -1,4 +1,4 @@
-export type LockGeneration = {
+type LockGeneration = {
   lock(): number;
   beginUnlock(): number;
   canAccept(generation: number, foreground: boolean): boolean;

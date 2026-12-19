@@ -1,5 +1,4 @@
 node_modules/
-dist-web/
 coverage/
 android/build/
 android/app/build/
@@ -8,3 +7,4 @@ android/.gradle/
 .eslintignore
 .impeccable/
 .superpowers/
+.local/

@@ -1,20 +1,38 @@
-import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { Button } from '../components/Button';
-import { Icon } from '../components/Icon';
-import { SettingRow } from '../components/SettingRow';
-import { SurfaceCard } from '../components/SurfaceCard';
-import { ArchiveLabel, Screen } from '../components/Screen';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppState } from 'react-native';
+import { version } from '../../package.json';
+import { ListRow } from '../components/ListRow';
+import { ListSection } from '../components/ListSection';
+import { OptionSheet } from '../components/OptionSheet';
+import { ScrollPage } from '../components/ScrollPage';
+import { useToast } from '../components/Toast';
+import { useTheme } from '../components/useTheme';
 import {
-  biometricUnlockIsAvailable,
+  biometricsAreSupported,
+  biometricUnlockIsEnabled,
   disableBiometricUnlock,
   enableBiometricUnlock,
 } from '../domain/vaultSession';
+import {
+  LOCK_TIMEOUT_OPTIONS_MS,
+  THEME_MODE_LABELS,
+  THEME_MODES,
+  lockTimeoutLabel,
+} from '../domain/preferences';
+import { storageSummary, usageLabel } from '../domain/storageSummary';
 import { ScreenProps } from '../navigation/types';
-import { colors, spacing, type } from '../theme';
-import { lockTimeoutLabel, nextLockTimeoutMs } from '../domain/lockPreferences';
-import { syncAllItems } from '../storage/sync';
-import { configuredProviderForSync } from '../storage/providerRuntime';
+import { listSpaces } from '../platform/cloudVault';
+import { useLibraryItems, useLibraryLoaded } from '../platform/libraryStore';
+import { errorText } from '../domain/errorText';
+
+const lockTimeoutOptions = LOCK_TIMEOUT_OPTIONS_MS.map(value => ({
+  value,
+  label: lockTimeoutLabel(value),
+}));
+const themeOptions = THEME_MODES.map(value => ({
+  value,
+  label: THEME_MODE_LABELS[value],
+}));
 
 export function SettingsScreen({
   navigation,
@@ -22,211 +40,164 @@ export function SettingsScreen({
   session,
   timeoutMs,
   onTimeoutChange,
+  lockWhenLeaving,
+  onLockWhenLeavingChange,
 }: ScreenProps<'Settings'> & {
   timeoutMs: number;
   onTimeoutChange: (timeoutMs: number) => void;
+  lockWhenLeaving: boolean;
+  onLockWhenLeavingChange: (lockWhenLeaving: boolean) => void;
 }) {
+  const { mode, setMode } = useTheme();
+  const toast = useToast();
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [biometric, setBiometric] = useState(false);
-  const [syncing, setSyncing] = useState(false);
+  const [connected, setConnected] = useState<number | null>(null);
+  const loaded = useLibraryLoaded();
+  const items = useLibraryItems();
+  const summary = useMemo(() => storageSummary(items), [items]);
+  const [picker, setPicker] = useState<'timeout' | 'theme' | null>(null);
 
-  useEffect(() => {
-    biometricUnlockIsAvailable()
-      .then(setBiometricAvailable)
-      .catch(() => setBiometricAvailable(false));
+  const loadConnected = useCallback(() => {
+    listSpaces()
+      .then(spaces => setConnected(spaces.length))
+      .catch(() => setConnected(null));
   }, []);
 
+  useEffect(() => {
+    biometricUnlockIsEnabled()
+      .then(setBiometric)
+      .catch(() => setBiometric(false));
+  }, []);
+
+  // A fingerprint can be enrolled in the phone settings while this screen stays open.
+  useEffect(() => {
+    const check = () =>
+      biometricsAreSupported()
+        .then(setBiometricAvailable)
+        .catch(() => setBiometricAvailable(false));
+    check();
+    const unsubscribe = navigation.addListener('focus', check);
+    const appState = AppState.addEventListener('change', state => {
+      if (state === 'active') check();
+    });
+    return () => {
+      unsubscribe();
+      appState.remove();
+    };
+  }, [navigation]);
+
+  // Storage spaces can change on the screen this one opens.
+  useEffect(() => {
+    loadConnected();
+    return navigation.addListener('focus', loadConnected);
+  }, [navigation, loadConnected]);
+
   async function toggleBiometric(value: boolean) {
+    if (!session) return;
     try {
-      if (value) await enableBiometricUnlock(session.vaultKey);
-      else await disableBiometricUnlock();
+      if (value) {
+        if (!(await enableBiometricUnlock(session.vaultKey))) return;
+      } else await disableBiometricUnlock();
       setBiometric(value);
     } catch (error) {
-      Alert.alert(
-        'Biometrics unavailable',
-        error instanceof Error
-          ? error.message
-          : 'Set up a screen lock on this device first.',
-      );
-    }
-  }
-
-  async function syncNow() {
-    setSyncing(true);
-    try {
-      const resolved = await configuredProviderForSync();
-      if (!resolved) {
-        Alert.alert('No provider configured', 'Set up cloud backup first.');
-        return;
-      }
-      const summary = await syncAllItems(session.repository, resolved.provider);
-      if (summary.failed === 0)
-        Alert.alert(
-          'Backup complete',
-          `${summary.succeeded} item${
-            summary.succeeded === 1 ? '' : 's'
-          } sent to ${resolved.label}.`,
-        );
-      else
-        Alert.alert(
-          'Backup finished with errors',
-          `${summary.succeeded} succeeded, ${summary.failed} failed. ${
-            summary.firstError ?? ''
-          }`,
-        );
-    } catch (error) {
-      Alert.alert(
-        'Backup failed',
-        error instanceof Error
-          ? error.message
-          : 'Could not reach the provider.',
-      );
-    } finally {
-      setSyncing(false);
+      toast(errorText(error, 'Set up a screen lock on this device first.'));
     }
   }
 
   return (
-    <Screen
-      scroll
-      headerRight={
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          onPress={() => navigation.goBack()}
-          style={styles.back}
-        >
-          <Icon name="back" size={18} color={colors.textDark} />
-        </Pressable>
-      }
-      title="Settings"
-      subtitle="Customize your privacy experience."
-    >
-      <ArchiveLabel>Security</ArchiveLabel>
-      <SurfaceCard padded={false}>
-        <View style={styles.row}>
-          <View style={styles.copy}>
-            <Text style={styles.rowTitle}>Enable Biometric Unlock</Text>
-            <Text style={styles.rowDetail}>
-              {biometricAvailable
-                ? 'Use your device authentication for quicker access.'
-                : 'Set up a device lock to enable biometrics.'}
-            </Text>
-          </View>
-          <Switch
-            value={biometric}
-            onValueChange={toggleBiometric}
-            disabled={!biometricAvailable}
-            trackColor={{ false: colors.borderStrong, true: colors.sage }}
-            thumbColor={biometric ? colors.brand : colors.muted}
-          />
-        </View>
-        <SettingRow
-          title="Auto-lock timeout"
-          detail="Lock after a quiet period."
-          value={lockTimeoutLabel(timeoutMs)}
-          onPress={() => onTimeoutChange(nextLockTimeoutMs(timeoutMs))}
-          hideDivider
-        />
-      </SurfaceCard>
-
-      <ArchiveLabel>Storage</ArchiveLabel>
-      <SurfaceCard padded={false}>
-        <SettingRow
-          title="Cloud Backup"
-          detail="Optional encrypted backup"
-          onPress={() => navigation.navigate('ProviderSetup')}
-          control={<Icon name="cloud" size={20} color={colors.brand} />}
-        />
-        <SettingRow
-          title="Recovery key"
-          detail="Create a one-time offline unlock key"
-          onPress={() => navigation.navigate('RecoveryKey')}
-          control={<Icon name="key" size={19} color={colors.brand} />}
-        />
-        <SettingRow
-          title="Sync now"
-          detail={
-            syncing
-              ? 'Sending encrypted objects...'
-              : 'Send a fresh encrypted backup.'
+    <ScrollPage title="Settings" onBack={() => navigation.goBack()}>
+      <ListSection title="Security">
+        <ListRow
+          title="Fingerprint unlock"
+          secondary={
+            biometricAvailable
+              ? undefined
+              : 'Set up a fingerprint in phone settings'
           }
-          onPress={syncNow}
-          control={<Icon name="sync" size={19} color={colors.brand} />}
-          hideDivider
+          toggle={{
+            value: biometric,
+            onChange: toggleBiometric,
+            disabled: !biometricAvailable,
+          }}
         />
-        <SettingRow
-          title="Backup controls"
-          detail="Choose photos or videos manually"
-          onPress={() => navigation.navigate('Backup')}
-          control={<Icon name="sync" size={19} color={colors.brand} />}
-          hideDivider
+        <ListRow
+          title="Change password"
+          chevron
+          onPress={() => navigation.navigate('ChangePassword')}
         />
-        <SettingRow
-          title="Restore history"
-          detail="Inspect an older encrypted snapshot safely"
-          onPress={() => navigation.navigate('Restore')}
-          control={<Icon name="clock" size={19} color={colors.brand} />}
-          hideDivider
+        <ListRow
+          title="Auto-lock"
+          value={lockTimeoutLabel(timeoutMs)}
+          onPress={() => setPicker('timeout')}
         />
-      </SurfaceCard>
-
-      <ArchiveLabel>Appearance</ArchiveLabel>
-      <SurfaceCard padded={false}>
-        <SettingRow
+        <ListRow
+          title="Lock when leaving the app"
+          secondary="When off, the vault stays open while you use other apps until auto-lock."
+          toggle={{
+            value: lockWhenLeaving,
+            onChange: onLockWhenLeavingChange,
+            disabled: timeoutMs === 0,
+          }}
+        />
+        <ListRow title="Lock now" onPress={onLock} />
+      </ListSection>
+      <ListSection title="Storage">
+        <ListRow
+          title="Storage spaces"
+          value={
+            connected === null
+              ? undefined
+              : connected === 0
+              ? 'None connected'
+              : `${connected} connected`
+          }
+          chevron
+          onPress={() => navigation.navigate('StorageSpaces')}
+        />
+        {loaded && (
+          <>
+            <ListRow title="On this phone" value={usageLabel(summary.phone)} />
+            {summary.spaces.map(space => (
+              <ListRow
+                key={space.label}
+                title={space.label}
+                value={usageLabel(space)}
+              />
+            ))}
+          </>
+        )}
+      </ListSection>
+      <ListSection title="Appearance">
+        <ListRow
           title="Theme"
-          detail="HushVault light and forest dark states"
-          value="System"
-          hideDivider
+          value={THEME_MODE_LABELS[mode]}
+          onPress={() => setPicker('theme')}
         />
-      </SurfaceCard>
-
-      <ArchiveLabel>About</ArchiveLabel>
-      <SurfaceCard padded={false}>
-        <SettingRow
-          title="Privacy by default"
-          detail="Media is encrypted before it is saved."
+      </ListSection>
+      <ListSection title="About">
+        <ListRow
+          title="Privacy"
+          secondary="Cloud copies are encrypted on this phone first"
         />
-        <SettingRow
-          title="HushVault"
-          detail="Private today. Yours tomorrow."
-          hideDivider
-        />
-      </SurfaceCard>
-
-      <View style={styles.lockAction}>
-        <Button
-          label="Lock Vault"
-          variant="ghost"
-          onPress={onLock}
-          icon={<Icon name="lock" size={18} color={colors.muted} />}
-        />
-      </View>
-    </Screen>
+        <ListRow title="Version" value={version} />
+      </ListSection>
+      <OptionSheet
+        visible={picker === 'timeout'}
+        title="Auto-lock"
+        options={lockTimeoutOptions}
+        value={timeoutMs}
+        onSelect={onTimeoutChange}
+        onClose={() => setPicker(null)}
+      />
+      <OptionSheet
+        visible={picker === 'theme'}
+        title="Theme"
+        options={themeOptions}
+        value={mode}
+        onSelect={setMode}
+        onClose={() => setPicker(null)}
+      />
+    </ScrollPage>
   );
 }
-
-const styles = StyleSheet.create({
-  back: {
-    width: 48,
-    height: 48,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  row: {
-    minHeight: 74,
-    padding: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  copy: { flex: 1 },
-  rowTitle: { ...type.bodyBold, color: colors.textDark },
-  rowDetail: { ...type.data, color: colors.muted, marginTop: 3 },
-  lockAction: { marginTop: spacing.lg },
-});

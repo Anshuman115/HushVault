@@ -1,6 +1,10 @@
 <manifest
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- React Native's debug manifest adds this; its prompt shows as "Nearby devices". Metro is reached through adb reverse, which is exempt. -->
+    <uses-permission
+        android:name="android.permission.ACCESS_LOCAL_NETWORK"
+        tools:node="remove" />
     <application
         android:usesCleartextTraffic="true"
         tools:replace="android:usesCleartextTraffic" />

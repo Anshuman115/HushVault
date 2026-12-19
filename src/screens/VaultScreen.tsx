@@ -1,610 +1,960 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
-  Alert,
+  BackHandler,
   FlatList,
-  Pressable,
+  FlatListProps,
   RefreshControl,
   StyleSheet,
   Text,
+  Vibration,
   View,
   useWindowDimensions,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ActionBar, BarAction } from '../components/ActionBar';
+import { AppBar } from '../components/AppBar';
+import { Button } from '../components/Button';
+import { Dialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
-import { BrandMark } from '../components/BrandMark';
-import { Icon } from '../components/Icon';
-import { PillTabs } from '../components/PillTabs';
-import { VaultCard } from '../components/VaultCard';
-import { colors, type } from '../theme';
-import { VaultSession } from '../domain/vaultSession';
-import { validateImport } from '../domain/importValidation';
-import { pickFileBytes, pickMedia } from '../platform/mediaPicker';
-import { getMediaDurationMs } from '../platform/mediaDuration';
-import { bytesToDataUri } from '../platform/privateFileSystem';
-import { VaultItem } from '../repositories/manifestRepository';
-import { queueConfiguredAutomaticPhotoBackup } from '../backup/automaticBackup';
+import { ErrorState } from '../components/ErrorState';
+import { FolderNameDialog } from '../components/FolderNameDialog';
+import {
+  GalleryTile,
+  TILE_GAP,
+  itemTileProps,
+} from '../components/GalleryTile';
+import { IconButton } from '../components/IconButton';
+import { ListRow } from '../components/ListRow';
+import { LoadingState } from '../components/LoadingState';
+import { OptionSheet } from '../components/OptionSheet';
+import { JobStrip } from '../components/JobStrip';
+import { ProgressStrip } from '../components/ProgressStrip';
+import { SegmentedControl } from '../components/SegmentedControl';
+import { SelectionBar } from '../components/SelectionBar';
+import { Sheet } from '../components/Sheet';
+import {
+  LiftedTile,
+  ReorderSlot,
+  useTileReorder,
+} from '../components/TileReorder';
+import { useToast } from '../components/Toast';
+import { useAddToFolder } from '../components/useAddToFolder';
+import { useFolderEdit } from '../components/useFolderEdit';
+import { useRunItemAction } from '../components/useRunItemAction';
+import { useImportMedia } from '../components/useImportMedia';
+import { useUploadTarget } from '../components/useUploadTarget';
+import { useStyles, useTheme } from '../components/useTheme';
+import { dragSelection } from '../domain/dragSelection';
+import { formatBytes } from '../domain/formatBytes';
+import { columnsAfterPinch, GalleryColumns } from '../domain/galleryColumns';
 import {
   GallerySort,
+  gridIndexAt,
   reorderVisible,
-  sortGalleryItems,
+  seededOrder,
+  sortItems,
 } from '../domain/galleryOrder';
+import {
+  DEFAULT_VIEW,
+  filterItems,
+  GalleryScope,
+  GalleryView,
+  StateFilter,
+  TypeFilter,
+  viewKey,
+} from '../domain/galleryView';
+import {
+  confirmation,
+  countText,
+  eligibility,
+  ItemAction,
+  skippedText,
+} from '../domain/itemActions';
+import { JobName, jobOf } from '../domain/jobProgress';
+import { uploadSummary } from '../domain/uploadSummary';
+import {
+  acknowledgeUpload,
+  cancelUpload,
+  UploadStatus,
+  uploadStatus,
+} from '../platform/cloudVault';
+import {
+  setUploadStatus,
+  useUploadStatus,
+} from '../platform/uploadStatusStore';
+import {
+  getLibrary,
+  loadLibrary,
+  useLibraryError,
+  useLibraryFolders,
+  useLibraryItems,
+  useLibraryLoaded,
+  useLibraryOrder,
+} from '../platform/libraryStore';
+import {
+  deleteFolder,
+  LibraryFolder,
+  LibraryItem,
+  renameFolder,
+  setLibraryOrder,
+} from '../platform/localLibrary';
+import {
+  currentPreferences,
+  saveGalleryView,
+  savePreferences,
+} from '../platform/preferences';
+import type { RootStackParamList } from '../navigation/types';
+import { Colors, size, space, typography } from '../theme';
+import { errorText } from '../domain/errorText';
 
 type Props = {
-  session: VaultSession;
-  onLock: () => void;
-  onSettings: () => void;
-  onOpen: (id: string) => void;
+  scope: GalleryScope;
+  onBack: () => void;
+  onOpen: (id: string, ids: string[]) => void;
 };
-type Filter = 'all' | 'photo' | 'video';
+type Message = { title: string; message: string };
+type Pending = Message & {
+  action: Exclude<ItemAction, 'upload'>;
+  ids: string[];
+  confirmLabel: string;
+};
 
-export function VaultScreen({ session, onLock, onSettings, onOpen }: Props) {
-  const { width, height } = useWindowDimensions();
+const HAPTIC_MS = 10;
+
+function tick() {
+  Vibration.vibrate(HAPTIC_MS);
+}
+// Just after a tile's own long press (500 ms), which starts the selection the drag then extends.
+const DRAG_SELECT_DELAY_MS = 600;
+
+const typeOptions: Array<{ label: string; value: TypeFilter }> = [
+  { label: 'All', value: 'all' },
+  { label: 'Photos', value: 'photo' },
+  { label: 'Videos', value: 'video' },
+  { label: 'Documents', value: 'document' },
+];
+
+const emptyNouns: Record<TypeFilter, string> = {
+  all: 'items',
+  photo: 'photos',
+  video: 'videos',
+  document: 'documents',
+};
+
+const stateOptions: Array<{ label: string; value: StateFilter }> = [
+  { label: 'Any', value: 'any' },
+  { label: 'Phone only', value: 'onPhone' },
+  { label: 'Phone and cloud', value: 'uploaded' },
+  { label: 'Cloud only', value: 'cloudOnly' },
+];
+
+const sortOptions: Array<{ label: string; value: GallerySort }> = [
+  { label: 'Newest first', value: 'date-desc' },
+  { label: 'Oldest first', value: 'date-asc' },
+  { label: 'Name A to Z', value: 'name-asc' },
+  { label: 'Name Z to A', value: 'name-desc' },
+  { label: 'Largest first', value: 'size-desc' },
+  { label: 'Smallest first', value: 'size-asc' },
+  { label: 'Longest first', value: 'duration-desc' },
+  { label: 'Shortest first', value: 'duration-asc' },
+  { label: 'Custom', value: 'custom' },
+];
+
+type ResetSort = Exclude<GallerySort, 'custom'>;
+const resetOptions = sortOptions.filter(
+  (option): option is { label: string; value: ResetSort } =>
+    option.value !== 'custom',
+);
+
+function galleryTitle(scope: GalleryScope, folder: LibraryFolder | null) {
+  switch (scope.kind) {
+    case 'all':
+      return 'All items';
+    case 'favourites':
+      return 'Favourites';
+    case 'folder':
+      return folder?.name ?? '';
+  }
+}
+
+function UploadStrip() {
+  const upload = useUploadStatus(({ status }) => status);
+  if (!upload?.running) return null;
+  return (
+    <ProgressStrip
+      label={`Uploading ${Math.min(
+        upload.doneItems + 1,
+        upload.totalItems,
+      )} of ${upload.totalItems}`}
+      value={
+        upload.totalBytes > 0 ? upload.sentBytes / upload.totalBytes : undefined
+      }
+      cancelLabel="Cancel upload"
+      onCancel={() => cancelUpload()}
+    />
+  );
+}
+
+/** The gallery of All items, of the favourites or of one folder. */
+export function VaultScreen({ scope, onBack, onOpen }: Props) {
+  const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const isLandscape = width > height;
-  const columns = width >= 1100 ? 5 : width >= 800 ? 4 : width >= 520 ? 3 : 2;
-  const [items, setItems] = useState<VaultItem[]>([]);
-  const [previews, setPreviews] = useState<Record<string, string>>({});
-  const [filter, setFilter] = useState<Filter>('all');
-  const [refreshing, setRefreshing] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [sortMode, setSortMode] = useState<GallerySort>('date-desc');
-  const [customOrder, setCustomOrder] = useState<string[]>([]);
-  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const { colors } = useTheme();
+  const styles = useStyles(makeStyles);
+  const toast = useToast();
+  const runItemAction = useRunItemAction();
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const { chooseTarget, sheet: uploadTargetSheet } = useUploadTarget(() =>
+    navigation.navigate('StorageSpaces'),
+  );
+  const [columns, setColumns] = useState<GalleryColumns>(
+    () => currentPreferences().galleryColumns,
+  );
+  const edge = Math.floor((width - TILE_GAP * (columns - 1)) / columns);
+  const items = useLibraryItems();
+  const folders = useLibraryFolders();
+  const customOrder = useLibraryOrder();
+  const loaded = useLibraryLoaded();
+  const loadError = useLibraryError();
+  const scopeKey = viewKey(scope);
+  const [view, setView] = useState<GalleryView>(
+    () => currentPreferences().galleryViews[scopeKey] ?? DEFAULT_VIEW,
+  );
+  const custom = view.sort === 'custom';
+  const [refreshing, setRefreshing] = useState(false);
+  const [acting, setBusy] = useState(false);
+  // A job over several items shows its progress; one item finishes too fast for a strip.
+  const [job, setJob] = useState<JobName | null>(null);
+  const [sortOpen, setSortOpen] = useState(false);
+  const [stateOpen, setStateOpen] = useState(false);
+  // Reset order: choosing the ordering, then the confirmation for it.
+  const [resetChoosing, setResetChoosing] = useState(false);
+  const [resetting, setResetting] = useState<ResetSort | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
+  const uploading = useUploadStatus(({ status }) => status?.running ?? false);
+  const runIds = useUploadStatus(state => state.runIds);
+  const selecting = selected.size > 0;
+  const scrollY = useRef(0);
+  const list = useRef<FlatList<LibraryItem>>(null);
+  // The index of the first item in view, which stays in view when the columns change.
+  const topIndex = useRef(0);
+  const keepIndex = useRef<number | null>(null);
+  const drag = useRef<{ base: string[]; anchor: number; last: number } | null>(
+    null,
+  );
 
-  const queueAutomaticBackup = useCallback(async () => {
-    try {
-      const result = await queueConfiguredAutomaticPhotoBackup({
-        repository: session.repository,
-      });
-      if (result.status === 'queued')
-        setBackupNotice(
-          'Photos prepared for encrypted background backup. Android will transfer them when the destination is available.',
-        );
-      else if (result.status === 'unavailable')
-        setBackupNotice(
-          result.message ??
-            'Automatic photo backup is unavailable on this device.',
-        );
-      else setBackupNotice(null);
-    } catch {
-      setBackupNotice('Automatic photo backup is unavailable right now.');
-    }
-  }, [session]);
+  function changeView(changes: Partial<GalleryView>) {
+    const next = { ...view, ...changes };
+    setView(next);
+    saveGalleryView(scopeKey, next).catch(() => undefined);
+  }
 
-  const refresh = useCallback(async () => {
+  // Back leaves selection before it leaves the screen.
+  useEffect(() => {
+    if (!selecting) return undefined;
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        setSelected(new Set());
+        return true;
+      },
+    );
+    return () => subscription.remove();
+  }, [selecting]);
+
+  // Only a pull on the grid shows the spinner; the items change through the store's events.
+  const pullToRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [next, nextCustomOrder] = await Promise.all([
-        session.repository.listItems(),
-        session.repository.getCustomOrder(),
-      ]);
-      setItems(next);
-      setCustomOrder(nextCustomOrder);
-      const imageItems = next
-        .filter(item => item.mimeType.startsWith('image/'))
-        .slice(0, 12);
-      const loaded = await Promise.all(
-        imageItems.map(async item => {
-          try {
-            return [
-              item.id,
-              bytesToDataUri(
-                await session.repository.readBytes(item.id),
-                item.mimeType,
-              ),
-            ] as const;
-          } catch {
-            return null;
-          }
-        }),
-      );
-      setPreviews(
-        Object.fromEntries(
-          loaded.filter((entry): entry is readonly [string, string] =>
-            Boolean(entry),
-          ),
-        ),
-      );
+      await loadLibrary();
+      const { error } = getLibrary();
+      if (error) toast(error);
     } finally {
       setRefreshing(false);
     }
-  }, [session]);
+  }, [toast]);
 
+  // The summary of a run that ended is kept natively until it is shown once here.
+  const showFinishedUpload = useCallback(
+    async (finished: UploadStatus) => {
+      const summary = uploadSummary(finished);
+      if (finished.error || finished.noRoom.length)
+        setMessage({ title: 'Upload not finished', message: summary });
+      else toast(summary);
+      await acknowledgeUpload();
+    },
+    [toast],
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      uploadStatus().then(next => {
+        setUploadStatus(next);
+        if (!next.running && uploadSummary(next)) showFinishedUpload(next);
+      });
+    }, [showFinishedUpload]),
+  );
+
+  // The upload runs in a native job that outlives this screen, so progress is read from it.
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    if (!uploading) return undefined;
+    let active = true;
+    const timer = setInterval(async () => {
+      const next = await uploadStatus();
+      if (!active) return;
+      setUploadStatus(next);
+      if (!next.running) await showFinishedUpload(next);
+    }, 1000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [uploading, showFinishedUpload]);
 
-  useEffect(() => {
-    queueAutomaticBackup().catch(() => undefined);
-  }, [queueAutomaticBackup]);
+  const folder =
+    scope.kind === 'folder'
+      ? folders.find(candidate => candidate.id === scope.id) ?? null
+      : null;
+  const {
+    importMedia,
+    importing,
+    strip: importStrip,
+    dialog: importDialog,
+  } = useImportMedia(folder?.id);
+  const busy = acting || importing;
+  // The items of this gallery, before the type and state filters.
+  const scoped = useMemo(() => {
+    switch (scope.kind) {
+      case 'all':
+        return items;
+      case 'favourites':
+        return items.filter(item => item.favourite);
+      case 'folder': {
+        const members = new Set(folder?.itemIds);
+        return items.filter(item => members.has(item.id));
+      }
+    }
+  }, [items, scope, folder]);
+  const filtered = useMemo(
+    () => filterItems(sortItems(scoped, view.sort, customOrder), view),
+    [scoped, view, customOrder],
+  );
+  const selectedItems = useMemo(
+    () => scoped.filter(item => selected.has(item.id)),
+    [scoped, selected],
+  );
+  const selectedSize = useMemo(
+    () => selectedItems.reduce((total, item) => total + item.size, 0),
+    [selectedItems],
+  );
+  const enabled = useMemo(() => {
+    const applies = (action: ItemAction) =>
+      eligibility(selectedItems, action, uploading, runIds).ids.length > 0;
+    return {
+      upload: applies('upload'),
+      removeFromPhone: applies('removeFromPhone'),
+      removeFromCloud: applies('removeFromCloud'),
+      exportToPhone: applies('exportToPhone'),
+      deleteFromBoth: applies('deleteFromBoth'),
+    };
+  }, [selectedItems, uploading, runIds]);
 
-  async function importMedia() {
+  async function saveCustomOrder(order: string[]) {
+    try {
+      await setLibraryOrder(order);
+    } catch (error) {
+      toast(errorText(error, 'Try again.'));
+    }
+  }
+
+  // With no custom order saved yet, Custom starts from the order on screen.
+  function chooseSort(sort: GallerySort) {
+    changeView({ sort });
+    if (sort !== 'custom') return;
+    const seeded = seededOrder(
+      customOrder,
+      items.map(item => item.id),
+      filtered.map(item => item.id),
+    );
+    if (seeded) saveCustomOrder(seeded);
+  }
+
+  function resetOrder(sort: ResetSort) {
+    setResetting(null);
+    return saveCustomOrder(
+      reorderVisible(
+        customOrder,
+        sortItems(filtered, sort).map(item => item.id),
+      ),
+    );
+  }
+
+  // Runs an action on the selection: its message, when it returns one, is toasted and the selection ends.
+  async function perform(work: () => Promise<string | void>) {
     setBusy(true);
     try {
-      const picked = await pickMedia();
-      let imported = 0;
-      let duplicates = 0;
-      let importedPhotos = false;
-      for (const file of picked) {
-        const validation = validateImport(file);
-        if (!validation.ok) {
-          Alert.alert('Unsupported file', validation.reason);
-          continue;
-        }
-        const durationMs =
-          validation.kind === 'video'
-            ? await getMediaDurationMs(file.uri)
-            : null;
-        const result = await session.repository.importBytes({
-          name: file.name || 'Untitled media',
-          mimeType: file.type || `${validation.kind}/*`,
-          bytes: await pickFileBytes(file),
-          ...(durationMs === null ? {} : { durationMs }),
-        });
-        if (result.duplicate) duplicates += 1;
-        else {
-          imported += 1;
-          importedPhotos ||= validation.kind === 'image';
-        }
-      }
-      await refresh();
-      if (importedPhotos) await queueAutomaticBackup();
-      if (duplicates)
-        Alert.alert(
-          'Already in your vault',
-          `${duplicates} item${duplicates === 1 ? '' : 's'} already existed.`,
-        );
-      else if (imported)
-        Alert.alert(
-          'Imported',
-          `${imported} item${
-            imported === 1 ? '' : 's'
-          } encrypted and stored locally.`,
-        );
+      const result = await work();
+      if (result) toast(result);
+      setSelected(new Set());
     } catch (error) {
-      if (!(error as { code?: string })?.code?.includes('OPERATION_CANCELED'))
-        Alert.alert(
-          'Import stopped',
-          error instanceof Error
-            ? error.message
-            : 'The file could not be imported.',
-        );
+      toast(errorText(error, 'Try again.'));
     } finally {
+      setJob(null);
       setBusy(false);
     }
   }
 
-  function chooseSort() {
-    const options: Array<{ text: string; value: GallerySort }> = [
-      { text: 'Newest first', value: 'date-desc' },
-      { text: 'Oldest first', value: 'date-asc' },
-      { text: 'Name A to Z', value: 'name-asc' },
-      { text: 'Name Z to A', value: 'name-desc' },
-      { text: 'Largest first', value: 'size-desc' },
-      { text: 'Smallest first', value: 'size-asc' },
-      { text: 'Longest video first', value: 'duration-desc' },
-      { text: 'Shortest video first', value: 'duration-asc' },
-      { text: 'Custom order', value: 'custom' },
-    ];
-    Alert.alert(
-      'Arrange your gallery',
-      'Choose how HushVault displays your private media.',
-      options.map(option => ({
-        text: option.text,
-        onPress: async () => {
-          setSortMode(option.value);
-          if (option.value === 'custom') {
-            await session.repository.setCustomOrder(customOrder);
-          }
-        },
-      })),
-    );
+  function runAction(
+    action: ItemAction,
+    ids: string[],
+    spaceKey: string | null = null,
+  ) {
+    setPending(null);
+    if (ids.length > 1) setJob(jobOf(action));
+    return perform(async () => {
+      const { message: result } = await runItemAction(action, ids, spaceKey);
+      if (action === 'upload') setUploadStatus(await uploadStatus());
+      return result;
+    });
   }
 
-  async function moveCustomItem(itemId: string, direction: -1 | 1) {
-    const visibleIds = new Set(filtered.map(item => item.id));
-    const visibleOrder = customOrder.filter(id => visibleIds.has(id));
-    const index = visibleOrder.indexOf(itemId);
-    const nextIndex = index + direction;
-    if (index < 0 || nextIndex < 0 || nextIndex >= visibleOrder.length) return;
-    const nextVisibleOrder = visibleOrder.slice();
-    [nextVisibleOrder[index], nextVisibleOrder[nextIndex]] = [
-      nextVisibleOrder[nextIndex],
-      nextVisibleOrder[index],
-    ];
-    const nextOrder = reorderVisible(customOrder, nextVisibleOrder);
-    try {
-      await session.repository.setCustomOrder(nextOrder);
-      setCustomOrder(nextOrder);
-    } catch (error) {
-      Alert.alert(
-        'Could not arrange gallery',
-        error instanceof Error ? error.message : 'Try again.',
-      );
+  const editFolders = useFolderEdit();
+  const {
+    chooseFolder,
+    chooseMoveTarget,
+    sheet: addToFolderSheet,
+  } = useAddToFolder(() => setSelected(new Set()));
+
+  function requestAction(action: BarAction) {
+    if (action === 'addToFolder') {
+      chooseFolder([...selected]);
+      return;
     }
+    if (action === 'moveToFolder') {
+      chooseMoveTarget([...selected], folder!.id);
+      return;
+    }
+    if (action === 'removeFromFolder') {
+      const ids = [...selected];
+      perform(() =>
+        editFolders(
+          { kind: 'remove', source: folder!.id, ids },
+          `${countText(ids.length)} removed from ${folder!.name}`,
+        ),
+      );
+      return;
+    }
+    // The native call skips Cloud only items, so the toast counts them.
+    if (action === 'exportToPhone') {
+      runAction(action, [...selected]);
+      return;
+    }
+    const result = eligibility(selectedItems, action, uploading, runIds);
+    if (action === 'upload') {
+      chooseTarget(key => runAction(action, result.ids, key));
+      return;
+    }
+    const skipped = skippedText(result);
+    if (action === 'deleteFromBoth' || skipped)
+      setPending({
+        action,
+        ids: result.ids,
+        ...confirmation(
+          action,
+          result.ids.length,
+          skipped,
+          selectedItems
+            .filter(item => result.ids.includes(item.id))
+            .map(item => item.state),
+        ),
+      });
+    else runAction(action, result.ids);
   }
 
-  const filtered = sortGalleryItems(items, sortMode, customOrder).filter(
-    item =>
-      filter === 'all' ||
-      (filter === 'photo'
-        ? item.mimeType.startsWith('image/')
-        : item.mimeType.startsWith('video/')),
+  // Tiles are memoized on primitive props, so their handlers keep one identity and read the latest state here.
+  const press = useRef<(id: string) => void>(() => undefined);
+  press.current = id => {
+    if (!selecting)
+      onOpen(
+        id,
+        filtered.map(shown => shown.id),
+      );
+    else
+      setSelected(previous => {
+        const next = new Set(previous);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      });
+  };
+  const onTilePress = useCallback((id: string) => press.current(id), []);
+  const longPress = useRef<(id: string) => void>(() => undefined);
+  const selectItem = (id: string) =>
+    setSelected(previous =>
+      previous.has(id) ? previous : new Set(previous).add(id),
+    );
+  // In Custom sort the long press belongs to the reorder gesture, which selects the tile if it is not moved.
+  longPress.current = id => {
+    if (custom) return;
+    if (!selecting) tick();
+    selectItem(id);
+  };
+  const onTileLongPress = useCallback(
+    (id: string) => longPress.current(id),
+    [],
   );
+
+  const filteredIds = useMemo(() => filtered.map(item => item.id), [filtered]);
+  const reorder = useTileReorder({
+    enabled: custom,
+    ids: filteredIds,
+    columns,
+    edge,
+    list,
+    scrollY,
+    onTick: tick,
+    onHold: selectItem,
+    onReorder: ids => saveCustomOrder(reorderVisible(customOrder, ids)),
+  });
+
+  // The grid's rows scroll with the list.
+  function tileIndexAt(x: number, y: number) {
+    return gridIndexAt(x, y + scrollY.current, columns, edge + TILE_GAP);
+  }
+
+  // The gestures are built once and call the handlers of the latest render.
+  const gridHandlers = {
+    pinch(scale: number) {
+      const next = columnsAfterPinch(columns, scale);
+      if (next === columns) return;
+      keepIndex.current = topIndex.current;
+      setColumns(next);
+      savePreferences({ galleryColumns: next }).catch(() => undefined);
+    },
+    dragStart(x: number, y: number) {
+      const anchor = tileIndexAt(x, y);
+      drag.current = { base: [...selected], anchor, last: anchor };
+    },
+    dragMove(x: number, y: number) {
+      const current = tileIndexAt(x, y);
+      if (!drag.current || current === drag.current.last) return;
+      drag.current.last = current;
+      setSelected(
+        new Set(
+          dragSelection(
+            drag.current.base,
+            filtered.map(item => item.id),
+            drag.current.anchor,
+            current,
+          ),
+        ),
+      );
+    },
+  };
+  const gridGestures = useRef(gridHandlers);
+  gridGestures.current = gridHandlers;
+  const gridGesture = useMemo(
+    () =>
+      Gesture.Simultaneous(
+        Gesture.Pinch()
+          .runOnJS(true)
+          .onEnd((event, success) => {
+            if (success) gridGestures.current.pinch(event.scale);
+          }),
+        Gesture.Pan()
+          .runOnJS(true)
+          .enabled(!custom)
+          .maxPointers(1)
+          .activateAfterLongPress(DRAG_SELECT_DELAY_MS)
+          .onStart(event => gridGestures.current.dragStart(event.x, event.y))
+          .onUpdate(event => gridGestures.current.dragMove(event.x, event.y)),
+        reorder.gesture,
+      ),
+    [custom, reorder.gesture],
+  );
+
+  // The grid remounts for a new column count; its rows then start where the kept item now is.
+  useEffect(() => {
+    if (keepIndex.current === null) return;
+    list.current?.scrollToIndex({
+      index: Math.floor(keepIndex.current / columns),
+      animated: false,
+    });
+    keepIndex.current = null;
+  }, [columns]);
+
+  const onViewableItemsChanged = useRef(
+    ({
+      viewableItems,
+    }: Parameters<
+      NonNullable<FlatListProps<LibraryItem>['onViewableItemsChanged']>
+    >[0]) => {
+      topIndex.current = viewableItems[0]?.index ?? topIndex.current;
+    },
+  ).current;
+
+  const tile = useCallback(
+    (item: LibraryItem) => (
+      <GalleryTile
+        {...itemTileProps(item)}
+        status={
+          item.state === 'onPhone' || item.state === 'cloudOnly'
+            ? item.state
+            : null
+        }
+        selecting={selecting}
+        selected={selected.has(item.id)}
+        edge={edge}
+        onPress={onTilePress}
+        onLongPress={onTileLongPress}
+      />
+    ),
+    [selecting, selected, edge, onTilePress, onTileLongPress],
+  );
+  const renderItem = useCallback(
+    ({ item, index }: { item: LibraryItem; index: number }) =>
+      custom ? (
+        <ReorderSlot
+          index={index}
+          columns={columns}
+          stride={edge + TILE_GAP}
+          motion={reorder.motion}
+        >
+          {tile(item)}
+        </ReorderSlot>
+      ) : (
+        tile(item)
+      ),
+    [custom, columns, edge, reorder.motion, tile],
+  );
+  const liftedItem = reorder.liftedId
+    ? filtered.find(item => item.id === reorder.liftedId)
+    : undefined;
+
+  const canUploadAll =
+    !uploading && !selecting && scoped.some(item => item.state === 'onPhone');
+
   return (
     <View style={styles.root}>
-      <FlatList
-        key={columns}
-        style={styles.list}
-        data={filtered}
-        keyExtractor={item => item.id}
-        numColumns={columns}
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: 16 + insets.top, paddingBottom: 160 + insets.bottom },
-        ]}
-        columnWrapperStyle={filtered.length ? styles.column : undefined}
-        ListHeaderComponent={
-          <View>
-            <View style={styles.header}>
-              <View style={styles.lockup}>
-                <BrandMark size="compact" />
-                <Text style={styles.wordmark}>
-                  Hush<Text style={styles.brand}>Vault</Text>
-                </Text>
-              </View>
-              <View style={styles.actions}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Settings"
-                  onPress={onSettings}
-                  style={styles.iconButton}
-                >
-                  <Icon name="settings" size={18} color={colors.textDark} />
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Lock vault"
-                  onPress={onLock}
-                  style={styles.iconButton}
-                >
-                  <Icon name="lock" size={18} color={colors.textDark} />
-                </Pressable>
-              </View>
-            </View>
-            <Text style={styles.title}>Your Vault</Text>
-            <Text style={styles.subtitle}>
-              {items.length
-                ? `${items.length} private item${
-                    items.length === 1 ? '' : 's'
-                  } stored securely on this device.`
-                : 'Your private media, kept safe.'}
-            </Text>
-            {backupNotice ? (
-              <Text
-                accessibilityLabel="Automatic backup status"
-                style={styles.backupNotice}
-              >
-                {backupNotice}
-              </Text>
-            ) : null}
-            <View style={styles.tabs}>
-              <View style={styles.tabsFill}>
-                <PillTabs
-                  tabs={[
-                    { key: 'photo', label: 'Photos' },
-                    { key: 'video', label: 'Videos' },
-                    { key: 'all', label: 'All' },
-                  ]}
-                  selected={filter}
-                  onChange={value => setFilter(value as Filter)}
+      {selecting ? (
+        <SelectionBar
+          title={`${selected.size} selected · ${formatBytes(selectedSize)}`}
+          onClear={() => setSelected(new Set())}
+          onSelectAll={() => {
+            tick();
+            setSelected(
+              previous =>
+                new Set([...previous, ...filtered.map(item => item.id)]),
+            );
+          }}
+        />
+      ) : (
+        <AppBar
+          title={galleryTitle(scope, folder)}
+          onBack={onBack}
+          trailing={
+            <>
+              {canUploadAll ? (
+                <IconButton
+                  icon="cloudUpload"
+                  label="Upload all"
+                  disabled={busy}
+                  onPress={() =>
+                    chooseTarget(
+                      () =>
+                        runAction(
+                          'upload',
+                          scoped
+                            .filter(item => item.state === 'onPhone')
+                            .map(item => item.id),
+                        ),
+                      true,
+                    )
+                  }
                 />
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Arrange gallery"
-                onPress={chooseSort}
-                style={styles.sortButton}
-              >
-                <Icon name="sort" size={16} color={colors.brand} />
-                <Text style={styles.sortText}>Arrange</Text>
-              </Pressable>
-            </View>
-            {sortMode === 'custom' && filtered.length ? (
-              <View style={styles.orderPanel}>
-                <Text style={styles.orderTitle}>Custom order</Text>
-                <Text style={styles.orderHint}>
-                  Move items without changing the order of hidden media.
-                </Text>
-                {filtered.map((item, index) => (
-                  <View key={item.id} style={styles.orderRow}>
-                    <Text numberOfLines={1} style={styles.orderName}>
-                      {index + 1}. {item.name}
-                    </Text>
-                    <View style={styles.orderActions}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Move ${item.name} earlier`}
-                        accessibilityState={{ disabled: index === 0 }}
-                        disabled={index === 0}
-                        onPress={() => moveCustomItem(item.id, -1)}
-                        style={styles.moveButton}
-                      >
-                        <Text style={styles.moveText}>Up</Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Move ${item.name} later`}
-                        accessibilityState={{
-                          disabled: index === filtered.length - 1,
-                        }}
-                        disabled={index === filtered.length - 1}
-                        onPress={() => moveCustomItem(item.id, 1)}
-                        style={styles.moveButton}
-                      >
-                        <Text style={styles.moveText}>Down</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                ))}
-              </View>
+              ) : null}
+              {scope.kind === 'favourites' ? null : (
+                <IconButton
+                  icon="plus"
+                  label="Add media"
+                  disabled={busy}
+                  onPress={importMedia}
+                />
+              )}
+              {folder ? (
+                <IconButton
+                  icon="more"
+                  label="Folder options"
+                  onPress={() => setMenuOpen(true)}
+                />
+              ) : null}
+            </>
+          }
+        />
+      )}
+      <View style={styles.filters}>
+        <View style={styles.segments}>
+          <SegmentedControl
+            options={typeOptions}
+            value={view.type}
+            onChange={type => changeView({ type })}
+          />
+        </View>
+        <IconButton
+          icon="filter"
+          label="Filter by state"
+          color={view.state === 'any' ? undefined : colors.accent}
+          onPress={() => setStateOpen(true)}
+        />
+        <IconButton
+          icon="sort"
+          label="Arrange"
+          onPress={() => setSortOpen(true)}
+        />
+      </View>
+      {custom ? (
+        <View style={styles.hintRow}>
+          <Text style={styles.hint}>Hold and drag to reorder</Text>
+          <Button
+            variant="text"
+            label="Reset"
+            onPress={() => setResetChoosing(true)}
+          />
+        </View>
+      ) : null}
+      <UploadStrip />
+      {job ? <JobStrip key={job} job={job} /> : null}
+      {importStrip}
+      {!loaded ? (
+        loadError ? (
+          <ErrorState message={loadError} onRetry={loadLibrary} />
+        ) : (
+          <LoadingState />
+        )
+      ) : (
+        <GestureDetector gesture={gridGesture}>
+          <View style={styles.grid} onLayout={reorder.onLayout}>
+            <FlatList
+              ref={list}
+              key={columns}
+              data={filtered}
+              keyExtractor={item => item.id}
+              numColumns={columns}
+              renderItem={renderItem}
+              columnWrapperStyle={styles.column}
+              contentContainerStyle={[
+                styles.content,
+                {
+                  paddingBottom: selecting
+                    ? space.sm
+                    : insets.bottom + space.xl,
+                },
+              ]}
+              initialNumToRender={columns * 8}
+              windowSize={7}
+              removeClippedSubviews
+              onViewableItemsChanged={onViewableItemsChanged}
+              getItemLayout={(_, row) => ({
+                length: edge + TILE_GAP,
+                offset: (edge + TILE_GAP) * row,
+                index: row,
+              })}
+              onScroll={event => {
+                scrollY.current = event.nativeEvent.contentOffset.y;
+              }}
+              onContentSizeChange={reorder.onContentSizeChange}
+              scrollEventThrottle={16}
+              ListEmptyComponent={
+                scoped.length ? (
+                  <EmptyState
+                    icon={view.type === 'all' ? 'photo' : view.type}
+                    title={
+                      view.state === 'any'
+                        ? `No ${emptyNouns[view.type]}`
+                        : 'No items match'
+                    }
+                  />
+                ) : scope.kind === 'favourites' ? (
+                  <EmptyState icon="heart" title="No favourites yet" />
+                ) : (
+                  <EmptyState
+                    icon={folder ? 'folder' : 'photo'}
+                    title={
+                      folder
+                        ? 'This folder is empty'
+                        : 'No photos, videos or PDFs yet'
+                    }
+                    action={{
+                      label: 'Add photos, videos and PDFs',
+                      onPress: importMedia,
+                    }}
+                  />
+                )
+              }
+              refreshControl={
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={pullToRefresh}
+                  colors={[colors.accent]}
+                  progressBackgroundColor={colors.surfaceRaised}
+                />
+              }
+            />
+            {liftedItem ? (
+              <LiftedTile motion={reorder.motion} edge={edge}>
+                {tile(liftedItem)}
+              </LiftedTile>
             ) : null}
           </View>
-        }
-        ListEmptyComponent={
-          refreshing ? null : items.length ? (
-            <View style={styles.filteredEmpty}>
-              <Text style={styles.subtitle}>
-                No {filter === 'video' ? 'videos' : 'photos'} yet.
-              </Text>
-            </View>
-          ) : (
-            <EmptyState onImport={importMedia} />
-          )
-        }
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={refresh}
-            tintColor={colors.brand}
-          />
-        }
-        renderItem={({ item, index }) => (
-          <VaultCard
-            item={item}
-            index={index}
-            columns={columns}
-            previewUri={previews[item.id]}
-            onPress={() => onOpen(item.id)}
-          />
-        )}
-      />
-      {items.length ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Import Media"
-          accessibilityHint="Choose a photo or video to encrypt into this vault"
-          disabled={busy}
-          onPress={importMedia}
-          style={[
-            styles.fab,
-            isLandscape && styles.fabLandscape,
-            isLandscape
-              ? {
-                  top: 16 + insets.top,
-                  right: Math.max(24, (width - 1100) / 2 + 24),
-                }
-              : {
-                  bottom: 80 + insets.bottom,
-                  right: Math.max(24, (width - 1100) / 2 + 24),
-                },
-            busy && styles.disabled,
-          ]}
-        >
-          <Icon name="plus" size={19} color={colors.white} />
-          {!isLandscape ? (
-            <Text style={styles.fabText}>
-              {busy ? 'Importing...' : 'Import Media'}
-            </Text>
-          ) : null}
-        </Pressable>
+        </GestureDetector>
+      )}
+      {selecting ? (
+        <ActionBar
+          enabled={enabled}
+          inFolder={folder !== null}
+          busy={busy}
+          onAction={requestAction}
+        />
       ) : null}
-      <View
-        style={[
-          styles.bottomNav,
-          { paddingBottom: insets.bottom, minHeight: 64 + insets.bottom },
-        ]}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="All media"
-          accessibilityState={{ selected: filter === 'all' }}
-          onPress={() => setFilter('all')}
-          style={styles.navItem}
-        >
-          <Icon
-            name="cabinet"
-            size={18}
-            color={filter === 'all' ? colors.brand : colors.muted}
+      <OptionSheet
+        visible={sortOpen}
+        title="Arrange"
+        options={sortOptions}
+        value={view.sort}
+        onSelect={chooseSort}
+        onClose={() => setSortOpen(false)}
+      />
+      <OptionSheet
+        visible={resetChoosing}
+        title="Reset custom order to"
+        options={resetOptions}
+        onSelect={setResetting}
+        onClose={() => setResetChoosing(false)}
+      />
+      <Dialog
+        visible={resetting !== null}
+        title="Reset the custom order?"
+        confirmLabel="Reset"
+        cancelLabel="Cancel"
+        onConfirm={() => resetOrder(resetting!)}
+        onClose={() => setResetting(null)}
+      />
+      <OptionSheet
+        visible={stateOpen}
+        title="State"
+        options={stateOptions}
+        value={view.state}
+        onSelect={state => changeView({ state })}
+        onClose={() => setStateOpen(false)}
+      />
+      {uploadTargetSheet}
+      {addToFolderSheet}
+      <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)}>
+        <ListRow
+          title="Rename folder"
+          onPress={() => {
+            setMenuOpen(false);
+            setRenaming(true);
+          }}
+        />
+        {folder?.itemIds.length === 0 ? (
+          <ListRow
+            title="Delete folder"
+            destructive
+            onPress={() => {
+              setMenuOpen(false);
+              setDeleting(true);
+            }}
           />
-          <Text style={[styles.navText, filter === 'all' && styles.navActive]}>
-            Vault
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Show photos"
-          accessibilityState={{ selected: filter === 'photo' }}
-          onPress={() => setFilter('photo')}
-          style={styles.navItem}
-        >
-          <Icon
-            name="photo"
-            size={18}
-            color={filter === 'photo' ? colors.brand : colors.muted}
-          />
-          <Text
-            style={[styles.navText, filter === 'photo' && styles.navActive]}
-          >
-            Photos
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Settings"
-          onPress={onSettings}
-          style={styles.navItem}
-        >
-          <Icon name="settings" size={18} color={colors.muted} />
-          <Text style={styles.navText}>Settings</Text>
-        </Pressable>
-      </View>
+        ) : null}
+      </Sheet>
+      <FolderNameDialog
+        visible={renaming}
+        title="Rename folder"
+        confirmLabel="Save"
+        initialName={folder?.name}
+        onSubmit={async name => {
+          await renameFolder(folder!.id, name);
+          setRenaming(false);
+        }}
+        onClose={() => setRenaming(false)}
+      />
+      <Dialog
+        visible={deleting}
+        title="Delete this folder?"
+        message="The folder is removed. Your photos and videos are not affected."
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        destructive
+        onConfirm={async () => {
+          setDeleting(false);
+          try {
+            await deleteFolder(folder!.id);
+            onBack();
+          } catch (error) {
+            toast(errorText(error, 'Try again.'));
+          }
+        }}
+        onClose={() => setDeleting(false)}
+      />
+      <Dialog
+        visible={pending !== null}
+        title={pending?.title ?? ''}
+        message={pending?.message}
+        confirmLabel={pending?.confirmLabel ?? ''}
+        cancelLabel="Cancel"
+        destructive={pending?.action === 'deleteFromBoth'}
+        onConfirm={() => runAction(pending!.action, pending!.ids)}
+        onClose={() => setPending(null)}
+      />
+      {importDialog}
+      <Dialog
+        visible={message !== null}
+        title={message?.title ?? ''}
+        message={message?.message}
+        confirmLabel="OK"
+        onConfirm={() => setMessage(null)}
+        onClose={() => setMessage(null)}
+      />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.ivory },
-  list: { flex: 1, width: '100%', maxWidth: 1100, alignSelf: 'center' },
-  filteredEmpty: { paddingVertical: 64, alignItems: 'center' },
-  content: {
-    flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingTop: 24,
-    paddingBottom: 116,
-  },
-  column: { gap: 0 },
-  header: {
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 28,
-  },
-  lockup: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  wordmark: {
-    ...type.title,
-    fontFamily: type.bodyBold.fontFamily,
-    color: colors.textDark,
-    fontSize: 18,
-  },
-  brand: { color: colors.brand },
-  actions: { flexDirection: 'row', gap: 8 },
-  iconButton: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 21,
-    backgroundColor: colors.paper,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  title: { ...type.display, color: colors.textDark, fontSize: 30 },
-  subtitle: { ...type.body, color: colors.muted, marginTop: 5 },
-  backupNotice: {
-    ...type.data,
-    color: colors.muted,
-    marginTop: 8,
-    lineHeight: 18,
-  },
-  tabs: {
-    marginTop: 22,
-    marginBottom: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  tabsFill: { flex: 1, minWidth: 0 },
-  sortButton: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.paper,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  sortText: { ...type.dataBold, color: colors.brand },
-  orderPanel: {
-    marginBottom: 16,
-    padding: 14,
-    borderRadius: 18,
-    backgroundColor: colors.paper,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  orderTitle: { ...type.bodyBold, color: colors.textDark },
-  orderHint: {
-    ...type.data,
-    color: colors.muted,
-    marginTop: 3,
-    marginBottom: 8,
-  },
-  orderRow: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  orderName: { ...type.dataBold, color: colors.textDark, flex: 1 },
-  orderActions: { flexDirection: 'row', gap: 6 },
-  moveButton: {
-    minWidth: 48,
-    minHeight: 40,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.ivory,
-  },
-  moveText: { ...type.dataBold, color: colors.brand },
-  fab: {
-    position: 'absolute',
-    paddingHorizontal: 20,
-    bottom: 66,
-    height: 54,
-    borderRadius: 27,
-    backgroundColor: colors.brand,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    gap: 8,
-  },
-  fabLandscape: {
-    width: 48,
-    height: 48,
-    paddingHorizontal: 0,
-    borderRadius: 24,
-  },
-  fabText: { ...type.bodyBold, color: colors.white },
-  disabled: { opacity: 0.6 },
-  bottomNav: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    minHeight: 64,
-    backgroundColor: colors.paper,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    alignItems: 'center',
-  },
-  navItem: {
-    minWidth: 64,
-    minHeight: 50,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  navText: { ...type.data, color: colors.muted, fontSize: 11 },
-  navActive: { color: colors.brand, fontFamily: type.bodyBold.fontFamily },
-});
+const makeStyles = (c: Colors) =>
+  StyleSheet.create({
+    root: { flex: 1, backgroundColor: c.background },
+    filters: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.sm,
+      paddingLeft: space.lg,
+      paddingRight: space.xs,
+      height: size.touchTarget + space.sm,
+    },
+    segments: { flex: 1 },
+    hintRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingLeft: space.lg,
+      paddingRight: space.xs,
+    },
+    hint: { ...typography.caption, color: c.textMuted },
+    grid: { flex: 1 },
+    content: { flexGrow: 1 },
+    column: { gap: TILE_GAP, marginBottom: TILE_GAP },
+  });

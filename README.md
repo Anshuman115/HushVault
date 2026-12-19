@@ -1,54 +1,82 @@
 # HushVault
 
-HushVault is a local-first React Native vault for Android and the browser. It encrypts media before local persistence, keeps a protected copy in platform storage, and leaves cloud storage behind a provider interface.
+A private photo, video and PDF vault for Android. Items stay on the phone, and encrypted copies go to the Google Drive accounts and Cloudflare R2 buckets you connect. There is no HushVault account and no HushVault server.
 
-## What works now
+<p align="center">
+  <img src="docs/screenshots/gallery.png" width="220" alt="Gallery with Phone only and Phone and cloud marks">
+  <img src="docs/screenshots/selection.png" width="220" alt="Selecting items to remove from the phone or the cloud">
+  <img src="docs/screenshots/storage-spaces.png" width="220" alt="Storage spaces with a Cloudflare R2 bucket">
+  <img src="docs/screenshots/viewer.png" width="220" alt="Photo viewer">
+</p>
 
-- Create and unlock a vault with a password.
-- Unlock with Android biometrics when the device and Keystore support it, with password fallback.
-- Import photos and videos from the Android document picker.
-- Encrypt media with AES-256-GCM before writing it to the vault.
-- Encrypt the manifest and use random object IDs.
-- Avoid gallery indexing with app-private storage and `.nomedia`.
-- Detect duplicate content.
-- Browse imported items, preview photos, and play video, and remove local copies.
-- Persist the lock-timeout preference across app restarts.
-- Use LocalDummyStorage in tests and development.
-- Sync to WebDAV, Google Drive, Dropbox, OneDrive, Box, Amazon S3, Cloudflare R2, Backblaze B2, Wasabi, MinIO, or another S3-compatible endpoint. Each adapter uses random object IDs and sends ciphertext only.
-- Use the provider hub to choose on-device storage, encrypted folder export, consumer account sign-in, or advanced storage setup. Google Drive, Dropbox, OneDrive, and Box use OAuth with PKCE when their public client IDs are configured.
-- The provider adapters are tested end to end against real local protocol-shaped HTTP servers. Hosted account sign-in still needs the provider app registrations and has not been claimed as live-tested.
-- Sign release builds with a dedicated, gitignored release keystore instead of the shared debug key. Verified against a real build: signed, installed, and launched on a physical Android device.
+- Encrypted copies are spread over your own Google Drive accounts and R2 buckets.
+- Cloud only items: remove the phone copy and download it again when you tap the item.
+- Open your vault on a new phone with the password or the recovery key.
+- Folders work like albums, so an item can be in several.
+- Photos, videos and PDFs, imported from the picker or the Android Share menu.
+- App lock with a password or fingerprint, plus auto-lock.
 
-## Run
+## Install
+
+Download the APK from the [latest release](../../releases/latest). Android will ask you to allow installing unknown apps for your browser or file manager; allow it, then open the APK.
+
+HushVault needs Android 14 or later (API 34). Installing a newer APK over the old one keeps your vault. Uninstalling deletes everything that exists only on the phone.
+
+## How storage works
+
+1. Imported items live on the phone in app-private storage.
+2. Upload sends an encrypted copy to one connected space. HushVault picks the one with the most free room, or you pick.
+3. After upload you can remove the phone copy. The item becomes Cloud only.
+4. On a new phone, open your vault from any connected space.
+
+Each item shows one of three states: Phone only, Phone and cloud, or Cloud only.
+
+## Connect Google Drive
+
+Go to Settings > Storage spaces, choose Google Drive and sign in. HushVault asks for the `drive.file` permission, so it only sees files it created. You can add several accounts.
+
+## Connect Cloudflare R2
+
+The free tier includes 10 GB. Cloudflare asks for a payment card before it enables R2, even on the free tier.
+
+1. Create a Cloudflare account and open R2 in the dashboard.
+2. Create a bucket.
+3. Create an R2 API token with Object Read & Write, limited to that bucket.
+4. Copy the Account ID, the Access Key ID and the Secret Access Key.
+5. In HushVault go to Settings > Storage spaces > Cloudflare R2 and enter those three values and the bucket name.
+6. Set the size limit in GB (default 10). Uploads to the bucket stop at this limit, so keep it at or below your plan. See [R2 pricing](https://developers.cloudflare.com/r2/pricing/).
+
+## Security and privacy
+
+- Cloud copies, thumbnails and the catalog are encrypted on the phone before upload with AES-256-GCM.
+- The vault key is wrapped by a key derived from your password (scrypt) and again by the recovery key. The password is never stored. If you lose both, the data is gone.
+- A storage provider can still see that the account holds a HushVault vault, random file names, the sizes and times of the encrypted files, and `vault.json`. Names, types and sizes of your media stay inside the encrypted data.
+- Files on the phone are not encrypted by HushVault. They are plain files in app-private storage, and the app lock only controls access inside the app. A rooted or compromised device can read them.
+
+Details are in [docs/SECURITY.md](docs/SECURITY.md).
+
+## Build from source
+
+You need Node 20 or later, a JDK and the Android SDK. With a device or emulator connected:
 
 ```bash
 npm install
 npm start
 npm run android
-
-# Browser target
-npm run web
-# Open http://127.0.0.1:4173
 ```
 
-The Android build needs Java, the Android SDK, Gradle wrapper access, and a connected device or emulator.
+Run the tests with `npm test`; the other checks are in the `scripts` of `package.json`.
 
-## Quality checks
+A release build needs your own keystore: `android/app/keystore.properties` and `android/app/release.keystore`. Both are gitignored.
 
-```bash
-npm run typecheck
-npm run lint
-npm run format:check
-npm test
-npm run guide:smoke
-npx playwright install chromium
-npm run guide:browser
-npm run scan:secrets
-npm run scan:em-dash
-```
+Google sign-in uses Google Play services authorization with the `drive.file` scope. In your own build it only works if you create a Google Cloud OAuth client of type Android for your package name and signing key, and enable the Google Drive API.
 
-## Important limits
+## Docs
 
-HushVault is not a hosted zero-knowledge service. Optional providers receive ciphertext, but object sizes, timing, and provider-side account metadata remain visible. A compromised or rooted device can defeat local protections. Secure deletion of flash storage cannot be guaranteed. Password loss means data loss in this MVP. Video playback writes a temporary plaintext file to the app cache while a video is open, deleted when you leave the screen; see `docs/SECURITY.md` for the detail. OAuth sign-in is setup-required until provider client IDs and callback registrations are installed.
+- [Architecture](docs/ARCHITECTURE.md)
+- [Security](docs/SECURITY.md)
+- [Testing](docs/TESTING.md)
 
-Read the documentation index at `docs/INDEX.md` or open `docs/guide.html` for the guided overview.
+## Licence
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).

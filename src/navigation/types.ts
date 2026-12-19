@@ -1,18 +1,22 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { GalleryScope } from '../domain/galleryView';
 import { VaultSession } from '../domain/vaultSession';
 
 export type RootStackParamList = {
-  Vault: undefined;
-  MediaDetail: { id: string };
+  Home: undefined;
+  Gallery: { scope: GalleryScope };
+  /** `ids` is the gallery's filtered and sorted order the viewer pages through; `folderId` is its folder, null for All items and Favourites. */
+  MediaDetail: { id: string; ids: string[]; folderId: string | null };
+  Search: undefined;
   Settings: undefined;
-  ProviderSetup: undefined;
-  RecoveryKey: undefined;
-  Backup: undefined;
-  Restore: undefined;
+  StorageSpaces: undefined;
+  AddR2: undefined;
+  ChangePassword: undefined;
 };
 
 export type ScreenProps<RouteName extends keyof RootStackParamList> =
   NativeStackScreenProps<RootStackParamList, RouteName> & {
-    session: VaultSession;
+    /** Null while the vault is locked, when only the lock screen can be used. */
+    session: VaultSession | null;
     onLock: () => void;
   };

@@ -1,106 +1,77 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors, radius, spacing, type } from '../theme';
-
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
+import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
+import { useTheme } from './useTheme';
+import { radii, size, space, typography } from '../theme';
 
 type Props = {
   label: string;
   onPress: () => void;
-  variant?: Variant;
-  tone?: 'light' | 'dark';
-  disabled?: boolean;
+  variant?: 'filled' | 'tonal' | 'text';
+  destructive?: boolean;
   loading?: boolean;
-  icon?: React.ReactNode;
+  disabled?: boolean;
 };
 
 export function Button({
   label,
   onPress,
-  variant = 'primary',
-  tone = 'light',
-  disabled = false,
-  loading = false,
-  icon,
+  variant = 'filled',
+  destructive,
+  loading,
+  disabled,
 }: Props) {
-  const dark = tone === 'dark';
+  const { colors } = useTheme();
+  const tone = destructive ? colors.danger : colors.accent;
+  const softTone = destructive ? colors.dangerSoft : colors.accentSoft;
+  const background = { filled: tone, tonal: softTone, text: 'transparent' }[
+    variant
+  ];
+  const foreground = variant === 'filled' ? colors.onAccent : tone;
+  const inactive = disabled || loading;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: disabled || loading }}
-      disabled={disabled || loading}
+      accessibilityState={{ disabled: Boolean(inactive), busy: loading }}
+      disabled={inactive}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.base,
-        variants[variant],
-        variant === 'danger' && dark && styles.dangerDark,
-        pressed && styles.pressed,
-        (disabled || loading) && styles.disabled,
+      android_ripple={{ color: colors.ripple }}
+      style={[
+        styles.button,
+        variant === 'text' && styles.textButton,
+        { backgroundColor: background },
+        inactive && styles.inactive,
       ]}
     >
-      {icon ? <View style={styles.icon}>{icon}</View> : null}
       <Text
-        style={[
-          styles.label,
-          variant === 'secondary' && styles.labelSecondary,
-          variant === 'ghost' && styles.labelGhost,
-          variant === 'danger' && styles.labelDanger,
-          variant === 'danger' && dark && styles.labelDangerDark,
-        ]}
+        style={[styles.label, { color: foreground }, loading && styles.hidden]}
       >
-        {loading ? 'Working...' : label}
+        {label}
       </Text>
+      {loading ? (
+        <ActivityIndicator
+          color={foreground}
+          size="small"
+          style={styles.spinner}
+        />
+      ) : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  base: {
-    borderRadius: radius.md,
-    minHeight: 52,
-    flexDirection: 'row',
-    justifyContent: 'center',
+  button: {
+    minHeight: size.button,
+    minWidth: 64,
+    borderRadius: radii.medium,
+    paddingHorizontal: space.lg,
     alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    gap: 10,
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
-  icon: { marginTop: -1 },
-  label: { ...type.button, color: colors.white },
-  labelSecondary: { color: colors.brandDark },
-  labelGhost: { color: colors.brandDark },
-  labelDanger: { color: colors.danger },
-  labelDangerDark: { color: '#f2b8b0' },
-  dangerDark: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderColor: '#e8a49c',
-  },
-  pressed: { opacity: 0.86 },
-  disabled: { opacity: 0.4 },
+  textButton: { paddingHorizontal: space.md },
+  label: typography.labelLarge,
+  hidden: { opacity: 0 },
+  spinner: { position: 'absolute' },
+  inactive: { opacity: 0.4 },
 });
-
-const variants: Record<Variant, object> = {
-  primary: {
-    backgroundColor: colors.brandDark,
-    borderWidth: 1,
-    borderColor: colors.brandDark,
-    borderRadius: radius.pill,
-  },
-  secondary: {
-    backgroundColor: colors.paper,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.pill,
-  },
-  ghost: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.pill,
-  },
-  danger: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: colors.dangerDeep,
-  },
-};

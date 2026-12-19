@@ -1,10 +1,10 @@
 # HushVault
 
-Private photo and video vault for Android, built with React Native 0.81 and TypeScript, with Kotlin native modules. Media lives on the phone behind an app lock (password or fingerprint). Copies sent to the user's own cloud accounts (Google Drive, Dropbox, OneDrive) are encrypted on the device first. There is no backend and no HushVault account.
+Private photo and video vault for Android, built with React Native 0.89 (new architecture) and TypeScript, with Kotlin native modules. Media lives on the phone in app-private storage behind an app lock (password or fingerprint). Uploaded items also live as encrypted copies in Google Drive accounts the user connects. There is no HushVault backend and no HushVault account.
 
 ## Commands
 
-- Install: `npm install` (Node 20+)
+- Install: `npm install` (Node 22.11+)
 - Run: `npm start`, then `npm run android` with a device or emulator connected
 - Typecheck: `npm run typecheck`
 - Lint: `npm run lint`
@@ -18,10 +18,8 @@ Private photo and video vault for Android, built with React Native 0.81 and Type
 - `src/screens`, `src/components`, `src/theme.ts`, `src/navigation`: UI. Style with the tokens in `src/theme.ts` (colors, spacing, type).
 - `src/domain`: pure app logic with no React or native imports.
 - `src/crypto`: vault key derivation (scrypt), AES-256-GCM envelopes, recovery key.
-- `src/repositories`: the local vault store.
-- `src/auth`, `src/providers`, `src/storage`: cloud account sign-in and storage adapters.
-- `src/platform`: thin wrappers over native modules and React Native libraries.
-- `android/app/src/main/java/com/hushvault`: Kotlin native modules, registered in `MainApplication.kt`.
+- `src/platform`: thin wrappers over native modules and React Native libraries. `localLibrary.ts` is the only code that touches the `LocalLibrary` native module; `cloudVault.ts` is the only code that touches the `CloudVault` native module.
+- `android/app/src/main/java/com/hushvault`: Kotlin native modules, registered in `MainApplication.kt`. `library/` owns the media library: plain files and a `catalog.json` under `filesDir/library`, written only by `LibraryStore`, whose methods are synchronized and which the library module, the cloud module and the upload job share. `cloud/` holds the cloud engine, the Google Drive storage space, the upload job and `CloudVaultModule`; it changes the catalog only through `LibraryStore`.
 - `__tests__`: Jest tests, `<area>.test.ts(x)`.
 
 ## Security rules
@@ -44,4 +42,3 @@ Private photo and video vault for Android, built with React Native 0.81 and Type
 
 - Test behavior through public surfaces: render screens with `@testing-library/react-native`, call module APIs, assert what the user sees or what lands in storage.
 - Replace native modules with `jest.mock` fakes; see existing tests in `__tests__` for the pattern.
-- Storage adapters are tested against local Node HTTP servers that speak the provider's API, not against mocked fetch calls.

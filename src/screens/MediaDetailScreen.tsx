@@ -1,309 +1,479 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Alert,
-  Animated,
-  Pressable,
+  AppState,
+  FlatList,
+  Image,
+  StatusBar,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import Video from 'react-native-video';
-import { Button } from '../components/Button';
-import { Icon } from '../components/Icon';
-import { Note } from '../components/Note';
-import { Rule, Screen } from '../components/Screen';
+import { CantPreviewPage } from '../components/CantPreviewPage';
+import { CloudOnlyPage } from '../components/CloudOnlyPage';
+import { DetailsSheet } from '../components/DetailsSheet';
+import { Dialog } from '../components/Dialog';
+import { FolderNameDialog } from '../components/FolderNameDialog';
+import { IconButton } from '../components/IconButton';
+import { ListRow } from '../components/ListRow';
+import { PdfPage } from '../components/PdfPage';
+import { PhotoPage } from '../components/PhotoPage';
+import { Sheet } from '../components/Sheet';
+import { MARKS } from '../components/StatusMark';
+import { useToast } from '../components/Toast';
+import { useAddToFolder } from '../components/useAddToFolder';
+import { useLocked } from '../components/useLocked';
+import { useRunItemAction } from '../components/useRunItemAction';
+import { useUploadTarget } from '../components/useUploadTarget';
+import { markActivity } from '../domain/activity';
+import { availableActions, confirmation } from '../domain/itemActions';
+import { viewerPage } from '../domain/viewerPage';
+import type { RootStackParamList } from '../navigation/types';
+import { uploadStatus } from '../platform/cloudVault';
 import {
-  bytesToDataUri,
-  deleteTempPlaintext,
-  writeTempPlaintext,
-} from '../platform/privateFileSystem';
-import { extensionForMimeType } from '../domain/mediaExtension';
-import { ScreenProps } from '../navigation/types';
-import { VaultItem } from '../repositories/manifestRepository';
-import { colors, radius, spacing, type } from '../theme';
-import { createPlaybackLease } from '../platform/playbackLease';
+  setUploadStatus,
+  useUploadStatus,
+} from '../platform/uploadStatusStore';
+import { useLibraryById } from '../platform/libraryStore';
+import {
+  renameItem,
+  rotateItem,
+  setFavourite,
+  setFolderCover,
+} from '../platform/localLibrary';
+import { loadPreferences, savePreferences } from '../platform/preferences';
+import type { RunnableAction } from '../platform/runItemAction';
+import { media, size, space } from '../theme';
+import { errorText } from '../domain/errorText';
+
+// Insertion order is the order of the menu.
+const ACTION_LABELS: Record<RunnableAction, string> = {
+  cancelUpload: 'Cancel upload',
+  upload: 'Upload',
+  removeFromPhone: 'Remove from phone',
+  removeFromCloud: 'Remove from cloud',
+  exportToPhone: 'Export to phone',
+  deleteFromBoth: 'Delete',
+};
+const actions = Object.keys(ACTION_LABELS) as RunnableAction[];
 
 export function MediaDetailScreen({
   route,
   navigation,
-  session,
-}: ScreenProps<'MediaDetail'>) {
-  const [item, setItem] = useState<VaultItem | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [videoUri, setVideoUri] = useState<string | null>(null);
-  const [videoError, setVideoError] = useState(false);
-  const reveal = useRef(new Animated.Value(0)).current;
-  const playbackLease = useRef(createPlaybackLease()).current;
+}: NativeStackScreenProps<RootStackParamList, 'MediaDetail'>) {
+  const insets = useSafeAreaInsets();
+  const toast = useToast();
+  const runItemAction = useRunItemAction();
+  const { chooseTarget, sheet: uploadTargetSheet } = useUploadTarget(() =>
+    navigation.navigate('StorageSpaces'),
+  );
+  const list = useRef<FlatList<string>>(null);
+  const first = useRef(route.params.ids.indexOf(route.params.id));
+  const [ids, setIds] = useState(route.params.ids);
+  const [index, setIndex] = useState(first.current);
+  const byId = useLibraryById();
+  const uploadActive = useUploadStatus(
+    ({ status }) => status?.running ?? false,
+  );
+  const [viewport, setViewport] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
+  const [zoomedId, setZoomedId] = useState<string | null>(null);
+  // Items that failed to load show the "can't preview" page instead.
+  const [failedIds, setFailedIds] = useState<string[]>([]);
+  const [barVisible, setBarVisible] = useState(true);
+  const [sheet, setSheet] = useState<'actions' | 'details' | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [muted, setMuted] = useState(false);
+
+  const refreshUpload = useCallback(
+    () => uploadStatus().then(setUploadStatus),
+    [],
+  );
 
   useEffect(() => {
-    if (preview) {
-      Animated.timing(reveal, {
-        toValue: 1,
-        duration: 320,
-        useNativeDriver: true,
-      }).start();
-    }
-  }, [preview, reveal]);
+    refreshUpload();
+    loadPreferences().then(preferences => setMuted(preferences.muted));
+  }, [refreshUpload]);
 
-  useEffect(() => {
-    let active = true;
-    let tempUri: string | null = null;
-    const token = playbackLease.capture();
-    session.repository
-      .listItems()
-      .then(items => {
-        const found = items.find(value => value.id === route.params.id) || null;
-        if (!active || !found || !playbackLease.isCurrent(token)) return;
-        setItem(found);
-        if (found.mimeType.startsWith('image/')) {
-          session.repository
-            .readBytes(found.id)
-            .then(
-              bytes =>
-                active &&
-                playbackLease.isCurrent(token) &&
-                setPreview(bytesToDataUri(bytes, found.mimeType)),
-            )
-            .catch(() => undefined);
-        } else if (found.mimeType.startsWith('video/')) {
-          session.repository
-            .readBytes(found.id)
-            .then(bytes =>
-              writeTempPlaintext(bytes, extensionForMimeType(found.mimeType)),
-            )
-            .then(uri => {
-              if (!active || !playbackLease.isCurrent(token)) {
-                deleteTempPlaintext(uri).catch(() => undefined);
-                return;
-              }
-              tempUri = uri;
-              setVideoUri(uri);
-            })
-            .catch(() => active && setVideoError(true));
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-      playbackLease.invalidate();
-      if (tempUri) deleteTempPlaintext(tempUri).catch(() => undefined);
-    };
-  }, [playbackLease, route.params.id, session]);
+  const {
+    chooseFolder,
+    chooseMoveTarget,
+    sheet: addToFolderSheet,
+  } = useAddToFolder();
 
-  if (!item)
-    return (
-      <Screen
-        scroll
-        title="Opening item"
-        subtitle="Reading the encrypted copy on this device."
-      />
-    );
+  const currentId = ids[index];
+  const current = byId.get(currentId);
+  const inRun = useUploadStatus(state => state.runIds.has(currentId));
+  const runState = { active: uploadActive, inRun };
+  const available = current ? availableActions(current, runState) : null;
 
-  const selected = item;
-  const isVideo = selected.mimeType.startsWith('video/');
-
-  function remove() {
-    Alert.alert(
-      'Remove from vault?',
-      'This removes the local encrypted copy. Flash storage deletion cannot be guaranteed.',
-      [
-        { text: 'Keep it', style: 'cancel' },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: async () => {
-            await session.repository.deleteItem(selected.id);
-            navigation.goBack();
-          },
-        },
-      ],
-    );
+  // The sheets open at once on the library as it is; the running upload's status follows.
+  function openSheet(next: 'actions' | 'details') {
+    setSheet(next);
+    refreshUpload();
   }
 
+  function leave(id: string) {
+    const rest = ids.filter(value => value !== id);
+    if (!rest.length) {
+      navigation.goBack();
+      return;
+    }
+    const next = Math.min(index, rest.length - 1);
+    setIds(rest);
+    setIndex(next);
+    list.current?.scrollToIndex({ index: next, animated: false });
+  }
+
+  async function run(action: RunnableAction, spaceKey: string | null = null) {
+    setBusy(true);
+    try {
+      const { message, done } = await runItemAction(
+        action,
+        [currentId],
+        spaceKey,
+      );
+      toast(message);
+      if (action === 'deleteFromBoth' && done.length) leave(currentId);
+    } catch (error) {
+      toast(errorText(error, 'Try again.'));
+    }
+    await refreshUpload();
+    setBusy(false);
+  }
+
+  async function toggleFavourite() {
+    try {
+      await setFavourite(currentId, !current!.favourite);
+    } catch (error) {
+      toast(errorText(error, 'Try again.'));
+    }
+  }
+
+  async function rotate() {
+    try {
+      await rotateItem(currentId);
+    } catch (error) {
+      toast(errorText(error, 'Try again.'));
+    }
+  }
+
+  const markFailed = useCallback(
+    (id: string) =>
+      setFailedIds(failed => (failed.includes(id) ? failed : [...failed, id])),
+    [],
+  );
+
+  function toggleMuted() {
+    setMuted(!muted);
+    savePreferences({ muted: !muted }).catch(() => undefined);
+  }
+
+  async function setCover() {
+    setSheet(null);
+    try {
+      await setFolderCover(route.params.folderId!, currentId);
+      toast('Folder cover set');
+    } catch (error) {
+      toast(errorText(error, 'Try again.'));
+    }
+  }
+
+  function choose(action: RunnableAction) {
+    setSheet(null);
+    if (action === 'deleteFromBoth') setConfirmingDelete(true);
+    else if (action === 'upload') chooseTarget(key => run(action, key));
+    else run(action);
+  }
+
+  const renderPage = ({
+    item: id,
+    index: position,
+  }: {
+    item: string;
+    index: number;
+  }) => {
+    const item = byId.get(id);
+    const { width, height } = viewport!;
+    const active = position === index;
+    const page = item && viewerPage(item);
+    return (
+      <View style={{ width, height }}>
+        {!item ? null : item.state === 'cloudOnly' ? (
+          <CloudOnlyPage
+            item={item}
+            active={active}
+            width={width}
+            height={height}
+          />
+        ) : page === 'cantPreview' || failedIds.includes(id) ? (
+          <CantPreviewPage
+            name={item.name}
+            onDetails={() => openSheet('details')}
+            onExport={() => run('exportToPhone')}
+          />
+        ) : page === 'photo' ? (
+          <PhotoPage
+            item={item}
+            width={width}
+            height={height}
+            onTap={() => setBarVisible(visible => !visible)}
+            onZoomChange={zoomed => setZoomedId(zoomed ? id : null)}
+            onFail={markFailed}
+          />
+        ) : active && page === 'document' ? (
+          <PdfPage
+            item={item}
+            width={width}
+            height={height}
+            onTap={() => setBarVisible(visible => !visible)}
+            onZoomChange={zoomed => setZoomedId(zoomed ? id : null)}
+            onFail={markFailed}
+          />
+        ) : active ? (
+          <VideoPage
+            uri={item.fileUri}
+            muted={muted}
+            onError={() => markFailed(id)}
+          />
+        ) : item.thumbUri ? (
+          <Image
+            source={{ uri: item.thumbUri }}
+            resizeMode="contain"
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+      </View>
+    );
+  };
+
   return (
-    <Screen
-      dark
-      scroll
-      headerRight={
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          onPress={() => navigation.goBack()}
-          style={styles.back}
-        >
-          <Icon name="back" size={20} color={colors.ivory} />
-        </Pressable>
-      }
-      title={selected.name}
-      subtitle={
-        isVideo
-          ? 'Video · decrypted for viewing'
-          : 'Photo · decrypted for viewing'
-      }
+    <View
+      style={styles.root}
+      onLayout={event => setViewport(event.nativeEvent.layout)}
     >
-      <View style={styles.frame}>
-        {preview ? (
-          <Animated.Image
-            accessibilityLabel="Decrypted private preview"
-            resizeMode="contain"
-            source={{ uri: preview }}
-            style={[
-              styles.preview,
-              {
-                opacity: reveal,
-                transform: [
-                  {
-                    scale: reveal.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.97, 1],
-                    }),
-                  },
-                ],
-              },
-            ]}
-          />
-        ) : videoUri && !videoError ? (
-          <Video
-            source={{ uri: videoUri }}
-            style={styles.preview}
-            controls
-            resizeMode="contain"
-            onError={() => setVideoError(true)}
-          />
-        ) : (
-          <View style={styles.placeholder}>
-            <Icon
-              name={isVideo ? 'video' : 'photo'}
-              size={44}
-              color={colors.folderDeep}
-            />
-            <Text style={styles.placeholderText}>
-              {isVideo
-                ? videoError
-                  ? 'This video could not be played on this device.'
-                  : 'Decrypting video for playback.'
-                : 'Preview could not be opened.'}
-            </Text>
-          </View>
-        )}
-      </View>
-
-      <View style={styles.metaSheet}>
-        <Text style={styles.metaLabel}>STORED PRIVATELY</Text>
-        <View style={styles.metaRow}>
-          <Text style={styles.metaKey}>Type</Text>
-          <Text style={styles.metaValue}>{selected.mimeType}</Text>
-        </View>
-        <View style={styles.metaRow}>
-          <Text style={styles.metaKey}>Size</Text>
-          <Text style={styles.metaValue}>{formatBytes(selected.size)}</Text>
-        </View>
-        <View style={styles.metaRow}>
-          <Text style={styles.metaKey}>Object ID</Text>
-          <Text numberOfLines={1} style={styles.metaValue}>
-            {selected.id}
-          </Text>
-        </View>
-      </View>
-
-      {isVideo ? (
-        <Note
-          tone="warning"
-          title="TEMPORARY PLAINTEXT"
-          icon={<Icon name="video" size={18} color={colors.warning} />}
-        >
-          Playing this video writes a temporary unencrypted copy to the app
-          cache. It is deleted when you leave this screen.
-        </Note>
+      <StatusBar barStyle="light-content" />
+      {viewport ? (
+        <FlatList
+          ref={list}
+          horizontal
+          pagingEnabled
+          data={ids}
+          extraData={[byId, index, failedIds]}
+          keyExtractor={id => id}
+          renderItem={renderPage}
+          getItemLayout={(_data, position) => ({
+            length: viewport.width,
+            offset: viewport.width * position,
+            index: position,
+          })}
+          initialScrollIndex={Math.min(first.current, ids.length - 1)}
+          initialNumToRender={1}
+          maxToRenderPerBatch={1}
+          windowSize={3}
+          scrollEnabled={zoomedId !== currentId}
+          showsHorizontalScrollIndicator={false}
+          onMomentumScrollEnd={event =>
+            setIndex(
+              Math.round(event.nativeEvent.contentOffset.x / viewport.width),
+            )
+          }
+        />
       ) : null}
-
-      <Rule dark />
-      <Button
-        label="Remove local copy"
-        onPress={remove}
-        variant="danger"
-        tone="dark"
-        icon={<Icon name="trash" size={18} color="#f2b8b0" />}
-      />
-    </Screen>
+      {barVisible ? (
+        <View
+          style={[
+            styles.bar,
+            { height: size.appBar + insets.top, paddingTop: insets.top },
+          ]}
+        >
+          <IconButton
+            icon="back"
+            label="Back"
+            color={media.foreground}
+            onPress={navigation.goBack}
+          />
+          <View style={styles.spacer} />
+          {current ? (
+            <IconButton
+              icon={MARKS[current.state].icon}
+              label={MARKS[current.state].label}
+              color={media.foreground}
+              onPress={() => toast(MARKS[current.state].label)}
+            />
+          ) : null}
+          {current?.kind === 'video' ? (
+            <IconButton
+              icon={muted ? 'volumeOff' : 'volume'}
+              label={muted ? 'Unmute' : 'Mute'}
+              color={media.foreground}
+              onPress={toggleMuted}
+            />
+          ) : null}
+          <IconButton
+            icon={current?.favourite ? 'heartFilled' : 'heart'}
+            label={
+              current?.favourite
+                ? 'Remove from favourites'
+                : 'Add to favourites'
+            }
+            color={media.foreground}
+            disabled={!current}
+            onPress={toggleFavourite}
+          />
+          <IconButton
+            icon="info"
+            label="Details"
+            color={media.foreground}
+            disabled={!current}
+            onPress={() => openSheet('details')}
+          />
+          <IconButton
+            icon="more"
+            label="More"
+            color={media.foreground}
+            disabled={!current || busy}
+            onPress={() => openSheet('actions')}
+          />
+        </View>
+      ) : null}
+      {current ? (
+        <>
+          <DetailsSheet
+            visible={sheet === 'details'}
+            item={current}
+            uploading={runState.inRun}
+            onClose={() => setSheet(null)}
+          />
+          <Sheet visible={sheet === 'actions'} onClose={() => setSheet(null)}>
+            <View style={styles.actions}>
+              <ListRow
+                title="Add to folder"
+                onPress={() => {
+                  setSheet(null);
+                  chooseFolder([currentId]);
+                }}
+              />
+              <ListRow
+                title="Rename"
+                onPress={() => {
+                  setSheet(null);
+                  setRenaming(true);
+                }}
+              />
+              {current.kind === 'photo' ? (
+                <ListRow
+                  title="Rotate"
+                  onPress={() => {
+                    setSheet(null);
+                    rotate();
+                  }}
+                />
+              ) : null}
+              {route.params.folderId ? (
+                <>
+                  <ListRow
+                    title="Move to folder"
+                    onPress={() => {
+                      setSheet(null);
+                      chooseMoveTarget([currentId], route.params.folderId!);
+                    }}
+                  />
+                  <ListRow title="Set as folder cover" onPress={setCover} />
+                </>
+              ) : null}
+              {actions
+                .filter(action => available![action])
+                .map(action => (
+                  <ListRow
+                    key={action}
+                    title={ACTION_LABELS[action]}
+                    destructive={action === 'deleteFromBoth'}
+                    onPress={() => choose(action)}
+                  />
+                ))}
+            </View>
+          </Sheet>
+          <FolderNameDialog
+            visible={renaming}
+            title="Rename"
+            confirmLabel="Save"
+            label="Name"
+            initialName={current.name}
+            onSubmit={async name => {
+              await renameItem(currentId, name);
+              setRenaming(false);
+            }}
+            onClose={() => setRenaming(false)}
+          />
+          {uploadTargetSheet}
+          {addToFolderSheet}
+          <Dialog
+            visible={confirmingDelete}
+            {...confirmation('deleteFromBoth', 1, '', [current.state])}
+            cancelLabel="Cancel"
+            destructive
+            onConfirm={() => {
+              setConfirmingDelete(false);
+              run('deleteFromBoth');
+            }}
+            onClose={() => setConfirmingDelete(false)}
+          />
+        </>
+      ) : null}
+    </View>
   );
 }
 
-function formatBytes(value: number): string {
-  return value < 1024 * 1024
-    ? `${Math.max(1, Math.round(value / 1024))} KB`
-    : `${(value / (1024 * 1024)).toFixed(1)} MB`;
+function VideoPage({
+  uri,
+  muted,
+  onError,
+}: {
+  uri: string;
+  muted: boolean;
+  onError: () => void;
+}) {
+  const locked = useLocked();
+  // The player's own pause button does not reach the `paused` prop, so it is mirrored here: the video
+  // then stays paused after the app is left or the vault is locked, and plays on only if it was playing.
+  const [paused, setPaused] = useState(false);
+  return (
+    <Video
+      source={{ uri }}
+      style={StyleSheet.absoluteFill}
+      controls
+      muted={muted}
+      paused={paused || locked}
+      resizeMode="contain"
+      onPlaybackStateChanged={({ isPlaying, isSeeking }) => {
+        // Leaving the app or locking pauses the player too; that is not the user's choice.
+        if (!locked && !isSeeking && AppState.currentState === 'active')
+          setPaused(!isPlaying);
+      }}
+      onProgress={markActivity}
+      onError={onError}
+    />
+  );
 }
 
 const styles = StyleSheet.create({
-  back: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  codeChip: {
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.sm,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    backgroundColor: colors.forestSoft,
-  },
-  codeChipText: { ...type.label, color: colors.muted, fontSize: 9 },
-  frame: {
-    marginTop: spacing.lg,
-    backgroundColor: colors.forestDeep,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.sm,
-    padding: 10,
-  },
-  preview: {
-    width: '100%',
-    height: 320,
-    backgroundColor: colors.black,
-    borderRadius: radius.sm,
-  },
-  placeholder: {
-    minHeight: 260,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: spacing.md,
-    padding: spacing.lg,
-  },
-  placeholderText: {
-    ...type.body,
-    color: colors.muted,
-    textAlign: 'center',
-  },
-  metaSheet: {
-    marginTop: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.sm,
-    backgroundColor: colors.forestSoft,
-    padding: spacing.md,
-  },
-  metaLabel: {
-    ...type.label,
-    color: colors.sage,
-    fontSize: 9,
-    marginBottom: spacing.sm,
-  },
-  metaRow: {
+  root: { flex: 1, backgroundColor: media.background },
+  bar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-    paddingVertical: 7,
-    borderTopWidth: 1,
-    borderTopColor: colors.sage,
+    alignItems: 'center',
+    paddingHorizontal: space.xs,
+    backgroundColor: media.shade,
   },
-  metaKey: { ...type.data, color: colors.sage },
-  metaValue: {
-    ...type.dataBold,
-    color: colors.ivory,
-    flexShrink: 1,
-    textAlign: 'right',
-  },
+  spacer: { flex: 1 },
+  actions: { paddingTop: space.lg },
 });

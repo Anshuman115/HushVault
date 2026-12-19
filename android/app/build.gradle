@@ -19,9 +19,9 @@ react {
 
     /* Variants */
     //   The list of variants to that are debuggable. For those we're going to
-    //   skip the bundling of the JS bundle and the assets. By default is just 'debug'.
+    //   skip the bundling of the JS bundle and the assets. Default is "debug", "debugOptimized".
     //   If you add flavors like lite, prod, etc. you'll have to list your debuggableVariants.
-    // debuggableVariants = ["liteDebug", "prodDebug"]
+    // debuggableVariants = ["liteDebug", "liteDebugOptimized", "prodDebug", "prodDebugOptimized"]
 
     /* Bundling */
     //   A list containing the node command and its flags. Default is just 'node'.
@@ -55,9 +55,9 @@ react {
 }
 
 /**
- * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
+ * Run R8 on release builds to shrink and obfuscate the Java bytecode.
  */
-def enableProguardInReleaseBuilds = false
+def enableProguardInReleaseBuilds = true
 
 /**
  * The preferred build flavor of JavaScriptCore (JSC)
@@ -90,7 +90,11 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
-        versionName "1.0"
+        versionName new groovy.json.JsonSlurper().parse(file("../../package.json")).version
+    }
+    packagingOptions {
+        // Bouncy Castle and jspecify both ship this OSGi manifest; it is unused on Android.
+        resources.excludes += 'META-INF/versions/9/OSGI-INF/MANIFEST.MF'
     }
     signingConfigs {
         debug {
@@ -113,12 +117,13 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            // Release signing comes from android/keystore.properties (gitignored, never
+            // Release signing comes from android/app/keystore.properties (gitignored, never
             // committed). This project never uses the public debug key for a release
             // artifact: if keystore.properties is absent, the release build is left
             // unsigned rather than silently falling back to the debug key.
             minifyEnabled enableProguardInReleaseBuilds
-            proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+            shrinkResources enableProguardInReleaseBuilds
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             if (hasReleaseKeystore) {
                 signingConfig signingConfigs.release
             }
@@ -129,8 +134,18 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+    // The image pipeline of react-android decodes only the first frame without these; keep them on its Fresco version.
+    implementation("com.facebook.fresco:animated-gif:3.9.0")
+    implementation("com.facebook.fresco:animated-webp:3.9.0")
+    implementation("com.caverock:androidsvg-aar:1.4")
+
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.android.gms:play-services-auth:21.6.0")
-    implementation("androidx.work:work-runtime-ktx:2.10.1")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    // The android.jar stubs of org.json throw in JVM tests.
+    testImplementation("org.json:json:20240303")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

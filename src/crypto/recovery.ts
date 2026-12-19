@@ -1,24 +1,5 @@
-import { secureRandomBytes } from './random';
-import { bytesToBase64, base64ToBytes } from './encoding';
-import {
-  decryptBytes,
-  digestBytes,
-  encryptBytes,
-  type EncryptedEnvelope,
-} from './vault';
-
-export type RecoveryEnvelope = {
-  version: 1;
-  keyId: string;
-  wrappedVaultKey: EncryptedEnvelope;
-};
-
-function base64Url(bytes: Uint8Array): string {
-  return bytesToBase64(bytes)
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replaceAll('=', '');
-}
+import { base64ToBytes, bytesToBase64Url } from './encoding';
+import { digestBytes } from './vault';
 
 function group(value: string): string {
   return value.match(/.{1,4}/g)?.join('-') ?? value;
@@ -26,11 +7,8 @@ function group(value: string): string {
 
 export function formatRecoveryKey(secret: Uint8Array): string {
   if (secret.length !== 32) throw new Error('Invalid recovery key');
-  const payload = base64Url(secret);
-  const checksum = base64Url(new Uint8Array(digestBytesBytes(secret))).slice(
-    0,
-    8,
-  );
+  const payload = bytesToBase64Url(secret);
+  const checksum = bytesToBase64Url(digestBytesBytes(secret)).slice(0, 8);
   return `${group(payload)}-${group(checksum)}`;
 }
 
@@ -73,7 +51,7 @@ export function parseRecoveryKey(value: string): Uint8Array {
   }
   if (
     secret.length !== 32 ||
-    base64Url(digestBytesBytes(secret)).slice(0, 8) !== checksum
+    bytesToBase64Url(digestBytesBytes(secret)).slice(0, 8) !== checksum
   )
     throw new Error('Invalid recovery key');
   return secret;
@@ -105,41 +83,4 @@ function ungroup(value: string, ungroupedLength: number): string {
   if (result.length !== ungroupedLength)
     throw new Error('Invalid recovery key');
   return result;
-}
-
-export async function createRecovery(vaultKey: Uint8Array): Promise<{
-  secret: Uint8Array;
-  envelope: RecoveryEnvelope;
-}> {
-  if (vaultKey.length !== 32) throw new Error('Invalid vault key');
-  const secret = secureRandomBytes(32);
-  return {
-    secret,
-    envelope: {
-      version: 1,
-      keyId: digestBytes(secret),
-      wrappedVaultKey: await encryptBytes(
-        vaultKey,
-        secret,
-        'hushvault-recovery-v1',
-      ),
-    },
-  };
-}
-
-export async function unlockRecovery(
-  secret: Uint8Array,
-  envelope: RecoveryEnvelope,
-): Promise<Uint8Array> {
-  if (
-    secret.length !== 32 ||
-    envelope.version !== 1 ||
-    envelope.keyId !== digestBytes(secret)
-  )
-    throw new Error('Invalid recovery key');
-  return decryptBytes(
-    envelope.wrappedVaultKey,
-    secret,
-    'hushvault-recovery-v1',
-  );
 }

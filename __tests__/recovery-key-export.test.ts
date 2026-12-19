@@ -1,10 +1,12 @@
-import { saveDocuments } from '@react-native-documents/picker';
+import { errorCodes, saveDocuments } from '@react-native-documents/picker';
 import RNFS from 'react-native-fs';
 import { saveRecoveryKeyToFile } from '../src/platform/recoveryKeyExport';
-import { saveRecoveryKeyToFile as saveWebRecoveryKeyToFile } from '../src/platform/recoveryKeyExport.web';
 
 jest.mock('@react-native-documents/picker', () => ({
   saveDocuments: jest.fn(),
+  errorCodes: { OPERATION_CANCELED: 'OPERATION_CANCELED' },
+  isErrorWithCode: (error: unknown) =>
+    typeof error === 'object' && error !== null && 'code' in error,
 }));
 jest.mock('react-native-fs', () => ({
   __esModule: true,
@@ -51,6 +53,18 @@ test('native export saves the recovery key and removes its temporary source file
   );
 });
 
+test('cancelling the save dialog is silent and still removes the temporary file', async () => {
+  mockedSaveDocuments.mockRejectedValue({
+    code: errorCodes.OPERATION_CANCELED,
+    message: 'user canceled the document picker',
+  });
+
+  await expect(saveRecoveryKeyToFile('ABCD-1234')).resolves.toBe(false);
+  expect(mockedUnlink).toHaveBeenCalledWith(
+    '/cache/HushVault-Recovery-Key.txt',
+  );
+});
+
 test('native export removes its temporary source file when saving fails', async () => {
   mockedSaveDocuments.mockRejectedValue(new Error('cancelled'));
 
@@ -67,34 +81,4 @@ test('native export removes its temporary source file when writing fails', async
   expect(mockedUnlink).toHaveBeenCalledWith(
     '/cache/HushVault-Recovery-Key.txt',
   );
-});
-
-test('web export downloads the recovery key as a text file', async () => {
-  const click = jest.fn();
-  const remove = jest.fn();
-  const anchor = { href: '', download: '', click, remove };
-  const appendChild = jest.fn();
-  const createObjectURL = jest.fn(() => 'blob:recovery-key');
-  const revokeObjectURL = jest.fn();
-
-  Object.defineProperty(global, 'document', {
-    configurable: true,
-    value: { createElement: jest.fn(() => anchor), body: { appendChild } },
-  });
-  Object.defineProperty(global, 'URL', {
-    configurable: true,
-    value: { createObjectURL, revokeObjectURL },
-  });
-
-  await saveWebRecoveryKeyToFile('ABCD-1234');
-
-  expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
-  expect(anchor).toMatchObject({
-    href: 'blob:recovery-key',
-    download: 'HushVault-Recovery-Key.txt',
-  });
-  expect(appendChild).toHaveBeenCalledWith(anchor);
-  expect(click).toHaveBeenCalledTimes(1);
-  expect(remove).toHaveBeenCalledTimes(1);
-  expect(revokeObjectURL).toHaveBeenCalledWith('blob:recovery-key');
 });

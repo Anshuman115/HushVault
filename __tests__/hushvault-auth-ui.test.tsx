@@ -19,31 +19,31 @@ test('welcome flow uses HushVault branding and the reference actions', async () 
   await ReactTestRenderer.act(() => {
     renderer = renderWithInsets(
       <WelcomeScreen
-        hasVault={false}
+        onOpenExisting={jest.fn()}
         onCreate={async () => undefined}
-        onUnlock={async () => undefined}
-        onBiometric={async () => undefined}
       />,
     );
   });
-  expect(renderer?.root.findByProps({ children: 'Vault' })).toBeTruthy();
-  expect(renderer?.root.findByProps({ children: 'Get Started' })).toBeTruthy();
+  expect(renderer?.root.findByProps({ children: 'HushVault' })).toBeTruthy();
+  expect(renderer?.root.findByProps({ children: 'Create vault' })).toBeTruthy();
 });
 
-test('locked state exposes an unlock action and password fallback', async () => {
+test('locked state exposes an unlock action and the recovery key path', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
   await ReactTestRenderer.act(() => {
     renderer = renderWithInsets(
       <LockedScreen
         onUnlock={jest.fn()}
         onBiometric={jest.fn()}
+        onRecovery={jest.fn()}
         biometricAvailable
       />,
     );
   });
   if (!renderer) throw new Error('Renderer was not created');
-  expect(renderer.root.findByProps({ children: 'Vault Locked' })).toBeTruthy();
+  expect(renderer.root.findByProps({ children: 'Vault locked' })).toBeTruthy();
+  expect(renderer.root.findByProps({ children: 'Unlock' })).toBeTruthy();
   expect(
-    renderer.root.findByProps({ children: 'Use password instead' }),
+    renderer.root.findByProps({ children: 'Use recovery key' }),
   ).toBeTruthy();
 });

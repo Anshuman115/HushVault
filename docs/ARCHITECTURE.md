@@ -1,45 +1,78 @@
 # Architecture
 
-## Runtime shape
+HushVault is a React Native 0.89 TypeScript app on the new architecture for Android 14 and later, with Kotlin native modules. There is no HushVault backend; encrypted copies of items go to Google Drive accounts the user connects.
 
-The app is a React Native 0.81.4 TypeScript project with Android and browser targets. Android uses React Navigation native stack. The browser uses a small platform navigator because native-stack is not a reliable web boundary. The JavaScript layer owns product state, crypto orchestration, repositories, and provider selection. Kotlin is kept to the Android activity boundary where `FLAG_SECURE` prevents screenshots and recent-task previews from exposing the vault.
-
-## Folder structure
+## Layers
 
 ```text
-src/
-  components/       Reusable controls and vault cards
-  crypto/           AES-GCM envelopes, scrypt, encoding, randomness
-  domain/           Import validation, lock rules, session lifecycle
-  navigation/       Typed stack route definitions
-  platform/         Android and browser filesystem, picker, secure config, and navigation adapters
-  repositories/     Encrypted manifest and local vault object repository
-  screens/          Welcome, vault, detail, settings, provider setup
-  storage/          StorageProvider, local dummy provider, cloud boundaries
-  theme.ts          HushVault visual tokens (colors, type, spacing, radius)
-__tests__/          Unit, integration, contract, and UI smoke tests
-docs/               Product, security, release, and plan documents
-DESIGN.md           The HushVault design system (tokens plus rules)
-PRODUCT.md          Durable product truth
-android/            Android application and native boundary
-assets/             Original icon source and self-hosted fonts
+App.tsx              app lock state, navigation stack, background lock
+src/screens          Welcome, Locked, Home (folders grid), Search, Vault (gallery of All items, the favourites or one folder), MediaDetail, Settings, StorageSpaces, AddR2, ChangePassword, OpenVault, RecoveryKey
+src/components       shared UI built on the tokens in src/theme.ts
+src/domain           pure logic: vault session, gallery order and filters, lock preferences, lock generation, upload summary
+src/crypto           scrypt key derivation, AES-256-GCM envelopes, recovery key
+src/platform         thin wrappers over native modules and React Native libraries
+android/.../library  LibraryStore and the LocalLibrary native module: import, thumbnails, catalog, remove from phone, export to phone
+android/.../cloud    CloudVault native module, CloudEngine, storage spaces, upload job
 ```
 
-## Import flow
+## App lock
 
-1. The document picker returns a content URI and metadata.
-2. `validateImport` checks the URI scheme, media type, extension, and 512 MB size limit.
-3. Android `keepLocalCopy` makes a temporary app-readable copy when needed.
-4. The source bytes are read, digested, and checked against the encrypted manifest.
-5. A random object ID and per-object key are generated.
-6. AES-256-GCM encrypts the bytes. The object key is wrapped by the vault key.
-7. The ciphertext is written to the private vault directory using a temporary file and rename.
-8. The manifest is updated and encrypted.
+Creating a vault draws a random 32-byte vault key and wraps it with a key derived from the password by scrypt. The wrapped key and its parameters are saved through `react-native-keychain` (`src/platform/secureConfig.ts`), which reads them from the keychain once per run. Unlocking derives the key again and unwraps the vault key into memory. The recovery key wraps the same vault key; that wrapping is part of the vault config, so the config uploaded as `vault.json` lets a new phone open the vault with the password or the recovery key. The recovery key is shown once, as the last step of creating a vault. Biometric unlock stores the vault key behind Android Keystore biometric access control. After a vault is created, opened from the cloud or unlocked with the recovery key, the app offers to turn it on once, before Home, when the phone supports it and it is off. The app locks after the chosen timeout (counted from the last touch, so time in other apps counts), on Lock now and, unless the Settings switch Lock when leaving the app is off, whenever it leaves the foreground; Immediately always locks on leaving. Once the vault has been opened in a run, `App.tsx` keeps the navigator and its screens mounted and shows `LockedScreen` as an opaque full-screen layer over them while locked, so unlocking returns to the same screen; the layer takes all touches, hides the screens below from accessibility, and Back on it leaves the app. The session, which holds the vault key, is set to null on lock and the native `CloudSession` is cleared; Settings reads the current session when an action runs. Bottom sheets and dialogs are windows of their own, so they hide while locked (`useLocked`); a playing video pauses, a Cloud only download stops and Cloud only thumbnails load after unlock. With fingerprint unlock on, the lock screen opens the system prompt once per lock as soon as the app is in front. Change password in Settings re-wraps the same vault key under the new password with a fresh salt, saves the config, and writes it as `vault.json` to every connected space; the spaces' older `vault.json` revisions are then deleted so the old password stops opening the cloud copy. The vault key, recovery key, fingerprint unlock and media are unchanged.
 
-## Unlock flow
+## Local library
 
-The password derives a wrapping key through scrypt. That key unwraps the 32-byte vault key. The vault key never appears in logs or the manifest. If biometric unlock is enabled, a Keystore-backed Keychain item protects a base64 representation of the vault key behind Android device authentication. Password unlock remains the fallback.
+`LocalLibrary` (Kotlin) owns `filesDir/library/`:
 
-## Dependency injection
+```text
+catalog.json     items, custom order and folders; written to a temp file, then renamed
+media/<id>.<ext> the photo, video or PDF as a normal file
+thumbs/<id>.jpg  thumbnail, at most 512 px on the long side
+tmp/             import staging, emptied on start
+```
 
-`VaultRepository` receives a `PrivateFileSystem`. `StorageProvider` is an interface. Tests replace both with in-memory implementations, which keeps the security and data paths runnable without Android.
+Import streams each picked content URI into `tmp/` while computing SHA-256, skips content already in the catalog, makes the thumbnail, reads the photo or video date and video duration, moves the files into place and then writes the catalog. The catalog write is the commit point. On start, when the catalog is readable, `tmp/` is cleared and files without a catalog entry are removed. A one-time startup check fills in the date of old items imported without metadata and writes the `taken-at-checked` marker so it does not scan again. When the catalog is missing or unreadable and `media/` or `thumbs/` hold any files, nothing is deleted and startup fails with "HushVault could not read its library file. Your photos were not touched.", which the Home screen shows. A fresh install with no catalog and no media starts with an empty library.
+
+Other apps can share photos, videos and PDFs to HushVault (`SEND` and `SEND_MULTIPLE` on `MainActivity`). `MainActivity` hands the `EXTRA_STREAM` URIs of a launch or new intent to `SharedMedia`, a process-level holder, and the module emits `HushVaultShared` when the app is running. While the vault is unlocked, `SharedImport` takes them with `takeSharedUris`, imports them into All items, shows the result toast and opens All items; while it is locked they stay in the holder, so a vault that is never unlocked imports nothing. Shared items are never offered for deletion.
+
+After an import from the document picker that added items, the gallery offers to delete the picked originals. `deleteOriginals` maps each picked URI to its media store URI with `MediaStore.getMediaUri` and removes the mapped ones with one `MediaStore.createDeleteRequest`, which Android asks the user to confirm. A URI that cannot be mapped (a cloud document provider, Downloads) is reported as not deleted; declining the confirmation rejects with `E_CANCELLED`, which the facade turns into a null result.
+
+`LibraryStore` is one instance per process. The LocalLibrary module, the CloudVault module and the upload job share it, and its public methods are `@Synchronized`, so every write to `catalog.json` is serialized. The cloud engine reads and updates the library only through the `CloudLibrary` interface that `LibraryStore` implements.
+
+Every catalog write bumps a version counter and compares the new catalog with the old one. When an item, the folders or the order changed in a way a screen shows, `LibraryStore` calls its `onChange` listener with a `LibraryChange`: the new version, the items that changed or were added, the ids that were removed, the full order when it is not the old order minus the removed ids plus the added ids at the end, and the full folders when they changed. Saving only a pending upload or the published rev changes nothing a screen shows and emits nothing. Connecting or disconnecting a space, or relabelling one, re-emits the items that sit in a space, because each item carries its space's connected flag and label. The LocalLibrary module forwards each change as the `HushVaultLibraryChanged` event, and `list` returns `{ version, items, order, folders }`. The listener is set when the module first uses the store, so the date correction that runs when the store opens emits nothing; the first `list` already holds it.
+
+`src/platform/libraryStore.ts` holds the library on the JavaScript side, once for the whole app. The app loads it with one `list` call at the first unlock and keeps it across locks. After that it applies each `HushVaultLibraryChanged` event: a change with a version that is not newer than the store's is dropped, and an event that arrives while a load is on its way is applied after the load, so no change is lost or applied over newer data. Items are replaced one by one, so an item that did not change keeps its object, and the order and the folders keep theirs until an event changes them. Screens read it through selector hooks (`useLibraryItems`, `useLibraryById`, `useLibraryOrder`, `useLibraryFolders`, `useLibraryLoaded`, `useLibraryError`) and never call `list` on focus; Pull to refresh in a gallery and Try again after a failed load are the only other loads. The viewer renders the item that was tapped from the store at once, and its upload status loads in the background.
+
+`catalog.json` holds the items, the custom order and the folders. Each item records its name, kind, MIME type, size, dates, SHA-256 digest, whether a local copy exists, the key of the storage space that holds its cloud copy, whether it is a favourite, its rotation (0, 90, 180 or 270 degrees; absent is 0; a photo is shown turned and the file never changes), and any pending upload (target space and resumable session). A folder is an id, a name, the ids of its items and an optional cover item; the order of the folders is their Custom order; an item can be in any number of folders, and deleting an item removes it from all of them (and clears a cover that was that item). The file also holds `rev` and `spaces` of the last cloud catalog made on this phone and `publishedRev`, the last rev every connected space received. A folder edit, a favourite change or an item rename raises `rev`, which marks the catalog as not yet published.
+
+The home screen lists All items, Favourites and the folders; each opens the gallery screen, which takes a scope: all, favourites or a folder id. Favourites is not a folder, so it has no folder options and no import. Type, State and Sort are kept per gallery in the phone preferences (`galleryViews`, keyed by folder id, `all` or `favourites`), not in the catalog. The home arrangement of the folders (`folderArrangement`: Name, Newest, Most items or Custom) is a phone preference too; Custom is the catalog order. So is `muted`, shared by every video in the viewer.
+
+Export to phone copies the media file of each item with a local copy into the phone's shared storage through MediaStore: `Pictures/HushVault` for photos, `Movies/HushVault` for videos and `Documents/HushVault` for PDFs, with the item name and MIME type. The row is inserted pending, the file is streamed in, and the row is then made visible; when a copy fails the row is deleted, so no partial file stays. MediaProvider gives a name that already exists in the folder a numbered one, so nothing is overwritten. Cloud only items are skipped. The call returns the same `{ done, skipped, failed }` result as a removal, and the same message formatter turns it into a toast. The copy is not synchronized with the catalog, so a long video copy does not block other library calls. Exported files leave the vault and its protection.
+
+`src/platform/localLibrary.ts` is the only TypeScript code that calls the module (`list`, the edits and `onLibraryChanged`). Screens show thumbnails and media straight from their `file://` URIs, so photos open and videos play and seek without a copy.
+
+Formats: the Files picker and the share target offer every `image/*` and `video/*` type, and import sorts a file into `photo` or `video` by that prefix. The thumbnail is the first frame from the platform decoders (`ThumbnailUtils`, so HEIC, AVIF, BMP, WebP and GIF as the Android version allows); an SVG, which they cannot read, is drawn by AndroidSVG onto white (`Thumbnails.kt`). An SVG without dimensions uses its viewBox size, else 512x512; one that still cannot be drawn imports without a thumbnail. A file the decoders cannot read imports without a thumbnail. The viewer (`viewerPage`) shows a photo without a thumbnail, an image that fails to load, a video the player rejects and any other kind on the "can't preview" page, which offers Details and Export; an SVG is the exception, read from its file and drawn by `react-native-svg` in the zoomable container. Animated GIF and WebP play in the viewer through Fresco's `animated-gif` and `animated-webp` modules, which must stay on the Fresco version of `react-android`.
+
+PDFs: the Files picker and the share target also offer `application/pdf`, and import stores one as kind `document` with MIME type `application/pdf`, also when a picker hands it over as `application/octet-stream` with a `.pdf` name (`mediaKind` in `Pdf.kt`). The thumbnail is page one drawn by `PdfRenderer` onto white; a password-protected or damaged PDF imports without one, shows a document icon on its tile and opens the "can't preview" page. In the viewer `PdfPage` calls `openPdf`, which keeps one `PdfRenderer` open (on its own thread, one page at a time) and returns the size of each page, so the vertical `FlatList` knows every page's height without drawing it. Visible pages call `renderPdfPage`, which draws a page at the width asked for (the screen width in pixels, capped at 2400) within a cap of 2400 x 3400 pixels, into a JPEG in the app cache `pdf/` folder, once per width. Zoom (pinch, or double tap) widens the pages up to 4x, draws them again at that width and pans with a horizontal scroll. The viewer calls `closePdf` when it unmounts or the vault locks; that closes the renderer and deletes the cached pages, which are plain content, and the cache folder is also cleared when the module starts. Upload, download, folders, favourites, rename, search, Cloud only and export treat a PDF like a photo; the Type filter lists them as Documents and a tile carries a PDF badge.
+
+## Cloud storage
+
+The cloud package (Kotlin) keeps encrypted copies of items in connected storage spaces. A storage space is a Google Drive account, authorized with the `drive.file` scope, or a Cloudflare R2 bucket.
+
+- `CloudVaultModule` is the React-facing module. `src/platform/cloudVault.ts` is the only TypeScript code that calls it.
+- Cloudflare R2 has no sign-in, so the user pastes the Account ID, Access Key ID, Secret Access Key and bucket name. The Add Cloudflare R2 screen (with a size limit field) and Open existing vault (default limit) share the `R2Form` component; both call `connectR2`, which checks the keys against the bucket and rejects with a readable message when Cloudflare refuses them. An R2 space row on Storage spaces shows its limit; `setSpaceLimit` changes it.
+- `CloudSession` holds the vault key and the `vault.json` text in memory while the vault is unlocked. The app sets it after unlock and clears it on lock.
+- `CloudEngine` uploads, downloads, removes and deletes items across the connected spaces and writes the encrypted catalog. An upload goes to the space with the most free space, or to the space the user chose; an item that does not fit the chosen space is reported as having no room and never goes elsewhere. Up to three photos upload at once on worker threads; a video takes every slot and uploads alone. Placement (which counts the bytes planned for each space), the pending records and the catalog write stay on the calling thread, so the catalog has one writer, and progress callbacks never overlap. The first failure or stop request stops the items still in flight at their next slice, and the items that finished are catalogued. Remove from cloud and Delete delete all thumbnails first and then the media of the items whose thumbnail is gone, through `StorageSpace.delete(paths)`, so a failure never leaves a catalog entry without its media.
+- `GoogleDriveSpace`, `GoogleAuth` and `GoogleAccount` implement the `StorageSpace` interface for Drive. A new item's files (an item never tried before, so the names are new random ids) skip the existing-file lookup, and any file that fits one slice (at most 5 MB) is one `uploadType=multipart` request with the metadata and the bytes, so a new photo costs two requests once the folder ids are cached; a larger file uses a resumable session. Deleting runs up to four requests at once. `SpaceStore` keeps the connected accounts in an encrypted file.
+- `R2Space` implements `StorageSpace` for a Cloudflare R2 bucket over the S3 API with OkHttp and no AWS SDK. `SigV4` signs each request (region `auto`, service `s3`, unsigned payload) and `R2Credential` is the JSON credential kept in `SpaceStore`: account id, access key id, secret access key, bucket and size limit. Requests are path style, `https://<accountId>.r2.cloudflarestorage.com/<bucket>/HushVault/<vaultId>/...`, with `application/octet-stream` and no object metadata. A file of at most 8 MiB is one PUT; a larger one is a multipart upload in fixed 8 MiB parts. Deleting uses DeleteObjects with up to 1000 keys per request, signed together with its `Content-MD5`; the answer names each key that was refused. The `UploadSession` holds the upload id and the bytes of the parts that landed, and a resume lists the parts for their ETags. `freeBytes` is the space's size limit minus the sizes of the objects under `HushVault/`, and `vaultIds` lists the folders under it. `verify()` is the one signed request that Connect uses to check the keys and the bucket. `openSpace` picks the adapter from the record's type, `gdrive` or `r2`.
+- `UploadJobService` runs the upload as a user-initiated data transfer job with a notification. Progress is read through `uploadStatus`; a finished run's summary stays until the screen calls `acknowledgeUpload`.
+- `CloudCrypto` encrypts each file in 1 MiB AES-256-GCM chunks under a key derived from the vault key.
+
+Each space holds `HushVault/<vaultId>/` with `items/<id>.enc`, `thumbs/<id>.enc`, `catalog.enc` and `vault.json`. The encrypted catalog holds `rev`, `spaces`, the items in the cloud (each with its name, favourite flag and rotation; an item without the flag is not a favourite and one without a rotation is not turned), the custom order and the folders; each folder lists only its items that are in the cloud (and its cover only if that item is), and a catalog without `folders` has none. On a new phone, Open existing vault connects an account, finds the vault ids, unlocks one with the password or recovery key and reads the newest catalog; every item then shows as Cloud only, in the folders the catalog lists.
+
+Every catalog write takes the rev, spaces, order, folders and each item's name, favourite flag and rotation from the library at write time, so an edit made while an upload runs is in the run's catalog write. After a folder or item edit, `src/platform/localLibrary.ts` marks the catalog dirty and `publishCatalog` sends the stale catalog to the connected spaces about 3 seconds after the last edit, or at once when the app goes to the background or the vault locks, unless an upload runs. Every unlock also republishes a stale catalog in the background, so a publish that failed or was cut short is repaired. Connecting a space adopts its catalog like Open existing vault when it is not older than the phone's, and Delete deletes the phone items before it publishes, so a failed publish leaves no item behind.
+
+A Cloud only thumbnail downloads once into the item's plain thumbnail file under `thumbs/` in app-private storage; `downloadThumbnail` returns that file without a request when it is already on disk. The TypeScript loader keeps resolved thumbnail URIs in memory, so a remounted tile uses the cached URI, and runs at most four native loads at once.
+
+## Tests
+
+Jest replaces native modules with fakes. `__tests__/support/fakeLocalLibrary.ts` and `__tests__/support/fakeCloudVault.ts` are in-memory stand-ins for the library and cloud facades used by the screen tests. Kotlin unit tests cover the cloud engine and the stores; see `docs/TESTING.md`.

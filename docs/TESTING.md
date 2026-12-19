@@ -7,41 +7,24 @@ npm run typecheck
 npm run lint
 npm run format:check
 npm test
-npm run guide:smoke
-npm run web:build
-npm run web:smoke
 npm run scan:secrets
 npm run scan:em-dash
 ```
 
-## Automated coverage
+Kotlin compile check, from `android/`: `./gradlew :app:compileDebugKotlin`. Kotlin unit tests, from `android/`: `./gradlew :app:testDebugUnitTest`.
 
-- `vault.test.ts` covers AES-GCM round trips, wrong passwords, tampered ciphertext, encrypted manifest recovery, and the LocalDummyStorage CRUD contract.
-- `vault-repository.test.ts` covers encrypted object storage, random object IDs, duplicate handling, reading, and deletion.
-- `import-and-lock.test.ts` covers URI, type, extension, size, and lock timeout rules.
-- `connector-boundaries.test.ts` covers honest cloud connector configuration boundaries for Google Drive, Dropbox, OneDrive, Box, and S3.
-- `webdav-storage.test.ts` runs the WebDAV connector against a real local HTTP server (upload, list, download, metadata, delete, and credential rejection) rather than a mock.
-- `google-drive-storage.test.ts`, `dropbox-storage.test.ts`, `onedrive-storage.test.ts`, and `box-storage.test.ts` run their adapters against real local protocol-shaped HTTP servers.
-- `encrypted-folder-storage.test.ts` covers ciphertext and metadata sidecars in the local encrypted-folder adapter.
-- `oauth.test.ts`, `oauth-platform.test.ts`, `provider-auth.test.ts`, and `provider-runtime.test.ts` cover PKCE, state validation, setup-required sign-in, refresh persistence, disconnect, and provider resolution.
-- `sync.test.ts` covers per-item sync and `syncAllItems`, which continues past individual failures and reports a summary.
-- `lock-preferences.test.ts` covers the persisted lock-timeout parsing, serialization, and cycling logic.
-- `provider-config.test.ts` covers the persisted storage-provider configuration parsing and serialization.
-- `media-extension.test.ts` covers the MIME-to-extension mapping used when writing a decrypted video to a temp file for playback.
-- `App.test.tsx` renders the first-run prompt.
-- `guide-smoke.mjs` checks required sections. `guide-browser-smoke.mjs` opens the standalone guide in Playwright headlessly and scrolls from the top to the bottom.
-- `web-browser-smoke.mjs` opens the React Native Web app in headless Chromium, creates and unlocks a vault, visits Settings and Provider Setup, locks and unlocks again, imports a real PNG through the browser file chooser, and checks the rendered vault.
-- `secret-scan.mjs` rejects common credential markers and high-confidence secret patterns in tracked text files.
-- `em-dash-scan.mjs` rejects U+2014 anywhere in tracked repository text.
+## What the tests cover
 
-## Manual Android checks
+- Screens are rendered with `@testing-library/react-native`; native modules are replaced with `jest.mock` fakes.
+- `hushvault-vault-ui.test.tsx` drives import (including duplicates and a cancelled picker), sorting, custom order, opening photos and videos, upload progress and summaries, download, and the remove and delete actions through the in-memory library and cloud fakes.
+- `storage-spaces.test.tsx`, `open-vault.test.tsx` and `cloud-thumbnails.test.tsx` cover connecting and disconnecting accounts, opening an existing vault on a new phone, and Cloud only thumbnails (cached URIs and the four-load limit).
+- `library-store.test.ts`, `library-events.test.tsx` and `library-unlock.test.tsx` cover the JavaScript library store: one load, change events applied by version, stable items, order and folders, screens that follow an event without reloading, and no read on focus or after a lock.
+- `catalog-publish.test.ts` covers the debounced catalog publish after edits and its flush when the app goes to the background.
+- `recovery-unlock.test.ts` covers unlocking with the recovery key and republishing `vault.json`.
+- `vault.test.ts`, `recovery-key.test.ts` and `recovery-key-export.test.ts` cover key wrapping, wrong passwords, tampered envelopes and the recovery key.
+- Lock behavior, lock preferences and gallery ordering have their own unit tests.
+- Kotlin unit tests (`android/app/src/test`): `CloudCryptoTest` (chunked encryption), `CloudEngineTest` with `FakeDrive` and `FakeLibrary` (upload, parallel photos and lone videos, cancel, resume, download, remove, delete, catalog merge, Cloud only thumbnail disk reuse), `GoogleDriveSpaceTest` (Drive requests against a mock web server, including multipart uploads and parallel deletes), `SigV4Test` (AWS published signing examples), `R2SpaceTest` and `R2CloudEngineTest` with `FakeR2` (S3 requests, multipart upload and resume, DeleteObjects batches, listings, key and bucket errors), `GoogleAccountTest`, `SpaceStoreTest`, `LibraryStoreCloudTest` (catalog changes for cloud state), `LibraryChangeTest` (the change events `LibraryStore` emits) and `VaultKdfTest`.
 
-A physical device or emulator is still needed for picker behavior, biometric enrollment and fallback, private gallery visibility, large media memory use, recent-task screenshot protection, OAuth browser callbacks after client registration, and installing the signed release build. WebDAV provider integration is covered automatically against a real server (see above); a real remote WebDAV account and hosted consumer provider account have not been tested. The 2026-09-15 Wi-Fi ADB attempt found no reachable device, so no APK was installed and no vault data was cleared. These are recorded as manual checks rather than invented as passed results.
+## Device-only checks
 
-## TDD evidence
-
-Core slices were developed with a failing test first, followed by minimal implementation and a targeted passing run. The final full suite is the regression gate.
-
-## Environment note
-
-The VPS this project was originally built on had Node 22 and npm 12 but no `java`, `gradle`, `ANDROID_HOME`, or `adb`. On the current workstation, Java 17, the Android SDK, and `adb` are present. The Android debug build passes, but the Wi-Fi ADB device was not reachable on 2026-09-15.
+Google sign-in, the upload notification and job, uploads of large files, picker behavior, thumbnails and dates from real files, playback and seeking, Gallery app visibility, biometric enrollment, background lock and screenshot protection need a physical device or emulator.

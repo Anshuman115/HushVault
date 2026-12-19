@@ -4,14 +4,9 @@ import {
   encryptBytes,
   unlockVault,
 } from '../src/crypto/vault';
-import {
-  createManifest,
-  readManifest,
-  writeManifest,
-} from '../src/repositories/manifestRepository';
-import { LocalDummyStorage } from '../src/storage/LocalDummyStorage';
-import { StorageProvider } from '../src/storage/StorageProvider';
 import { textToBytes } from '../src/crypto/encoding';
+
+jest.mock('../src/platform/vaultKdf', () => require('./support/fakeVaultKdf'));
 
 const bytes = textToBytes('a private photograph');
 
@@ -57,54 +52,15 @@ describe('vault encryption', () => {
   });
 });
 
-describe('encrypted manifest', () => {
-  it('recovers the manifest with the vault key', async () => {
-    const setup = await createVault('manifest password');
-    const manifest = createManifest();
-    manifest.items.push({
-      id: 'object-1',
-      name: 'holiday.jpg',
-      mimeType: 'image/jpeg',
-      size: 20,
-      importedAt: '2026-08-30T00:00:00.000Z',
-      digest: 'digest',
-    });
-    const stored = await writeManifest(manifest, setup.vaultKey);
+describe('vault identity', () => {
+  it('gives each vault a random URL-safe id that stays in the stored config', async () => {
+    const first = await createVault('right password');
+    const second = await createVault('right password');
 
-    await expect(readManifest(stored, setup.vaultKey)).resolves.toEqual(
-      manifest,
-    );
-  });
-});
-
-describe('LocalDummyStorage', () => {
-  let storage: StorageProvider;
-
-  beforeEach(() => {
-    storage = new LocalDummyStorage();
-  });
-
-  it('uploads, downloads, lists, updates metadata, and deletes ciphertext', async () => {
-    await storage.upload('object-1', new Uint8Array([1, 2, 3]), {
-      mimeType: 'image/jpeg',
-    });
-    await storage.setMetadata('object-1', {
-      mimeType: 'image/jpeg',
-      size: '3',
-    });
-
-    await expect(storage.list()).resolves.toEqual(['object-1']);
-    await expect(storage.download('object-1')).resolves.toEqual(
-      new Uint8Array([1, 2, 3]),
-    );
-    await expect(storage.getMetadata('object-1')).resolves.toEqual({
-      mimeType: 'image/jpeg',
-      size: '3',
-    });
-
-    await storage.delete('object-1');
-    await expect(storage.download('object-1')).rejects.toThrow(
-      'Object was not found',
+    expect(first.config.vaultId).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(second.config.vaultId).not.toBe(first.config.vaultId);
+    expect(JSON.parse(JSON.stringify(first.config)).vaultId).toBe(
+      first.config.vaultId,
     );
   });
 });

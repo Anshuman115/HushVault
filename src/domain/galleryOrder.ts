@@ -1,29 +1,32 @@
-export type GallerySort =
-  | 'date-asc'
-  | 'date-desc'
-  | 'name-asc'
-  | 'name-desc'
-  | 'size-asc'
-  | 'size-desc'
-  | 'duration-asc'
-  | 'duration-desc'
-  | 'custom';
+export const GALLERY_SORTS = [
+  'date-asc',
+  'date-desc',
+  'name-asc',
+  'name-desc',
+  'size-asc',
+  'size-desc',
+  'duration-asc',
+  'duration-desc',
+  'custom',
+] as const;
 
-export type GalleryItem = {
+export type GallerySort = (typeof GALLERY_SORTS)[number];
+
+type GalleryItem = {
   id: string;
   name: string;
   size: number;
-  importedAt: string;
+  takenAt: string;
   durationMs?: number | null;
 };
 
-function compareText(left: string, right: string): number {
+export function compareText(left: string, right: string): number {
   if (left < right) return -1;
   if (left > right) return 1;
   return 0;
 }
 
-function compareDates(left: string, right: string): number {
+export function compareDates(left: string, right: string): number {
   const leftTime = Date.parse(left);
   const rightTime = Date.parse(right);
   if (Number.isFinite(leftTime) && Number.isFinite(rightTime)) {
@@ -52,11 +55,21 @@ export function sortItems<T extends GalleryItem>(
     .sort((left, right) => {
       let comparison = 0;
       if (mode === 'custom') {
+        const leftPlace = order.get(left.item.id);
+        const rightPlace = order.get(right.item.id);
+        // Items the custom order does not list yet come last, newest first.
         comparison =
-          (order.get(left.item.id) ?? Number.MAX_SAFE_INTEGER) -
-          (order.get(right.item.id) ?? Number.MAX_SAFE_INTEGER);
+          leftPlace === undefined && rightPlace === undefined
+            ? -(
+                compareDates(left.item.takenAt, right.item.takenAt) ||
+                compareText(left.item.name, right.item.name)
+              )
+            : (leftPlace ?? Number.MAX_SAFE_INTEGER) -
+              (rightPlace ?? Number.MAX_SAFE_INTEGER);
       } else if (mode.startsWith('date-')) {
-        comparison = compareDates(left.item.importedAt, right.item.importedAt);
+        comparison =
+          compareDates(left.item.takenAt, right.item.takenAt) ||
+          compareText(left.item.name, right.item.name);
       } else if (mode.startsWith('name-')) {
         comparison = compareText(left.item.name, right.item.name);
       } else if (mode.startsWith('size-')) {
@@ -79,7 +92,58 @@ export function sortItems<T extends GalleryItem>(
     .map(value => value.item);
 }
 
-export const sortGalleryItems = sortItems;
+/** `ids` with `id` swapped with its neighbour in `direction`, or null when `id` has no such neighbour. */
+export function moveId(
+  ids: string[],
+  id: string,
+  direction: -1 | 1,
+): string[] | null {
+  const index = ids.indexOf(id);
+  const next = index + direction;
+  if (index < 0 || next < 0 || next >= ids.length) return null;
+  const moved = ids.slice();
+  [moved[index], moved[next]] = [moved[next], moved[index]];
+  return moved;
+}
+
+/** `ids` with `id` taken out and put back at `index`. */
+export function moveIdTo(ids: string[], id: string, index: number): string[] {
+  const moved = ids.filter(other => other !== id);
+  moved.splice(index, 0, id);
+  return moved;
+}
+
+/**
+ * The index of the tile at (x, y) in a grid of `columns` tiles that sit `stride` apart, where y counts from the top of
+ * the content. Below the last row the index runs past the last tile.
+ */
+export function gridIndexAt(
+  x: number,
+  y: number,
+  columns: number,
+  stride: number,
+): number {
+  const column = Math.min(Math.max(Math.floor(x / stride), 0), columns - 1);
+  return Math.floor(y / stride) * columns + column;
+}
+
+/**
+ * What to save when Custom is chosen and no custom order was saved yet, which is when `order` is still the order the
+ * items were added in (`libraryIds`): the order on screen, `visibleOrder`. Null when there is nothing to save.
+ */
+export function seededOrder(
+  order: string[],
+  libraryIds: string[],
+  visibleOrder: string[],
+): string[] | null {
+  if (
+    order.length !== libraryIds.length ||
+    order.some((id, index) => id !== libraryIds[index])
+  )
+    return null;
+  const seeded = reorderVisible(order, visibleOrder);
+  return seeded.some((id, index) => id !== order[index]) ? seeded : null;
+}
 
 export function reorderVisible(
   order: string[],
