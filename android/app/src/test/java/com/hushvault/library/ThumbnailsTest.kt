@@ -20,4 +20,13 @@ class ThumbnailsTest {
   fun `a very thin image keeps at least one pixel on its short side`() {
     assertEquals(1 to 512, fitWithin(2, 2000, 512))
   }
+
+  @Test
+  fun `an SVG uses its own size then its viewBox then 512`() {
+    assertEquals(300 to 200, svgSize(300f, 200f, 0f, 0f))
+    assertEquals(300 to 200, svgSize(0f, 200f, 300f, 200f))
+    assertEquals(300 to 200, svgSize(-1f, -1f, 300f, 200f))
+    assertEquals(512 to 512, svgSize(0f, 200f, 0f, 0f))
+    assertEquals(512 to 512, svgSize(Float.NaN, 0f, Float.NaN, 0f))
+  }
 }
