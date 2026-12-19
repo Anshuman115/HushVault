@@ -25,9 +25,8 @@ const idle: UploadStatus = {
   totalBytes: 0,
   runIds: [],
   sentIds: [],
-  currentId: null,
-  itemSentBytes: 0,
-  itemTotalBytes: 0,
+  currentIds: [],
+  itemProgress: {},
   noRoom: [],
   stopped: false,
   error: null,
@@ -51,6 +50,7 @@ let opened: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
 let published: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
 let passwordChange: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
 let thumbnailRequests: string[] = [];
+let thumbnailCancels: string[] = [];
 let thumbnailCache = new Map<string, string>();
 let catalogPublishCount = 0;
 let removalFailures = new Map<string, string>();
@@ -66,6 +66,7 @@ export function resetCloud() {
   nextConnectError = null;
   r2Connection = null;
   thumbnailRequests = [];
+  thumbnailCancels = [];
   thumbnailCache = new Map();
   catalogPublishCount = 0;
   spaces = [];
@@ -163,13 +164,11 @@ export function holdRemovals() {
   return release;
 }
 
-/** Sets the item the running upload is sending and how far it got. */
+/** Sets the items the running upload is sending now and how far each got. */
 export function setItemProgress(
-  currentId: string,
-  itemSentBytes: number,
-  itemTotalBytes: number,
+  itemProgress: Record<string, { sent: number; total: number }>,
 ) {
-  status = { ...status, currentId, itemSentBytes, itemTotalBytes };
+  status = { ...status, currentIds: Object.keys(itemProgress), itemProgress };
 }
 
 /** Marks run items as already sent while the run is still going, as the native job does. */
@@ -224,6 +223,15 @@ export async function changeCloudVaultPassword(
 
 export function cachedThumbnail(id: string) {
   return thumbnailCache.get(id) ?? null;
+}
+
+export function cancelThumbnail(id: string) {
+  thumbnailCancels.push(id);
+}
+
+/** Item ids cancelThumbnail was called for. */
+export function cancelledThumbnails() {
+  return thumbnailCancels;
 }
 
 export async function loadThumbnail(id: string) {

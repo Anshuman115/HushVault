@@ -381,9 +381,21 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
         putDouble("totalBytes", status.totalBytes.toDouble())
         putArray("runIds", Arguments.fromList(status.runIds))
         putArray("sentIds", Arguments.fromList(status.sentIds))
-        putString("currentId", status.currentId)
-        putDouble("itemSentBytes", status.itemSentBytes.toDouble())
-        putDouble("itemTotalBytes", status.itemTotalBytes.toDouble())
+        putArray("currentIds", Arguments.fromList(status.currentIds))
+        putMap(
+          "itemProgress",
+          Arguments.createMap().apply {
+            status.itemProgress.forEach { (id, progress) ->
+              putMap(
+                id,
+                Arguments.createMap().apply {
+                  putDouble("sent", progress.first.toDouble())
+                  putDouble("total", progress.second.toDouble())
+                },
+              )
+            }
+          },
+        )
         putArray("noRoom", Arguments.fromList(status.noRoom))
         putBoolean("stopped", status.stopped)
         putString("error", status.error)

@@ -32,11 +32,10 @@ export type UploadStatus = {
   runIds: string[];
   /** Ids of run items already uploaded. */
   sentIds: string[];
-  /** The item being sent; null between runs. */
-  currentId: string | null;
-  /** Bytes sent and total bytes of the current item, so itemSentBytes / itemTotalBytes is its progress. */
-  itemSentBytes: number;
-  itemTotalBytes: number;
+  /** The items being sent now; empty between runs. */
+  currentIds: string[];
+  /** Bytes sent and total bytes of each current item, by id: sent / total is its progress. */
+  itemProgress: Record<string, { sent: number; total: number }>;
   /** Names of items no storage space had room for. */
   noRoom: string[];
   stopped: boolean;
@@ -152,7 +151,12 @@ export function publishCatalog() {
 const MAX_THUMBNAIL_LOADS = 4;
 const resolvedThumbnails = new Map<string, string>();
 const pendingThumbnails = new Map<string, Promise<string>>();
-const thumbnailQueue: Array<() => void> = [];
+// Newest request last: it is popped first, because the newest tile is the one the user is looking at.
+const thumbnailQueue: Array<{
+  id: string;
+  start: () => void;
+  drop: () => void;
+}> = [];
 let activeThumbnailLoads = 0;
 
 /** The resolved thumbnail URI of an item, or null when it has not loaded yet. */
@@ -166,7 +170,7 @@ function pumpThumbnailQueue() {
     thumbnailQueue.length > 0
   ) {
     activeThumbnailLoads += 1;
-    thumbnailQueue.shift()!();
+    thumbnailQueue.pop()!.start();
   }
 }
 
@@ -177,7 +181,7 @@ export function loadThumbnail(id: string) {
   const existing = pendingThumbnails.get(id);
   if (existing) return existing;
   const request = new Promise<string>((resolve, reject) => {
-    thumbnailQueue.push(() => {
+    const start = () => {
       native
         .loadThumbnail(id)
         .then(
@@ -195,11 +199,25 @@ export function loadThumbnail(id: string) {
           activeThumbnailLoads -= 1;
           pumpThumbnailQueue();
         });
+    };
+    thumbnailQueue.push({
+      id,
+      start,
+      drop: () => reject(new Error('Thumbnail request dropped')),
     });
   });
   pendingThumbnails.set(id, request);
   pumpThumbnailQueue();
   return request;
+}
+
+/** Drops the queued request of an item whose tile went away; a load that already started finishes. */
+export function cancelThumbnail(id: string) {
+  const index = thumbnailQueue.findIndex(entry => entry.id === id);
+  if (index < 0) return;
+  const [entry] = thumbnailQueue.splice(index, 1);
+  pendingThumbnails.delete(id);
+  entry.drop();
 }
 
 export function listSpaces() {

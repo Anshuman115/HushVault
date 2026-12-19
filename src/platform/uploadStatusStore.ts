@@ -53,15 +53,16 @@ export function useUploadMark(id: string) {
   return useUploadStatus(({ status, runIds, sentIds }) => {
     if (!runIds.has(id)) return null;
     if (sentIds.has(id)) return 'sent';
-    return id === status!.currentId ? 'uploading' : 'waiting';
+    return status!.currentIds.includes(id) ? 'uploading' : 'waiting';
   });
 }
 
-/** The percent of the item being uploaded, or null for any other item. */
+/** The percent of an item being uploaded, or null for any other item. */
 export function useUploadPercent(id: string) {
-  return useUploadStatus(({ status }) =>
-    status?.running && status.currentId === id && status.itemTotalBytes > 0
-      ? Math.floor((status.itemSentBytes * 100) / status.itemTotalBytes)
-      : null,
-  );
+  return useUploadStatus(({ status }) => {
+    const progress = status?.running ? status.itemProgress[id] : undefined;
+    return progress && progress.total > 0
+      ? Math.floor((progress.sent * 100) / progress.total)
+      : null;
+  });
 }
