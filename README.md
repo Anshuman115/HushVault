@@ -3,10 +3,10 @@
 A private photo, video and PDF vault for Android. Items stay on the phone, and encrypted copies go to the Google Drive accounts and Cloudflare R2 buckets you connect. There is no HushVault account and no HushVault server.
 
 <p align="center">
-  <img src="docs/screenshots/gallery.png" width="220" alt="Gallery with Phone only and Phone and cloud marks">
-  <img src="docs/screenshots/selection.png" width="220" alt="Selecting items to remove from the phone or the cloud">
-  <img src="docs/screenshots/storage-spaces.png" width="220" alt="Storage spaces with a Cloudflare R2 bucket">
-  <img src="docs/screenshots/viewer.png" width="220" alt="Photo viewer">
+  <img src="docs/screenshots/home.jpg" width="220" alt="Home with folders">
+  <img src="docs/screenshots/gallery.jpg" width="220" alt="Gallery with Phone only and Cloud only marks">
+  <img src="docs/screenshots/viewer.jpg" width="220" alt="Photo viewer">
+  <img src="docs/screenshots/storage-spaces.jpg" width="220" alt="Storage spaces with a Cloudflare R2 bucket">
 </p>
 
 - Encrypted copies are spread over your own Google Drive accounts and R2 buckets.
