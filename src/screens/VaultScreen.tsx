@@ -22,6 +22,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActionBar, BarAction } from '../components/ActionBar';
 import { AppBar } from '../components/AppBar';
+import { Button } from '../components/Button';
 import { Dialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorState } from '../components/ErrorState';
@@ -168,12 +169,11 @@ const sortOptions: Array<{ label: string; value: GallerySort }> = [
   { label: 'Custom', value: 'custom' },
 ];
 
-type ResetSort = 'date-desc' | 'name-asc';
-const resetOption = { label: 'Reset order', value: 'reset' as const };
-const resetOptions: Array<{ label: string; value: ResetSort }> = [
-  { label: 'Newest first', value: 'date-desc' },
-  { label: 'Name A to Z', value: 'name-asc' },
-];
+type ResetSort = Exclude<GallerySort, 'custom'>;
+const resetOptions = sortOptions.filter(
+  (option): option is { label: string; value: ResetSort } =>
+    option.value !== 'custom',
+);
 
 function galleryTitle(scope: GalleryScope, folder: LibraryFolder | null) {
   switch (scope.kind) {
@@ -727,7 +727,14 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
         />
       </View>
       {custom ? (
-        <Text style={styles.hint}>Hold and drag to reorder</Text>
+        <View style={styles.hintRow}>
+          <Text style={styles.hint}>Hold and drag to reorder</Text>
+          <Button
+            variant="text"
+            label="Reset"
+            onPress={() => setResetChoosing(true)}
+          />
+        </View>
       ) : null}
       <UploadStrip />
       {job ? <JobStrip key={job} job={job} /> : null}
@@ -826,18 +833,15 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
       <OptionSheet
         visible={sortOpen}
         title="Arrange"
-        options={custom ? [...sortOptions, resetOption] : sortOptions}
+        options={sortOptions}
         value={view.sort}
-        onSelect={sort =>
-          sort === 'reset' ? setResetChoosing(true) : chooseSort(sort)
-        }
+        onSelect={chooseSort}
         onClose={() => setSortOpen(false)}
       />
       <OptionSheet
         visible={resetChoosing}
-        title="Reset order"
+        title="Reset custom order to"
         options={resetOptions}
-        value="date-desc"
         onSelect={setResetting}
         onClose={() => setResetChoosing(false)}
       />
@@ -942,12 +946,14 @@ const makeStyles = (c: Colors) =>
       height: size.touchTarget + space.sm,
     },
     segments: { flex: 1 },
-    hint: {
-      ...typography.caption,
-      color: c.textMuted,
-      paddingHorizontal: space.lg,
-      paddingBottom: space.sm,
+    hintRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingLeft: space.lg,
+      paddingRight: space.xs,
     },
+    hint: { ...typography.caption, color: c.textMuted },
     grid: { flex: 1 },
     content: { flexGrow: 1 },
     column: { gap: TILE_GAP, marginBottom: TILE_GAP },

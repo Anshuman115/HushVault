@@ -9,7 +9,7 @@ type Props<T extends string | number> = {
   visible: boolean;
   title: string;
   options: { value: T; label: string }[];
-  value: T;
+  value?: T;
   onSelect: (value: T) => void;
   onClose: () => void;
 };

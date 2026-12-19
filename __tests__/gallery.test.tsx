@@ -856,17 +856,53 @@ describe('arranging', () => {
     });
 
     async function reset(choice: string) {
-      await press('Arrange');
-      await pressText('Reset order');
+      await press('Reset');
       await pressText(choice);
     }
 
-    test('is offered only while the sort is Custom', async () => {
+    // The Reset button beside the hint stays on screen under the dialog.
+    async function confirmReset() {
+      await act(async () => {
+        fireEvent.press(screen.getAllByText('Reset').at(-1)!);
+      });
+    }
+
+    test('is a button beside the hint, only while the sort is Custom', async () => {
+      expect(screen.queryByLabelText('Reset')).toBeNull();
+      await arrange('Custom');
+      expect(screen.getByLabelText('Reset')).toBeTruthy();
       await press('Arrange');
       expect(screen.queryByText('Reset order')).toBeNull();
-      await pressText('Custom');
-      await press('Arrange');
-      expect(screen.getByText('Reset order')).toBeTruthy();
+    });
+
+    test('the reset sheet lists every sort except Custom', async () => {
+      await arrange('Custom');
+      await press('Reset');
+      expect(screen.getByText('Reset custom order to')).toBeTruthy();
+      for (const label of [
+        'Newest first',
+        'Oldest first',
+        'Name A to Z',
+        'Name Z to A',
+        'Largest first',
+        'Smallest first',
+        'Longest first',
+        'Shortest first',
+      ]) {
+        expect(screen.getByText(label)).toBeTruthy();
+      }
+    });
+
+    test('Oldest first saves that order once after the confirmation', async () => {
+      await arrange('Custom');
+      const save = jest.spyOn(library, 'setLibraryOrder');
+
+      await reset('Oldest first');
+      expect(save).not.toHaveBeenCalled();
+      await confirmReset();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect((await listLibrary()).order).toEqual(['a', 'c', 'b']);
+      save.mockRestore();
     });
 
     test('Newest first and Name A to Z save that order once after the confirmation', async () => {
@@ -876,12 +912,12 @@ describe('arranging', () => {
       await reset('Name A to Z');
       expect(screen.getByText('Reset the custom order?')).toBeTruthy();
       expect(save).not.toHaveBeenCalled();
-      await pressText('Reset');
+      await confirmReset();
       expect(save).toHaveBeenCalledTimes(1);
       expect((await listLibrary()).order).toEqual(['b', 'a', 'c']);
 
       await reset('Newest first');
-      await pressText('Reset');
+      await confirmReset();
       expect(save).toHaveBeenCalledTimes(2);
       expect((await listLibrary()).order).toEqual(['b', 'c', 'a']);
       save.mockRestore();
