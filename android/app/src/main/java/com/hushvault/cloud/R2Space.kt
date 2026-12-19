@@ -23,9 +23,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Base64
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** Cloudflare counts a gigabyte as 10^9 bytes. */
-const val R2_DEFAULT_LIMIT_BYTES = 10_000_000_000L
-
 private const val PART_BYTES = 8 * 1024 * 1024
 private const val DELETE_BATCH = 1000 // DeleteObjects takes at most 1000 keys.
 private const val UNSIGNED_PAYLOAD = "UNSIGNED-PAYLOAD"

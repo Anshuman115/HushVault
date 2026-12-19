@@ -11,6 +11,7 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 
+const val R2_DEFAULT_LIMIT_BYTES = 10_000_000_000L
 private const val KEY_ID = "AKIATESTKEYID"
 private const val SECRET = "test-signing-material"
 private const val MIN_PART = 5 * 1024 * 1024

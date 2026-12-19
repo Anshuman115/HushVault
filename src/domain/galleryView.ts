@@ -3,12 +3,7 @@ import { GALLERY_SORTS, GallerySort } from './galleryOrder';
 const TYPE_FILTERS = ['all', 'photo', 'video', 'document'] as const;
 export type TypeFilter = (typeof TYPE_FILTERS)[number];
 
-const STATE_FILTERS = [
-  'any',
-  'onPhone',
-  'uploaded',
-  'cloudOnly',
-] as const;
+const STATE_FILTERS = ['any', 'onPhone', 'uploaded', 'cloudOnly'] as const;
 export type StateFilter = (typeof STATE_FILTERS)[number];
 
 /** How a gallery shows its items; each folder and All items remember their own. */
