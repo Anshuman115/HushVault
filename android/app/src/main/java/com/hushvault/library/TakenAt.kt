@@ -33,8 +33,8 @@ internal fun exifDates(read: (String) -> String?, zone: ZoneId = ZoneId.systemDe
   EXIF_TAGS.asSequence().map { (tag, offsetTag) ->
     runCatching {
       val raw = read(tag) ?: return@runCatching null
-      val offset = read(offsetTag)
-      LocalDateTime.parse(raw, EXIF_DATE).atZone(if (offset != null) ZoneOffset.of(offset) else zone).toInstant()
+      val offsetZone = read(offsetTag)?.let { runCatching { ZoneOffset.of(it) }.getOrNull() }
+      LocalDateTime.parse(raw, EXIF_DATE).atZone(offsetZone ?: zone).toInstant()
     }.getOrNull()
   }
 

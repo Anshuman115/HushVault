@@ -284,4 +284,15 @@ class LibraryChangeTest {
     assertTrue(store.catalog.items.isEmpty())
     assertTrue(ids.none { File(root, "media/$it.jpg").exists() })
   }
+
+  @Test
+  fun deletingUnknownAndDuplicateIdsIgnoresTheUnknownOnes() {
+    events.clear()
+
+    store.deleteItems(listOf(ONE, "unknown".padEnd(22, 'x'), ONE))
+
+    assertEquals(listOf(ONE), events.single().removed)
+    assertEquals(listOf(TWO, THREE), store.catalog.items.map { it.id })
+    assertTrue(!File(root, "media/$ONE.jpg").exists())
+  }
 }

@@ -507,6 +507,21 @@ class LibraryStoreCloudTest {
   }
 
   @Test
+  fun aCustomOrderRaisesTheRevAndIsPublishedToTheCloud() {
+    val store = LibraryStore(root)
+    val engine = engine(store)
+
+    store.setOrder(listOf(THREE, ONE, TWO))
+    engine.upload(IDS.toSet(), { false }, { _, _, _ -> })
+
+    val published = CloudCatalog.parse(CloudCrypto.decryptCatalog(key, VAULT, drive.file(VAULT, "catalog.enc")!!.bytes.toByteArray()))
+    assertEquals(listOf(THREE, ONE, TWO), published.order)
+    val reopened = LibraryStore(root)
+    assertEquals(listOf(THREE, ONE, TWO), reopened.catalog.order)
+    assertTrue(reopened.catalog.rev > 0)
+  }
+
+  @Test
   fun aNewPhoneOpensTheVaultThenDownloadsAnItem() {
     engine(LibraryStore(root)).upload(IDS.toSet(), { false }, { _, _, _ -> })
     val original = File(root, "media/$TWO.jpg").readBytes()

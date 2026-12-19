@@ -147,6 +147,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
   private val thumbsDir = File(root, "thumbs")
   private val tmpDir = File(root, "tmp")
   private val catalogFile = File(root, "catalog.json")
+  private val takenAtMarker = File(root, "taken-at-checked")
   private val random = SecureRandom()
   private var version = 0L
 
@@ -176,6 +177,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
 
   // One-time correction for items imported when a file without date metadata took its import time as its date.
   private fun correctOldTakenAt() {
+    if (takenAtMarker.exists()) return
     val now = Instant.now()
     val items = catalog.items.map {
       if (it.takenAt != it.importedAt || !it.hasLocalCopy || !mediaFile(it).exists()) return@map it
@@ -184,6 +186,7 @@ class LibraryStore(private val root: File) : CloudLibrary {
       if (date == null) it else it.copy(takenAt = date.toString())
     }
     if (items != catalog.items) save(catalog.copy(items = items, rev = catalog.rev + 1))
+    takenAtMarker.createNewFile()
   }
 
   private fun readCatalog(): StoredCatalog {
@@ -471,13 +474,13 @@ class LibraryStore(private val root: File) : CloudLibrary {
   @Synchronized
   fun setOrder(ids: List<String>) {
     val known = catalog.items.map { it.id }.toSet()
-    save(catalog.copy(order = ids.filter { it in known }.distinct()))
+    save(catalog.copy(order = ids.filter { it in known }.distinct(), rev = catalog.rev + 1))
   }
 
   @Synchronized
   override fun deleteItems(ids: List<String>) {
     val gone = ids.toSet()
-    val removed = ids.map(::find)
+    val removed = catalog.items.filter { it.id in gone }
     save(
       catalog.copy(
         items = catalog.items.filter { it.id !in gone },

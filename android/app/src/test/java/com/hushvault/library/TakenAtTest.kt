@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -71,6 +72,18 @@ class TakenAtTest {
   }
 
   @Test
+  fun `a blank or unparseable EXIF offset uses the system zone`() {
+    listOf("", "  :  ", "nonsense").forEach { offset ->
+      val tags = mapOf(
+        ExifInterface.TAG_DATETIME to "2020:01:01 10:00:00",
+        ExifInterface.TAG_OFFSET_TIME to offset,
+      )
+
+      assertEquals(offset, local("2020-01-01T10:00:00"), exifDates({ tags[it] }, ZONE).toList().last())
+    }
+  }
+
+  @Test
   fun `the chain is file metadata, then the name, then the modified time, else null`() {
     val meta = Instant.parse("2023-03-03T00:00:00Z")
     val modified = Instant.parse("2022-02-02T00:00:00Z")
@@ -129,5 +142,38 @@ class TakenAtTest {
     )
     assertEquals(5, store.catalog.rev)
     assertEquals(5L, LibraryStore(root).catalog.rev)
+  }
+
+  @Test
+  fun `the startup date correction runs once and writes a marker`() {
+    val root = tmp.newFolder("once")
+    File(root, "media").mkdirs()
+    val imported = "2024-05-02T10:00:00Z"
+    val item = StoredItem("dated", "IMG_20240131_235959.jpg", "photo", "image/jpeg", 1, imported, imported, null, "dated", "jpg")
+    fun writeCatalog(rev: Int) {
+      File(root, "catalog.json").writeText(
+        JSONObject()
+          .put("version", 1)
+          .put("items", JSONArray(listOf(item.toJson())))
+          .put("order", JSONArray(listOf("dated")))
+          .put("rev", rev)
+          .put("publishedRev", 0)
+          .put("spaces", JSONArray())
+          .toString(),
+      )
+    }
+    File(root, "media/dated.jpg").writeBytes(ByteArray(1))
+    writeCatalog(0)
+
+    val first = LibraryStore(root)
+    assertTrue(File(root, "taken-at-checked").exists())
+    assertEquals(local("2024-01-31T23:59:59").toString(), first.catalog.items.single().takenAt)
+    assertEquals(1, first.catalog.rev)
+
+    // A catalog that would be corrected on a first start is left alone once the marker is there.
+    writeCatalog(1)
+    val second = LibraryStore(root)
+    assertEquals(imported, second.catalog.items.single().takenAt)
+    assertEquals(1, second.catalog.rev)
   }
 }
