@@ -93,6 +93,7 @@ import {
   useUploadStatus,
 } from '../platform/uploadStatusStore';
 import {
+  getLibrary,
   loadLibrary,
   useLibraryError,
   useLibraryFolders,
@@ -273,10 +274,12 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     setRefreshing(true);
     try {
       await loadLibrary();
+      const { error } = getLibrary();
+      if (error) toast(error);
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [toast]);
 
   // The summary of a run that ended is kept natively until it is shown once here.
   const showFinishedUpload = useCallback(
@@ -725,10 +728,12 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
       </View>
       <UploadStrip />
       {job ? <JobStrip key={job} job={job} /> : null}
-      {loadError ? (
-        <ErrorState message={loadError} onRetry={loadLibrary} />
-      ) : !loaded ? (
-        <LoadingState />
+      {!loaded ? (
+        loadError ? (
+          <ErrorState message={loadError} onRetry={loadLibrary} />
+        ) : (
+          <LoadingState />
+        )
       ) : (
         <GestureDetector gesture={gridGesture}>
           <View style={styles.grid} onLayout={reorder.onLayout}>

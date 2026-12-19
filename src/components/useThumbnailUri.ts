@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
-import { cachedThumbnail, loadThumbnail } from '../platform/cloudVault';
+import {
+  cachedThumbnail,
+  cancelThumbnail,
+  loadThumbnail,
+} from '../platform/cloudVault';
 import { useLocked } from './useLocked';
 import type { LibraryItem } from '../platform/localLibrary';
 
@@ -39,6 +43,7 @@ export function useThumbnailUri(
     );
     return () => {
       active = false;
+      cancelThumbnail(id);
     };
   }, [fetchThumb, id, locked, fetchedUri]);
   return thumbUri ?? fetchedUri;

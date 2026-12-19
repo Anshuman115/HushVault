@@ -151,10 +151,12 @@ export function HomeScreen({ onSearch, onSettings, onOpen }: Props) {
           </>
         }
       />
-      {loadError ? (
-        <ErrorState message={loadError} onRetry={loadLibrary} />
-      ) : !loaded ? (
-        <LoadingState />
+      {!loaded ? (
+        loadError ? (
+          <ErrorState message={loadError} onRetry={loadLibrary} />
+        ) : (
+          <LoadingState />
+        )
       ) : (
         <FlatList
           key={columns}

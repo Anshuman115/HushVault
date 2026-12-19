@@ -86,10 +86,12 @@ async function read() {
       }),
     );
   } catch (error) {
-    setState({
+    const failed = {
       ...state,
       error: errorText(error, 'The library could not be read.'),
-    });
+    };
+    // Changes that arrived during a failed reload still apply to what was already loaded.
+    setState(state.loaded ? buffer.reduce(applyChange, failed) : failed);
   } finally {
     buffer = null;
   }

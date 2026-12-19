@@ -51,7 +51,8 @@ type Props = {
 /**
  * A PDF as a vertical list of pages drawn natively as the list scrolls to them. Zoom widens the pages,
  * which are then drawn again at that width, and a horizontal scroll pans across them. The PDF is closed,
- * and the pages drawn from it deleted, when the page unmounts or the vault locks.
+ * and the pages drawn from it deleted, when the page unmounts or the vault locks; unlocking reopens it at the
+ * same scroll position and zoom.
  */
 export function PdfPage({
   item,
@@ -72,13 +73,21 @@ export function PdfPage({
   // before that is clamped to the old size.
   const offset = useRef({ x: 0, y: 0 });
   const target = useRef<{ x?: number; y?: number }>({});
+  // The parent may pass a new function every render; the latest is called without re-running the zoom effect.
+  const zoomChanged = useRef(onZoomChange);
+  zoomChanged.current = onZoomChange;
   const { id } = item;
 
   useEffect(() => {
     if (locked) return undefined;
     let open = true;
     openPdf(id).then(
-      pages => open && setSizes(pages),
+      pages => {
+        if (!open) return;
+        // A reopen after a lock returns to where the reader was; a first open scrolls to 0.
+        target.current = { ...offset.current };
+        setSizes(pages);
+      },
       () => open && onFail(id),
     );
     return () => {
@@ -103,8 +112,8 @@ export function PdfPage({
 
   useLayoutEffect(() => {
     live.value = 1;
-    onZoomChange(zoom > 1);
-  }, [zoom, live, onZoomChange]);
+    zoomChanged.current(zoom > 1);
+  }, [zoom, live]);
 
   // The zoom keeps the middle of the screen where it is.
   const zoomTo = useCallback(

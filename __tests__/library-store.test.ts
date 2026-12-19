@@ -64,6 +64,24 @@ test('a failed load keeps what was loaded and says why, and a retry clears it', 
   expect(getLibrary().error).toBeNull();
 });
 
+test('a failed reload still applies the changes that arrived during it', async () => {
+  await loadLibrary();
+  let fail!: (error: Error) => void;
+  jest.spyOn(library, 'listLibrary').mockReturnValueOnce(
+    new Promise((_, reject) => {
+      fail = reject;
+    }),
+  );
+  const reload = loadLibrary();
+  await setFavourite('b', true);
+
+  fail(new Error('The library is locked'));
+  await reload;
+
+  expect(getLibrary().error).toBe('The library is locked');
+  expect(getLibrary().byId.get('b')!.favourite).toBe(true);
+});
+
 test('an edit changes only the item it is about', async () => {
   await loadLibrary();
   const before = getLibrary();

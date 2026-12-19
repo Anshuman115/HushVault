@@ -147,7 +147,7 @@ export function onLibraryChanged(listener: (change: LibraryChange) => void) {
 }
 
 export function setLibraryOrder(ids: string[]) {
-  return native.setOrder(ids);
+  return edited(native.setOrder(ids));
 }
 
 /** Deletes the local file of Uploaded items and keeps their thumbnails; they become Cloud only. */

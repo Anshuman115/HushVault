@@ -28,6 +28,7 @@ NativeModules.LocalLibrary = {
   removeFromFolder: jest.fn().mockResolvedValue(undefined),
   moveToFolder: jest.fn().mockResolvedValue(undefined),
   setFolderOrder: jest.fn().mockResolvedValue(undefined),
+  setOrder: jest.fn().mockResolvedValue(undefined),
   setFolderCover: jest.fn().mockResolvedValue(undefined),
 } as never;
 const library =
@@ -89,4 +90,11 @@ test('a failed edit is not published', async () => {
   jest.advanceTimersByTime(3000);
   emit('background');
   expect(catalogPublishes()).toBe(0);
+});
+
+test('a custom gallery order is published like any other catalog edit', async () => {
+  await library.setLibraryOrder(['b', 'a']);
+
+  jest.advanceTimersByTime(3000);
+  expect(catalogPublishes()).toBe(1);
 });

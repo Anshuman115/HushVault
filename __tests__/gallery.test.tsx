@@ -487,6 +487,21 @@ describe('first frame', () => {
     await act(async () => finish());
     expect(refreshing()).toBe(false);
   });
+
+  test('a failed pull to refresh keeps the loaded grid and shows the reason in a toast', async () => {
+    seedItem({ id: 'p1', name: 'p1.jpg' });
+    await renderGallery();
+    jest
+      .spyOn(library, 'listLibrary')
+      .mockRejectedValueOnce(new Error('The library is locked'));
+
+    await act(async () => {
+      await screen.UNSAFE_getByType(RefreshControl).props.onRefresh();
+    });
+
+    expect(screen.getByLabelText('Photo: p1.jpg')).toBeTruthy();
+    expect(screen.getByText('The library is locked')).toBeTruthy();
+  });
 });
 
 describe('layout', () => {
@@ -549,20 +564,6 @@ describe('layout', () => {
     expect(screen.getByText('No videos')).toBeTruthy();
     await filterBy('Photos');
     expect(tiles()).toEqual(['Photo: a.jpg']);
-  });
-
-  test('a library that cannot be read shows an error and Try again loads it', async () => {
-    const list = jest
-      .spyOn(library, 'listLibrary')
-      .mockRejectedValueOnce(new Error('The library is locked'));
-    seedItem({ id: 'one', name: 'one.jpg' });
-    await renderGallery();
-    expect(screen.getByText('The library is locked')).toBeTruthy();
-
-    await press('Try again');
-
-    expect(tiles()).toEqual(['Photo: one.jpg']);
-    list.mockRestore();
   });
 });
 
@@ -1414,7 +1415,7 @@ describe('upload', () => {
     cloud.seedSpace({ label: 'me@example.com' });
     await renderGallery();
     await press('Upload all');
-    cloud.setItemProgress('a', 40, 100);
+    cloud.setItemProgress({ a: { sent: 40, total: 100 } });
     await poll();
 
     expect(screen.getByText('Uploading 1 of 3')).toBeTruthy();
@@ -1424,15 +1425,32 @@ describe('upload', () => {
     expect(screen.queryByLabelText('On this phone')).toBeNull();
   });
 
+  test('parallel uploads show Uploading and their own percent on every in-flight tile', async () => {
+    cloud.seedSpace({ label: 'me@example.com' });
+    await renderGallery();
+    await press('Upload all');
+    cloud.setItemProgress({
+      a: { sent: 10, total: 100 },
+      b: { sent: 20, total: 100 },
+      c: { sent: 30, total: 100 },
+    });
+    await poll();
+
+    expect(screen.getAllByLabelText('Uploading')).toHaveLength(3);
+    expect(screen.getByText('10%')).toBeTruthy();
+    expect(screen.getByText('20%')).toBeTruthy();
+    expect(screen.getByText('30%')).toBeTruthy();
+  });
+
   test('a progress tick re-renders only the tiles whose mark or percent changed', async () => {
     cloud.seedSpace({ label: 'me@example.com' });
     await renderGallery();
     await press('Upload all');
-    cloud.setItemProgress('a', 40, 100);
+    cloud.setItemProgress({ a: { sent: 40, total: 100 } });
     await poll();
     mockTileRenders.clear();
 
-    cloud.setItemProgress('a', 60, 100);
+    cloud.setItemProgress({ a: { sent: 60, total: 100 } });
     await poll();
     expect(screen.getByText('60%')).toBeTruthy();
     expect([...mockTileRenders.keys()]).toEqual(['a']);
@@ -1447,7 +1465,7 @@ describe('upload', () => {
     await renderGallery();
     await press('Upload all');
     cloud.setSentIds(['a']);
-    cloud.setItemProgress('b', 40, 100);
+    cloud.setItemProgress({ b: { sent: 40, total: 100 } });
     await poll();
 
     expect(screen.getAllByLabelText('Uploading')).toHaveLength(1);

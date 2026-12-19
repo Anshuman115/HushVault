@@ -4,7 +4,11 @@ import { Image, NativeModules } from 'react-native';
 import { GalleryTile } from '../src/components/GalleryTile';
 import { LockedContext } from '../src/components/useLocked';
 import type { LibraryItem } from '../src/platform/localLibrary';
-import { requestedThumbnails, resetCloud } from './support/fakeCloudVault';
+import {
+  cancelledThumbnails,
+  requestedThumbnails,
+  resetCloud,
+} from './support/fakeCloudVault';
 
 jest.mock('../src/platform/cloudVault', () =>
   require('./support/fakeCloudVault'),
@@ -77,6 +81,13 @@ test('a remounted tile reuses the thumbnail it already resolved', async () => {
   expect(second.root.findByType(Image).props.source).toEqual({
     uri: 'file:///library/thumbs/one.jpg',
   });
+});
+
+test('a tile that goes away drops its queued thumbnail request', async () => {
+  const tile = await render(item);
+  await act(async () => tile.unmount());
+
+  expect(cancelledThumbnails()).toContain('one');
 });
 
 test('items that cannot or need not load a thumbnail make no request', async () => {
@@ -185,7 +196,45 @@ describe('thumbnail requests to the native module', () => {
     }
     await Promise.all(requests);
 
-    expect(loadThumbnail.mock.calls.map(call => call[0])).toEqual(ids);
+    expect(loadThumbnail.mock.calls.map(call => call[0])).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+      'f',
+      'e',
+    ]);
     expect(most).toBe(4);
+  });
+
+  test('a queued request that is cancelled never reaches native', async () => {
+    const resolvers: Array<(uri: string) => void> = [];
+    const loadThumbnail = jest.fn(
+      (_id: string) =>
+        new Promise<string>(resolve => {
+          resolvers.push(resolve);
+        }),
+    );
+    NativeModules.CloudVault = { loadThumbnail };
+    const real = jest.requireActual(
+      '../src/platform/cloudVault',
+    ) as typeof import('../src/platform/cloudVault');
+    const requests = ['a', 'b', 'c', 'd', 'e'].map(id =>
+      real.loadThumbnail(id),
+    );
+    const dropped = requests[4].catch(() => 'dropped');
+
+    real.cancelThumbnail('e');
+    real.cancelThumbnail('a');
+    resolvers.forEach(resolve => resolve('file:///t.jpg'));
+    await Promise.all(requests.slice(0, 4));
+
+    expect(await dropped).toBe('dropped');
+    expect(loadThumbnail.mock.calls.map(call => call[0])).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+    ]);
   });
 });
