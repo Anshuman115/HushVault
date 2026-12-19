@@ -76,7 +76,8 @@ export const GalleryTile = memo(function Tile({
   const uri = useThumbnailUri(id, thumbUri, fetchThumb);
   const upload = useUploadMark(id);
   const percent = useUploadPercent(id);
-  const shown = upload === 'sent' ? null : upload ?? status;
+  // A sent item is already in the cloud while the library may still list it as Phone only.
+  const shown = upload === 'sent' ? 'uploaded' : upload ?? status;
   return (
     <Pressable
       accessibilityRole="button"

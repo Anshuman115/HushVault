@@ -1605,7 +1605,7 @@ describe('upload', () => {
     expect(mockTileRenders.size).toBe(0);
   });
 
-  test('a run item that finished uploading shows no mark while the run continues', async () => {
+  test('a run item that finished uploading shows the Phone and cloud mark while the run continues', async () => {
     cloud.seedSpace({ label: 'me@example.com' });
     await renderGallery();
     await press('Upload all');
@@ -1615,6 +1615,7 @@ describe('upload', () => {
 
     expect(screen.getAllByLabelText('Uploading')).toHaveLength(1);
     expect(screen.getAllByLabelText('Waiting')).toHaveLength(1);
+    expect(screen.getAllByLabelText('Phone and cloud')).toHaveLength(1);
     expect(screen.queryByLabelText('Phone only')).toBeNull();
     expect(screen.getByLabelText('Photo: a.jpg')).toBeTruthy();
   });

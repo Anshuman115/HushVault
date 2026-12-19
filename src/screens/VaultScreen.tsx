@@ -611,11 +611,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     (item: LibraryItem) => (
       <GalleryTile
         {...itemTileProps(item)}
-        status={
-          item.state === 'onPhone' || item.state === 'cloudOnly'
-            ? item.state
-            : null
-        }
+        status={item.state}
         selecting={selecting}
         selected={selected.has(item.id)}
         edge={edge}
