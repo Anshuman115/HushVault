@@ -1,6 +1,6 @@
 {
   "name": "hushvault",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "GPL-3.0-or-later",
   "private": true,
   "description": "A local-first private photo and video vault for Android.",
