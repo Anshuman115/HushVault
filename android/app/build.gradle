@@ -89,7 +89,7 @@ android {
         applicationId "com.hushvault"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
+        versionCode 3
         versionName new groovy.json.JsonSlurper().parse(file("../../package.json")).version
     }
     packagingOptions {
