@@ -1,6 +1,6 @@
 import { formatBytes, GB } from './formatBytes';
 
-export const R2_DEFAULT_LIMIT_GB = '10';
+export const DEFAULT_LIMIT_GB = '10';
 
 export const LIMIT_ERROR = 'Enter a size limit in GB, above 0.';
 

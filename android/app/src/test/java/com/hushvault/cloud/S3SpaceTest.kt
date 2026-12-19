@@ -2,6 +2,7 @@ package com.hushvault.cloud
 
 import okhttp3.Dns
 import okhttp3.OkHttpClient
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -23,10 +24,10 @@ import kotlin.coroutines.cancellation.CancellationException
 
 private const val MIB = 1024 * 1024
 
-class R2SpaceTest {
+class S3SpaceTest {
   @get:Rule val tmp = TemporaryFolder()
 
-  private val r2 = FakeR2()
+  private val r2 = FakeS3()
 
   @Before fun start() = r2.server.start()
 
@@ -174,7 +175,7 @@ class R2SpaceTest {
     val failures = space.delete(listOf("items/a.enc", "items/b.enc"))
 
     assertEquals(setOf("items/a.enc", "items/b.enc"), failures.keys)
-    assertTrue(failures.values.all { it.message!!.startsWith("R2 request failed with 500") })
+    assertTrue(failures.values.all { it.message!!.startsWith("Storage request failed with 500") })
     assertEquals(setOf("HushVault/vault/items/a.enc", "HushVault/vault/items/b.enc"), r2.objects.keys)
   }
 
@@ -183,7 +184,7 @@ class R2SpaceTest {
     val space = r2.space("vault", r2.keys(secret = "wrong"))
     val error = assertThrows(IOException::class.java) { space.put("items/a.enc", fileOf(10)) }
 
-    assertEquals("R2 request failed with 403 (SignatureDoesNotMatch: The request signature does not match.)", error.message)
+    assertEquals("Storage request failed with 403 (SignatureDoesNotMatch: The request signature does not match.)", error.message)
   }
 
   @Test
@@ -237,23 +238,23 @@ class R2SpaceTest {
     val noHost = OkHttpClient.Builder().dns(object : Dns {
       override fun lookup(hostname: String): List<InetAddress> = throw UnknownHostException(hostname)
     }).build()
-    val space = R2Space(r2SpaceInfo(credential), "vault", credential, r2.endpoint(), noHost)
+    val space = S3Space(SpaceInfo("r2:account/bucket", "r2", "bucket"), "vault", credential, noHost)
 
     assertEquals("Check the Account ID.", assertThrows(IOException::class.java) { space.verify() }.message)
   }
 
   @Test
   fun changingTheLimitKeepsTheKeysAndTheSpaceKey() {
-    val credential = R2Credential("acc", "key-id", "very-secret", "bucket", R2_DEFAULT_LIMIT_BYTES)
+    val credential = R2Credential("acc", "key-id", "very-secret", "bucket", DEFAULT_LIMIT_BYTES)
     val record = SpaceRecord(r2SpaceInfo(credential), credential.toJson())
 
-    val changed = record.withR2Limit(2_500_000_000L)
+    val changed = record.withLimit(2_500_000_000L)
 
-    assertEquals(R2_DEFAULT_LIMIT_BYTES, record.r2LimitBytes)
-    assertEquals(2_500_000_000L, changed.r2LimitBytes)
+    assertEquals(DEFAULT_LIMIT_BYTES, record.limitBytes)
+    assertEquals(2_500_000_000L, changed.limitBytes)
     assertEquals(record.info, changed.info)
     assertEquals(credential.copy(limitBytes = 2_500_000_000L), R2Credential.fromJson(changed.credential))
-    assertNull(SpaceRecord(SpaceInfo("gdrive:1", "gdrive", "me@example.com"), "me@example.com").r2LimitBytes)
+    assertNull(SpaceRecord(SpaceInfo("gdrive:1", "gdrive", "me@example.com"), "me@example.com").limitBytes)
   }
 
   @Test
@@ -263,5 +264,59 @@ class R2SpaceTest {
     assertEquals(credential, R2Credential.fromJson(credential.toJson()))
     assertFalse(credential.toString().contains("very-secret"))
     assertEquals(SpaceInfo("r2:acc/bucket", "r2", "bucket"), r2SpaceInfo(credential))
+  }
+
+  @Test
+  fun anOldShapeR2RecordOpensWithTheCloudflareEndpointRegionAndKey() {
+    val json = """{"accountId":"acct","accessKeyId":"id","secretAccessKey":"secret","bucket":"photos","limitBytes":10000000000}"""
+    val record = SpaceRecord(SpaceInfo("r2:acct/photos", "r2", "photos"), json)
+
+    val credential = record.s3Credential()
+
+    assertEquals("https://acct.r2.cloudflarestorage.com/", credential.endpoint.toString())
+    assertEquals("auto", credential.region)
+    assertEquals(10_000_000_000L, record.limitBytes)
+    assertEquals(record.info, r2SpaceInfo(R2Credential.fromJson(json)))
+    val rewritten = JSONObject(record.withLimit(5L).credential)
+    assertEquals(setOf("accountId", "accessKeyId", "secretAccessKey", "bucket", "limitBytes"), rewritten.keys().asSequence().toSet())
+  }
+
+  @Test
+  fun anS3SpaceSignsForItsOwnRegionAndKeepsItsKeyAndLimit() {
+    val s3 = FakeS3("hv", region = "us-west-004").also { it.server.start() }
+    try {
+      val credential = s3.keys()
+      val record = SpaceRecord(s3SpaceInfo(credential), credential.toJson())
+      val host = s3.endpoint().host
+
+      assertEquals(SpaceInfo("s3:$host/hv", "s3", "hv"), record.info)
+      val space = S3Space(record.info, "vault", record.s3Credential())
+      space.verify()
+      space.put("items/a.enc", fileOf(10))
+
+      val request = s3.requests.last()
+      assertEquals("/hv/HushVault/vault/items/a.enc", request.path)
+      assertEquals("$host:${s3.endpoint().port}", request.getHeader("Host"))
+      assertTrue(request.getHeader("Authorization")!!.contains("/us-west-004/s3/aws4_request"))
+      assertEquals(credential.copy(limitBytes = 5L), S3Credential.fromJson(record.withLimit(5L).credential))
+      assertEquals(5L, record.withLimit(5L).limitBytes)
+    } finally {
+      s3.server.shutdown()
+    }
+  }
+
+  @Test
+  fun anS3EndpointMustBeHttps() {
+    assertEquals("https://s3.example.com/", httpsEndpoint(" https://s3.example.com ").toString())
+    for (bad in listOf("http://s3.example.com", "s3.example.com", "ftp://s3.example.com")) {
+      assertEquals("The endpoint must start with https://", assertThrows(IOException::class.java) { httpsEndpoint(bad) }.message)
+    }
+  }
+
+  @Test
+  fun anS3SpaceUsesTheProviderWordingInVerifyErrors() {
+    val s3 = r2
+    val space = s3.space("vault", s3.keys(secret = "wrong"), SpaceInfo("s3:h/b", "s3", "b"))
+    assertEquals("The provider refused access. Check the keys and that they cover bucket vault-bucket.", assertThrows(IOException::class.java) { space.verify() }.message)
   }
 }

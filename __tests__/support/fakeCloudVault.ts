@@ -3,6 +3,7 @@ import type { VaultConfig } from '../../src/crypto/vault';
 import type {
   DownloadStatus,
   R2Values,
+  S3Values,
   StorageSpace,
   UploadStatus,
 } from '../../src/platform/cloudVault';
@@ -36,6 +37,7 @@ let spaces: StorageSpace[] = [];
 let nextConnect: StorageSpace | null = null;
 let nextConnectError: Error | null = null;
 let r2Connection: R2Values | null = null;
+let s3Connection: S3Values | null = null;
 let status: UploadStatus = idle;
 let queue: string[] = [];
 let uploadTarget: string | null = null;
@@ -65,6 +67,7 @@ export function resetCloud() {
   passwordChange = null;
   nextConnectError = null;
   r2Connection = null;
+  s3Connection = null;
   thumbnailRequests = [];
   thumbnailCancels = [];
   thumbnailCache = new Map();
@@ -103,7 +106,12 @@ export function connectedR2() {
   return r2Connection;
 }
 
-/** Makes the next Connect Google Drive or Connect R2 fail as an authorization error does. */
+/** What the last connectS3 call received. */
+export function connectedS3() {
+  return s3Connection;
+}
+
+/** Makes the next Connect Google Drive, Connect R2 or Connect S3 fail as an authorization error does. */
 export function setNextConnectError(message: string) {
   nextConnectError = new Error(message);
 }
@@ -263,6 +271,21 @@ export async function connectR2(values: R2Values) {
   const connected: StorageSpace = {
     key: `r2:${values.accountId}/${values.bucket}`,
     type: 'r2',
+    label: values.bucket,
+    freeBytes: values.limitBytes,
+    limitBytes: values.limitBytes,
+  };
+  spaces = [...spaces.filter(s => s.key !== connected.key), connected];
+  return connected;
+}
+
+export async function connectS3(values: S3Values) {
+  requireNoUpload();
+  if (nextConnectError) throw nextConnectError;
+  s3Connection = values;
+  const connected: StorageSpace = {
+    key: `s3:${new URL(values.endpoint).host}/${values.bucket}`,
+    type: 's3',
     label: values.bucket,
     freeBytes: values.limitBytes,
     limitBytes: values.limitBytes,

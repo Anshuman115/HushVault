@@ -17,7 +17,7 @@ import {
   LIMIT_ERROR,
   limitBytesFromGb,
   limitText,
-} from '../domain/r2Limit';
+} from '../domain/bucketLimit';
 import { RootStackParamList } from '../navigation/types';
 import {
   connectGoogleDrive,
@@ -56,7 +56,7 @@ export function StorageSpacesScreen({
     }
   }, [fail]);
 
-  // The Add Cloudflare R2 screen opens on top of this one.
+  // The Add Cloudflare R2 and Add S3 screens open on top of this one.
   useEffect(() => {
     load();
     return navigation.addListener('focus', load);
@@ -147,6 +147,11 @@ export function StorageSpacesScreen({
           title="Cloudflare R2"
           leading={<Icon name="plus" size={size.icon} color={colors.accent} />}
           onPress={() => navigation.navigate('AddR2')}
+        />
+        <ListRow
+          title="S3-compatible storage"
+          leading={<Icon name="plus" size={size.icon} color={colors.accent} />}
+          onPress={() => navigation.navigate('AddS3')}
         />
       </ListSection>
       {target ? (

@@ -25,6 +25,7 @@ import com.google.android.gms.common.api.CommonStatusCodes
 import com.hushvault.library.LibraryStore
 import com.hushvault.library.jobProgress
 import org.json.JSONObject
+import java.io.IOException
 import java.util.Base64
 import java.util.concurrent.Executors
 import kotlin.coroutines.cancellation.CancellationException
@@ -198,7 +199,7 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
         } catch (_: Exception) {
           null
         }
-        spaces.pushMap(spaceMap(record.info, free, record.r2LimitBytes))
+        spaces.pushMap(spaceMap(record.info, free, record.limitBytes))
       }
       spaces
     }
@@ -234,11 +235,6 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
    */
   @ReactMethod
   fun connectR2(values: ReadableMap, promise: Promise) {
-    // A new space is merged into the catalog, which an upload in progress would overwrite.
-    if (CloudSession.current != null && UploadState.status.running) {
-      promise.reject("E_CLOUD", "Wait for the upload to finish.")
-      return
-    }
     val credential = R2Credential(
       values.getString("accountId")!!,
       values.getString("accessKeyId")!!,
@@ -246,20 +242,51 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
       values.getString("bucket")!!,
       values.getDouble("limitBytes").toLong(),
     )
+    connectS3Space(SpaceRecord(r2SpaceInfo(credential), credential.toJson()), promise)
+  }
+
+  /**
+   * [values] holds endpoint, region, accessKeyId, secretAccessKey, bucket and limitBytes. The endpoint must be https.
+   * Checks the keys against the bucket, saves the space and resolves it. Rejects with a message the user can act on.
+   */
+  @ReactMethod
+  fun connectS3(values: ReadableMap, promise: Promise) {
+    val credential = try {
+      S3Credential(
+        httpsEndpoint(values.getString("endpoint")!!),
+        values.getString("region")!!,
+        values.getString("accessKeyId")!!,
+        values.getString("secretAccessKey")!!,
+        values.getString("bucket")!!,
+        values.getDouble("limitBytes").toLong(),
+      )
+    } catch (e: IOException) {
+      promise.reject("E_CLOUD", e)
+      return
+    }
+    connectS3Space(SpaceRecord(s3SpaceInfo(credential), credential.toJson()), promise)
+  }
+
+  private fun connectS3Space(record: SpaceRecord, promise: Promise) {
+    // A new space is merged into the catalog, which an upload in progress would overwrite.
+    if (CloudSession.current != null && UploadState.status.running) {
+      promise.reject("E_CLOUD", "Wait for the upload to finish.")
+      return
+    }
     run(promise) {
-      R2Space(r2SpaceInfo(credential), "", credential).verify()
-      val record = SpaceRecord(r2SpaceInfo(credential), credential.toJson())
+      val credential = record.s3Credential()
+      S3Space(record.info, "", credential).verify()
       saveAndAttach(record)
       spaceMap(record.info, null, credential.limitBytes)
     }
   }
 
-  /** Changes the size limit of the R2 space [spaceKey], and with it the free space placement sees. */
+  /** Changes the size limit of the R2 or S3 space [spaceKey], and with it the free space placement sees. */
   @ReactMethod
   fun setSpaceLimit(spaceKey: String, limitBytes: Double, promise: Promise) {
     run(promise) {
       val store = SpaceStore.of(reactApplicationContext)
-      store.add(store.list().first { it.info.key == spaceKey }.withR2Limit(limitBytes.toLong()))
+      store.add(store.list().first { it.info.key == spaceKey }.withLimit(limitBytes.toLong()))
       CloudSession.current?.dropSharedEngine()
       null
     }
@@ -494,7 +521,7 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
     }
   }
 
-  /** A space as the JS side sees it; [limitBytes] is set for an R2 space only. */
+  /** A space as the JS side sees it; [limitBytes] is set for an R2 or S3 space only. */
   private fun spaceMap(info: SpaceInfo, freeBytes: Long?, limitBytes: Long?) = Arguments.createMap().apply {
     putString("key", info.key)
     putString("type", info.type)

@@ -5,7 +5,7 @@ import { FormError } from '../components/FormError';
 import { ListRow } from '../components/ListRow';
 import { ListSection } from '../components/ListSection';
 import { PasswordField } from '../components/PasswordField';
-import { R2Form } from '../components/R2Form';
+import { BucketForm } from '../components/BucketForm';
 import { RecoveryForm } from '../components/RecoveryForm';
 import { ScrollPage } from '../components/ScrollPage';
 import { SegmentedControl } from '../components/SegmentedControl';
@@ -19,6 +19,7 @@ import {
 import {
   connectGoogleDrive,
   connectR2,
+  connectS3,
   disconnectSpace,
   findVaults,
   StorageSpace,
@@ -29,6 +30,7 @@ import { errorText } from '../domain/errorText';
 const providers = [
   { value: 'google', label: 'Google Drive' },
   { value: 'r2', label: 'Cloudflare R2' },
+  { value: 's3', label: 'S3-compatible' },
 ] as const;
 
 const unlockMethods = [
@@ -45,7 +47,7 @@ export function OpenVaultScreen({
   onOpened: (session: VaultSession) => void;
 }) {
   const styles = useStyles(makeStyles);
-  const [provider, setProvider] = useState<'google' | 'r2'>('google');
+  const [provider, setProvider] = useState<'google' | 'r2' | 's3'>('google');
   const [account, setAccount] = useState<StorageSpace | null>(null);
   const [configs, setConfigs] = useState<VaultConfig[]>([]);
   const [method, setMethod] = useState<'password' | 'recovery'>('password');
@@ -122,10 +124,19 @@ export function OpenVaultScreen({
               }}
             />
             {provider === 'r2' ? (
-              <R2Form
+              <BucketForm
+                provider="r2"
                 submitLabel="Connect Cloudflare R2"
                 onSubmit={async values =>
                   readVaultsFrom(await connectR2(values))
+                }
+              />
+            ) : provider === 's3' ? (
+              <BucketForm
+                provider="s3"
+                submitLabel="Connect S3-compatible storage"
+                onSubmit={async values =>
+                  readVaultsFrom(await connectS3(values))
                 }
               />
             ) : (

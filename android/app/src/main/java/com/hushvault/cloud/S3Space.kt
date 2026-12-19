@@ -2,6 +2,7 @@ package com.hushvault.cloud
 
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -39,6 +40,8 @@ data class R2Credential(
   val bucket: String,
   val limitBytes: Long,
 ) {
+  fun toS3() = S3Credential("https://$accountId.r2.cloudflarestorage.com".toHttpUrl(), "auto", accessKeyId, secretAccessKey, bucket, limitBytes)
+
   fun toJson(): String = JSONObject()
     .put("accountId", accountId)
     .put("accessKeyId", accessKeyId)
@@ -59,45 +62,95 @@ data class R2Credential(
 
 fun r2SpaceInfo(credential: R2Credential) = SpaceInfo("r2:${credential.accountId}/${credential.bucket}", "r2", credential.bucket)
 
-/** The size limit of an R2 space; null for any other space. */
-val SpaceRecord.r2LimitBytes: Long?
-  get() = if (info.type == "r2") R2Credential.fromJson(credential).limitBytes else null
+/** What it takes to reach one bucket of an S3-compatible provider, as the JSON credential of an `s3` space. */
+data class S3Credential(
+  val endpoint: HttpUrl,
+  val region: String,
+  val accessKeyId: String,
+  val secretAccessKey: String,
+  val bucket: String,
+  val limitBytes: Long,
+) {
+  fun toJson(): String = JSONObject()
+    .put("endpoint", endpoint.toString())
+    .put("region", region)
+    .put("accessKeyId", accessKeyId)
+    .put("secretAccessKey", secretAccessKey)
+    .put("bucket", bucket)
+    .put("limitBytes", limitBytes)
+    .toString()
 
-/** This R2 space with a new size limit and the same keys. */
-fun SpaceRecord.withR2Limit(limitBytes: Long) =
-  copy(credential = R2Credential.fromJson(credential).copy(limitBytes = limitBytes).toJson())
+  // The generated toString would print the secret into any log line that mentions the credential.
+  override fun toString() = "S3Credential(${endpoint.host}/$bucket)"
+
+  companion object {
+    fun fromJson(json: String): S3Credential = JSONObject(json).let {
+      S3Credential(it.getString("endpoint").toHttpUrl(), it.getString("region"), it.getString("accessKeyId"), it.getString("secretAccessKey"), it.getString("bucket"), it.getLong("limitBytes"))
+    }
+  }
+}
+
+fun s3SpaceInfo(credential: S3Credential) = SpaceInfo("s3:${credential.endpoint.host}/${credential.bucket}", "s3", credential.bucket)
+
+/** An endpoint typed by the user; the keys and every object travel over it, so only https is accepted. */
+fun httpsEndpoint(text: String): HttpUrl {
+  val url = text.trim().toHttpUrlOrNull()
+  if (url == null || url.scheme != "https") throw IOException("The endpoint must start with https://")
+  return url
+}
+
+/** The way to reach this `r2` or `s3` space; an R2 record keeps its original JSON and its endpoint and region follow from the account id. */
+fun SpaceRecord.s3Credential(): S3Credential = when (info.type) {
+  "r2" -> R2Credential.fromJson(credential).toS3()
+  "s3" -> S3Credential.fromJson(credential)
+  else -> error("Space ${info.key} is not S3 storage")
+}
+
+/** The size limit of an `r2` or `s3` space; null for any other space. */
+val SpaceRecord.limitBytes: Long?
+  get() = if (info.type == "r2" || info.type == "s3") s3Credential().limitBytes else null
+
+/** This `r2` or `s3` space with a new size limit and the same keys. */
+fun SpaceRecord.withLimit(limitBytes: Long) = copy(
+  credential = if (info.type == "r2") R2Credential.fromJson(credential).copy(limitBytes = limitBytes).toJson()
+  else S3Credential.fromJson(credential).copy(limitBytes = limitBytes).toJson(),
+)
 
 /**
- * A Cloudflare R2 bucket over the S3 API, signed with [SigV4] (region `auto`), path style, unsigned payloads.
- * Objects live at `HushVault/<vaultId>/...`. Files up to one part are one PUT; larger ones are a multipart
+ * A bucket on Cloudflare R2 or any S3-compatible provider, over the S3 API signed with [SigV4], path style,
+ * unsigned payloads. Objects live at `HushVault/<vaultId>/...`. Files up to one part are one PUT; larger ones are a multipart
  * upload in fixed 8 MiB parts (S3 needs at least 5 MiB except for the last), whose upload id is the
  * [UploadSession.url] and whose offset is the bytes of the parts that landed.
  */
-class R2Space(
+class S3Space(
   override val info: SpaceInfo,
   private val vaultId: String,
-  private val credential: R2Credential,
-  private val endpoint: HttpUrl = "https://${credential.accountId}.r2.cloudflarestorage.com".toHttpUrl(),
+  private val credential: S3Credential,
   private val client: OkHttpClient = sharedHttpClient,
 ) : StorageSpace {
-  private val signer = SigV4(credential.accessKeyId, credential.secretAccessKey, "auto", "s3")
+  private val signer = SigV4(credential.accessKeyId, credential.secretAccessKey, credential.region, "s3")
+  private val isR2 = info.type == "r2"
 
   /** One signed request that fails with a message the user can act on when the keys or the bucket are wrong. */
   fun verify() {
-    // A wrong account id is a host name that does not exist.
+    // A wrong account id or endpoint is a host name that does not exist.
     val response = try {
       call("GET", null, listOf("list-type" to "2", "max-keys" to "1"))
     } catch (_: UnknownHostException) {
-      throw IOException("Check the Account ID.")
+      throw IOException(if (isR2) "Check the Account ID." else "Check the endpoint.")
     }
+    val bucket = credential.bucket
     response.use {
       when {
         it.isSuccessful -> Unit
-        it.code == 401 -> throw IOException("Cloudflare rejected these keys.")
+        it.code == 401 -> throw IOException(if (isR2) "Cloudflare rejected these keys." else "The provider rejected these keys.")
         // A token limited to one bucket gets 403 for a bucket it does not cover, whether or not that bucket exists.
-        it.code == 403 -> throw IOException("Cloudflare refused access. Check the keys and that the token covers bucket ${credential.bucket}.")
-        it.code == 404 -> throw IOException("Bucket ${credential.bucket} was not found.")
-        else -> throw IOException("Cloudflare answered with status ${it.code}.")
+        it.code == 403 -> throw IOException(
+          if (isR2) "Cloudflare refused access. Check the keys and that the token covers bucket $bucket."
+          else "The provider refused access. Check the keys and that they cover bucket $bucket.",
+        )
+        it.code == 404 -> throw IOException("Bucket $bucket was not found.")
+        else -> throw IOException("${if (isR2) "Cloudflare" else "The provider"} answered with status ${it.code}.")
       }
     }
   }
@@ -159,7 +212,7 @@ class R2Space(
     return failures
   }
 
-  // An overwritten object leaves no earlier version in R2 unless bucket versioning is on, and HushVault never turns it on.
+  // An overwritten object leaves no earlier version unless bucket versioning is on, and HushVault never turns it on.
   override fun deleteOlderVersions(path: String) = Unit
 
   override fun vaultIds(): List<String> =
@@ -180,7 +233,7 @@ class R2Space(
       xml(it)
     }
     return answer.records("Error").associate {
-      byKey.getValue(it.text("Key")) to IOException("R2 could not delete the object (${it.text("Code")}: ${it.text("Message")})")
+      byKey.getValue(it.text("Key")) to IOException("The storage could not delete the object (${it.text("Code")}: ${it.text("Message")})")
     }
   }
 
@@ -221,7 +274,7 @@ class R2Space(
     body: RequestBody? = null,
     extraHeaders: Map<String, String> = emptyMap(),
   ): Response {
-    val url = endpoint.newBuilder().addPathSegment(credential.bucket).apply {
+    val url = credential.endpoint.newBuilder().addPathSegment(credential.bucket).apply {
       key?.let { addPathSegments(it) }
       query.forEach { (name, value) -> addRfc3986Query(name, value) }
     }.build()
@@ -239,7 +292,7 @@ class R2Space(
     val detail = listOf("Code", "Message")
       .mapNotNull { Regex("<$it>(.*?)</$it>").find(error)?.groupValues?.get(1) }
       .joinToString(": ")
-    throw IOException("R2 request failed with ${response.code}" + if (detail.isEmpty()) "" else " ($detail)")
+    throw IOException("Storage request failed with ${response.code}" + if (detail.isEmpty()) "" else " ($detail)")
   }
 
   private fun xml(response: Response): Element =

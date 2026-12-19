@@ -11,16 +11,16 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 
-const val R2_DEFAULT_LIMIT_BYTES = 10_000_000_000L
+const val DEFAULT_LIMIT_BYTES = 10_000_000_000L
 private const val KEY_ID = "AKIATESTKEYID"
 private const val SECRET = "test-signing-material"
 private const val MIN_PART = 5 * 1024 * 1024
 
 /**
- * An R2 look-alike: one bucket of objects, multipart uploads, DeleteObjects, ListObjectsV2 and ListParts with a
+ * An S3 look-alike: one bucket of objects, multipart uploads, DeleteObjects, ListObjectsV2 and ListParts with a
  * small page size. Every request must carry a valid SigV4 signature for [KEY_ID] and [SECRET], or it gets a 403.
  */
-class FakeR2(val bucket: String = "vault-bucket", var pageSize: Int = 1000) : Dispatcher() {
+class FakeS3(val bucket: String = "vault-bucket", var pageSize: Int = 1000, val region: String = "auto") : Dispatcher() {
   private class Upload(val key: String) {
     val parts = sortedMapOf<Int, ByteArray>()
   }
@@ -30,7 +30,7 @@ class FakeR2(val bucket: String = "vault-bucket", var pageSize: Int = 1000) : Di
   val bodies = CopyOnWriteArrayList<ByteArray>()
   val objects = sortedMapOf<String, ByteArray>()
   private val uploads = HashMap<String, Upload>()
-  private val signer = SigV4(KEY_ID, SECRET, "auto", "s3")
+  private val signer = SigV4(KEY_ID, SECRET, region, "s3")
 
   /** Requests it matches get a 500 and change nothing. */
   var fail: (RecordedRequest) -> Boolean = { false }
@@ -47,10 +47,15 @@ class FakeR2(val bucket: String = "vault-bucket", var pageSize: Int = 1000) : Di
 
   fun endpoint(): HttpUrl = server.url("/")
 
-  fun keys(limitBytes: Long = R2_DEFAULT_LIMIT_BYTES, bucket: String = this.bucket, secret: String = SECRET) =
-    R2Credential("account", KEY_ID, secret, bucket, limitBytes)
+  fun keys(limitBytes: Long = DEFAULT_LIMIT_BYTES, bucket: String = this.bucket, secret: String = SECRET) =
+    S3Credential(endpoint(), region, KEY_ID, secret, bucket, limitBytes)
 
-  fun space(vaultId: String, credential: R2Credential = keys()) = R2Space(r2SpaceInfo(credential), vaultId, credential, endpoint())
+  /** An R2 space unless [info] says otherwise. */
+  fun space(
+    vaultId: String,
+    credential: S3Credential = keys(),
+    info: SpaceInfo = SpaceInfo("r2:account/${credential.bucket}", "r2", credential.bucket),
+  ) = S3Space(info, vaultId, credential)
 
   /** The object at `HushVault/<vaultId>/<path>`. */
   fun file(vaultId: String, path: String): ByteArray? = objects["HushVault/$vaultId/$path"]

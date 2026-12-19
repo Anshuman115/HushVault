@@ -8,6 +8,7 @@ import { formatRecoveryKey } from '../src/crypto/recovery';
 import { saveVaultConfig } from '../src/platform/secureConfig';
 import {
   connectedR2,
+  connectedS3,
   listSpaces,
   openedVault,
   resetCloud,
@@ -152,6 +153,39 @@ test('a vault in an R2 bucket asks for the password and unlocks', async () => {
   await press('Unlock');
   expect(onOpened.mock.calls[0][0].vaultKey).toEqual(setup.vaultKey);
   expect(openedVault()!.config).toEqual(setup.config);
+});
+
+test('a vault in an S3-compatible bucket asks for the password and unlocks', async () => {
+  const setup = await createVault('old password long');
+  seedVault('s3:s3.example.com/photos', JSON.stringify(setup.config));
+  await render();
+  await act(async () => {
+    renderer.root
+      .findAll(
+        node =>
+          node.props.accessibilityRole === 'radio' &&
+          node.findAllByProps({ children: 'S3-compatible' }).length > 0,
+      )[0]
+      .props.onPress();
+  });
+  await enter('Endpoint URL', ' https://s3.example.com ');
+  await enter('Region', 'auto');
+  await enter('Bucket name', 'photos');
+  await enter('Access key ID', 'key-id');
+  await enter('Secret access key', 'secret');
+  await press('Connect S3-compatible storage');
+
+  expect(connectedS3()).toEqual({
+    endpoint: 'https://s3.example.com',
+    region: 'auto',
+    accessKeyId: 'key-id',
+    secretAccessKey: 'secret',
+    bucket: 'photos',
+    limitBytes: 10_000_000_000,
+  });
+  await enter('Vault password', 'old password long');
+  await press('Unlock');
+  expect(onOpened.mock.calls[0][0].vaultKey).toEqual(setup.vaultKey);
 });
 
 test('a bucket without a vault says so and is disconnected', async () => {

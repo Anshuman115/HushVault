@@ -1,6 +1,6 @@
 # HushVault
 
-A private photo, video and PDF vault for Android. Items stay on the phone, and encrypted copies go to the Google Drive accounts and Cloudflare R2 buckets you connect. There is no HushVault account and no HushVault server.
+A private photo, video and PDF vault for Android. Items stay on the phone, and encrypted copies go to the Google Drive accounts, Cloudflare R2 buckets and S3-compatible buckets you connect. There is no HushVault account and no HushVault server.
 
 <p align="center">
   <img src="docs/screenshots/home.jpg" width="220" alt="Home with folders">
@@ -9,7 +9,7 @@ A private photo, video and PDF vault for Android. Items stay on the phone, and e
   <img src="docs/screenshots/storage-spaces.jpg" width="220" alt="Storage spaces with a Cloudflare R2 bucket">
 </p>
 
-- Encrypted copies are spread over your own Google Drive accounts and R2 buckets.
+- Encrypted copies are spread over your own Google Drive accounts, R2 buckets and S3-compatible buckets.
 - Cloud only items: remove the phone copy and download it again when you tap the item.
 - Open your vault on a new phone with the password or the recovery key.
 - Folders work like albums, so an item can be in several.
@@ -45,6 +45,16 @@ The free tier includes 10 GB. Cloudflare asks for a payment card before it enabl
 4. Copy the Account ID, the Access Key ID and the Secret Access Key.
 5. In HushVault go to Settings > Storage spaces > Cloudflare R2 and enter those three values and the bucket name.
 6. Set the size limit in GB (default 10). Uploads to the bucket stop at this limit, so keep it at or below your plan. See [R2 pricing](https://developers.cloudflare.com/r2/pricing/).
+
+## Connect S3-compatible storage
+
+Any provider that speaks the S3 API works, for example Backblaze B2, IDrive e2, Synology C2, Oracle Cloud, Tigris or a MinIO server. Free tiers and prices differ per provider and change, so check your provider's current terms before you rely on one.
+
+1. Create a bucket and an access key limited to that bucket, with read and write access. The provider's console shows the key ID and the secret once.
+2. Find the endpoint on the bucket page or in the provider's S3 documentation, for example `https://s3.us-west-004.backblazeb2.com`. It must start with `https://`.
+3. Find the region, such as `us-west-004`. If the provider does not name one, enter `auto`.
+4. In HushVault go to Settings > Storage spaces > S3-compatible storage and enter the endpoint, region, bucket name, access key ID and secret access key.
+5. Set the size limit in GB (default 10). Uploads to the bucket stop at this limit, so keep it at or below your plan.
 
 ## Security and privacy
 

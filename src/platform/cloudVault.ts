@@ -6,16 +6,25 @@ import { withSystemDialog } from './systemDialog';
 
 export type StorageSpace = {
   key: string;
-  type: 'gdrive' | 'r2';
+  type: 'gdrive' | 'r2' | 's3';
   label: string;
   /** Null when the account could not be reached. */
   freeBytes: number | null;
-  /** The size limit of an R2 space; absent for Google Drive. */
+  /** The size limit of an R2 or S3 space; absent for Google Drive. */
   limitBytes?: number;
 };
 
 export type R2Values = {
   accountId: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  bucket: string;
+  limitBytes: number;
+};
+
+export type S3Values = {
+  endpoint: string;
+  region: string;
   accessKeyId: string;
   secretAccessKey: string;
   bucket: string;
@@ -63,6 +72,7 @@ type NativeCloudVault = {
   listSpaces(): Promise<StorageSpace[]>;
   connectGoogleDrive(): Promise<StorageSpace | null>;
   connectR2(values: R2Values): Promise<StorageSpace>;
+  connectS3(values: S3Values): Promise<StorageSpace>;
   setSpaceLimit(spaceKey: string, limitBytes: number): Promise<void>;
   disconnectSpace(spaceKey: string): Promise<void>;
   startUpload(ids: string[], spaceKey: string | null): Promise<void>;
@@ -234,7 +244,12 @@ export function connectR2(values: R2Values) {
   return native.connectR2(values);
 }
 
-/** Sets the size limit of an R2 space, which changes its free space. */
+/** Checks the keys against the bucket of an S3-compatible provider, then resolves the connected space. Rejects with a user-readable message when the endpoint is not https or the provider refuses the keys. */
+export function connectS3(values: S3Values) {
+  return native.connectS3(values);
+}
+
+/** Sets the size limit of an R2 or S3 space, which changes its free space. */
 export function setSpaceLimit(spaceKey: string, limitBytes: number) {
   return native.setSpaceLimit(spaceKey, limitBytes);
 }

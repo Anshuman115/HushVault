@@ -17,13 +17,13 @@ import java.util.Random
 private const val MIB = 1024L * 1024
 private const val VAULT = "vault-id"
 
-/** The cloud engine over R2 spaces, against [FakeR2]. */
-class R2CloudEngineTest {
+/** The cloud engine over R2 spaces, against [FakeS3]. */
+class S3CloudEngineTest {
   @get:Rule val tmp = TemporaryFolder()
 
   private val key = ByteArray(32) { (it * 7).toByte() }
   private val vaultJson = """{"vaultId":"$VAULT"}""".toByteArray()
-  private val r2 = FakeR2()
+  private val r2 = FakeS3()
   private lateinit var library: FakeLibrary
   private lateinit var tempDir: File
 
@@ -136,7 +136,7 @@ class R2CloudEngineTest {
 
   @Test
   fun placementSkipsAnR2SpaceWithoutRoomForTheItemAndHeadroom() {
-    val full = FakeR2("full-bucket").also { it.server.start() }
+    val full = FakeS3("full-bucket").also { it.server.start() }
     try {
       library.addItem(itemId("a"), "a.jpg", bytes(100), declaredSize = MIB)
       val tight = full.space(VAULT, full.keys(limitBytes = 11 * MIB - 1))

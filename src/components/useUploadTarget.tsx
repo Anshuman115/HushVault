@@ -50,7 +50,7 @@ export function useUploadTarget(openSpaces: () => void) {
       <Dialog
         visible={connecting}
         title="Connect a storage space"
-        message="Upload sends encrypted copies to a Google Drive or Cloudflare R2 account."
+        message="Upload sends encrypted copies to a Google Drive account, a Cloudflare R2 bucket or an S3-compatible bucket."
         confirmLabel="Connect"
         cancelLabel="Not now"
         onConfirm={() => {
