@@ -7,12 +7,17 @@ import android.os.ParcelFileDescriptor
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 internal const val PDF_MIME = "application/pdf"
 
 /** The longest side of a rendered page; a page of an extreme shape is drawn smaller than asked. */
 private const val MAX_PAGE_PX = 4096
+
+/** The most pixels one page may allocate, about 2400 x 3400 ARGB pixels. */
+private const val MAX_PAGE_PIXELS = 2400 * 3400
 
 /** The item kind and MIME type a picked file is stored as, or null when the vault does not take it. */
 internal fun mediaKind(mimeType: String, name: String): Pair<String, String>? = when {
@@ -37,13 +42,31 @@ internal fun <T> withPdf(file: File, block: (PdfRenderer) -> T): T {
   }
 }
 
+/** [width] x [height] scaled down to at most [maxPixels] pixels, keeping its shape. */
+internal fun fitPixels(width: Int, height: Int, maxPixels: Int): Pair<Int, Int> {
+  val pixels = width.toLong() * height
+  if (pixels <= maxPixels) return width to height
+  val scale = sqrt(maxPixels.toDouble() / pixels)
+  return floor(width * scale).toInt().coerceAtLeast(1) to floor(height * scale).toInt().coerceAtLeast(1)
+}
+
 /** The page [index] drawn on white, [width] px wide, as tall as the page's shape asks. */
 internal fun renderPdfPage(renderer: PdfRenderer, index: Int, width: Int): Bitmap = renderer.openPage(index).use { page ->
-  val (w, h) = fitWithin(width, (width * page.height / page.width.toFloat()).roundToInt().coerceAtLeast(1), MAX_PAGE_PX)
-  Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
-    it.eraseColor(Color.WHITE)
-    page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+  val (fittedWidth, fittedHeight) = fitWithin(
+    width,
+    (width * page.height / page.width.toFloat()).roundToInt().coerceAtLeast(1),
+    MAX_PAGE_PX,
+  )
+  val (w, h) = fitPixels(fittedWidth, fittedHeight, MAX_PAGE_PIXELS)
+  val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+  try {
+    bitmap.eraseColor(Color.WHITE)
+    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+  } catch (t: Throwable) {
+    bitmap.recycle()
+    throw t
   }
+  bitmap
 }
 
 /** Page one of the PDF [file], its long side [limit] px. */
@@ -54,12 +77,17 @@ internal fun renderPdfThumbnail(file: File, limit: Int): Bitmap = withPdf(file) 
 
 /**
  * The PDF open in the viewer: one renderer for the whole viewing, because opening a document is the slow part.
- * A page is drawn once per width into a JPEG in [cacheDir], which is plain content and so is deleted on [close]. The file
+ * A page is drawn once per width into a JPEG in [cacheDir], which is plain content and so is deleted when the viewer is
+ * created and on [close]. The file
  * name holds the document id, so an image cache never serves a page of another document.
  * A renderer holds one page at a time, so callers run on one thread.
  */
 internal class PdfViewer(private val cacheDir: File) {
   private var open: Triple<String, ParcelFileDescriptor, PdfRenderer>? = null
+
+  init {
+    cacheDir.deleteRecursively()
+  }
 
   /** Opens [file] as [id], closing the PDF open before; returns the (width, height) of every page. */
   fun open(id: String, file: File): List<Pair<Int, Int>> {
@@ -82,8 +110,11 @@ internal class PdfViewer(private val cacheDir: File) {
     if (!page.exists()) {
       cacheDir.mkdirs()
       val bitmap = renderPdfPage(renderer, index, width)
-      FileOutputStream(page).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-      bitmap.recycle()
+      try {
+        FileOutputStream(page).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+      } finally {
+        bitmap.recycle()
+      }
     }
     return page
   }

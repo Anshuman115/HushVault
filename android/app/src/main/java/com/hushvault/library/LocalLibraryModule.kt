@@ -319,7 +319,7 @@ class LocalLibraryModule(
     pdfExecutor.execute {
       try {
         promise.resolve(block())
-      } catch (e: Exception) {
+      } catch (e: Throwable) {
         promise.reject("E_LIBRARY", e)
       }
     }
