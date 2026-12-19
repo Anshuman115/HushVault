@@ -4,7 +4,7 @@ A private photo, video and PDF vault for Android. Items stay on the phone, and e
 
 <p align="center">
   <img src="docs/screenshots/home.jpg" width="220" alt="Home with folders">
-  <img src="docs/screenshots/gallery.jpg" width="220" alt="Gallery with Phone only and Cloud only marks">
+  <img src="docs/screenshots/gallery.jpg" width="220" alt="Travel folder with Phone only, Phone and cloud, and Cloud only marks">
   <img src="docs/screenshots/viewer.jpg" width="220" alt="Photo viewer">
   <img src="docs/screenshots/storage-spaces.jpg" width="220" alt="Storage spaces with a Cloudflare R2 bucket">
 </p>
