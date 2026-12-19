@@ -847,6 +847,57 @@ describe('arranging', () => {
     save.mockRestore();
   });
 
+  describe('Reset order', () => {
+    beforeEach(async () => {
+      seedItem({ id: 'a', name: 'b.jpg', takenAt: '2024-01-01T00:00:00Z' });
+      seedItem({ id: 'b', name: 'a.jpg', takenAt: '2024-03-01T00:00:00Z' });
+      seedItem({ id: 'c', name: 'c.jpg', takenAt: '2024-02-01T00:00:00Z' });
+      await renderGallery();
+    });
+
+    async function reset(choice: string) {
+      await press('Arrange');
+      await pressText('Reset order');
+      await pressText(choice);
+    }
+
+    test('is offered only while the sort is Custom', async () => {
+      await press('Arrange');
+      expect(screen.queryByText('Reset order')).toBeNull();
+      await pressText('Custom');
+      await press('Arrange');
+      expect(screen.getByText('Reset order')).toBeTruthy();
+    });
+
+    test('Newest first and Name A to Z save that order once after the confirmation', async () => {
+      await arrange('Custom');
+      const save = jest.spyOn(library, 'setLibraryOrder');
+
+      await reset('Name A to Z');
+      expect(screen.getByText('Reset the custom order?')).toBeTruthy();
+      expect(save).not.toHaveBeenCalled();
+      await pressText('Reset');
+      expect(save).toHaveBeenCalledTimes(1);
+      expect((await listLibrary()).order).toEqual(['b', 'a', 'c']);
+
+      await reset('Newest first');
+      await pressText('Reset');
+      expect(save).toHaveBeenCalledTimes(2);
+      expect((await listLibrary()).order).toEqual(['b', 'c', 'a']);
+      save.mockRestore();
+    });
+
+    test('Cancel keeps the order', async () => {
+      await arrange('Custom');
+      const before = (await listLibrary()).order;
+
+      await reset('Name A to Z');
+      await pressText('Cancel');
+
+      expect((await listLibrary()).order).toEqual(before);
+    });
+  });
+
   test('the chosen sort is restored when the screen is rendered again', async () => {
     seedItem({
       id: 'b',
@@ -1395,6 +1446,18 @@ describe('upload', () => {
 
     await pressText('Connect');
     expect(navigate).toHaveBeenCalledWith('StorageSpaces');
+  });
+
+  test('with two storage spaces Upload all starts without asking where', async () => {
+    cloud.seedSpace({ label: 'one@example.com' });
+    cloud.seedSpace({ label: 'two@example.com' });
+    await renderGallery();
+
+    await press('Upload all');
+
+    expect(screen.queryByText('Upload to')).toBeNull();
+    expect(cloud.lastUploadTarget()).toBeNull();
+    expect((await cloud.uploadStatus()).runIds).toHaveLength(3);
   });
 
   test('selected items upload without a dialog and the others stay out', async () => {

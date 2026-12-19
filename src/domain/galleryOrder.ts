@@ -55,9 +55,17 @@ export function sortItems<T extends GalleryItem>(
     .sort((left, right) => {
       let comparison = 0;
       if (mode === 'custom') {
+        const leftPlace = order.get(left.item.id);
+        const rightPlace = order.get(right.item.id);
+        // Items the custom order does not list yet come last, newest first.
         comparison =
-          (order.get(left.item.id) ?? Number.MAX_SAFE_INTEGER) -
-          (order.get(right.item.id) ?? Number.MAX_SAFE_INTEGER);
+          leftPlace === undefined && rightPlace === undefined
+            ? -(
+                compareDates(left.item.takenAt, right.item.takenAt) ||
+                compareText(left.item.name, right.item.name)
+              )
+            : (leftPlace ?? Number.MAX_SAFE_INTEGER) -
+              (rightPlace ?? Number.MAX_SAFE_INTEGER);
       } else if (mode.startsWith('date-')) {
         comparison =
           compareDates(left.item.takenAt, right.item.takenAt) ||

@@ -121,6 +121,19 @@ describe('sortItems', () => {
     ).toEqual(['c', 'a', 'b']);
   });
 
+  test('custom mode puts items missing from the custom order last, newest first', () => {
+    const [a, b, c] = [
+      { id: 'a', name: 'a', size: 1, takenAt: '2024-01-01T00:00:00Z' },
+      { id: 'b', name: 'b', size: 1, takenAt: '2024-02-01T00:00:00Z' },
+      { id: 'c', name: 'c', size: 1, takenAt: '2024-03-01T00:00:00Z' },
+    ];
+    expect(sortItems([a, b, c], 'custom', ['a']).map(item => item.id)).toEqual([
+      'a',
+      'c',
+      'b',
+    ]);
+  });
+
   test('custom mode preserves the current order without a saved order', () => {
     expect(
       sortItems([items[0], items[1], items[2]], 'custom').map(item => item.id),

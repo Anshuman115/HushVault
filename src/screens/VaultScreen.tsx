@@ -168,6 +168,13 @@ const sortOptions: Array<{ label: string; value: GallerySort }> = [
   { label: 'Custom', value: 'custom' },
 ];
 
+type ResetSort = 'date-desc' | 'name-asc';
+const resetOption = { label: 'Reset order', value: 'reset' as const };
+const resetOptions: Array<{ label: string; value: ResetSort }> = [
+  { label: 'Newest first', value: 'date-desc' },
+  { label: 'Name A to Z', value: 'name-asc' },
+];
+
 function galleryTitle(scope: GalleryScope, folder: LibraryFolder | null) {
   switch (scope.kind) {
     case 'all':
@@ -230,6 +237,9 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   const [job, setJob] = useState<JobName | null>(null);
   const [sortOpen, setSortOpen] = useState(false);
   const [stateOpen, setStateOpen] = useState(false);
+  // Reset order: choosing the ordering, then the confirmation for it.
+  const [resetChoosing, setResetChoosing] = useState(false);
+  const [resetting, setResetting] = useState<ResetSort | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -382,6 +392,16 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
       filtered.map(item => item.id),
     );
     if (seeded) saveCustomOrder(seeded);
+  }
+
+  function resetOrder(sort: ResetSort) {
+    setResetting(null);
+    return saveCustomOrder(
+      reorderVisible(
+        customOrder,
+        sortItems(filtered, sort).map(item => item.id),
+      ),
+    );
   }
 
   // Runs an action on the selection: its message, when it returns one, is toasted and the selection ends.
@@ -654,14 +674,15 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
                   label="Upload all"
                   disabled={busy}
                   onPress={() =>
-                    chooseTarget(key =>
-                      runAction(
-                        'upload',
-                        scoped
-                          .filter(item => item.state === 'onPhone')
-                          .map(item => item.id),
-                        key,
-                      ),
+                    chooseTarget(
+                      () =>
+                        runAction(
+                          'upload',
+                          scoped
+                            .filter(item => item.state === 'onPhone')
+                            .map(item => item.id),
+                        ),
+                      true,
                     )
                   }
                 />
@@ -805,10 +826,28 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
       <OptionSheet
         visible={sortOpen}
         title="Arrange"
-        options={sortOptions}
+        options={custom ? [...sortOptions, resetOption] : sortOptions}
         value={view.sort}
-        onSelect={chooseSort}
+        onSelect={sort =>
+          sort === 'reset' ? setResetChoosing(true) : chooseSort(sort)
+        }
         onClose={() => setSortOpen(false)}
+      />
+      <OptionSheet
+        visible={resetChoosing}
+        title="Reset order"
+        options={resetOptions}
+        value="date-desc"
+        onSelect={setResetting}
+        onClose={() => setResetChoosing(false)}
+      />
+      <Dialog
+        visible={resetting !== null}
+        title="Reset the custom order?"
+        confirmLabel="Reset"
+        cancelLabel="Cancel"
+        onConfirm={() => resetOrder(resetting!)}
+        onClose={() => setResetting(null)}
       />
       <OptionSheet
         visible={stateOpen}

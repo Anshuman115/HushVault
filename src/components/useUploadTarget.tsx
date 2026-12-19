@@ -18,6 +18,7 @@ type Choice = { spaces: StorageSpace[]; start: (key: string | null) => void };
  * `chooseTarget(start)` asks to connect a storage space when none is connected (Connect runs `openSpaces`),
  * and calls `start(null)` at once unless two or more are connected.
  * Then `sheet` asks which one and calls `start` with its key, or with null for Automatic. Render `sheet` once.
+ * With `automatic` it never asks which one.
  */
 export function useUploadTarget(openSpaces: () => void) {
   const toast = useToast();
@@ -26,11 +27,11 @@ export function useUploadTarget(openSpaces: () => void) {
   const [connecting, setConnecting] = useState(false);
 
   const chooseTarget = useCallback(
-    async (start: Choice['start']) => {
+    async (start: Choice['start'], automatic = false) => {
       try {
         const spaces = await listSpaces();
         if (!spaces.length) setConnecting(true);
-        else if (spaces.length < 2) start(null);
+        else if (automatic || spaces.length < 2) start(null);
         else setChoice({ spaces, start });
       } catch (error) {
         toast(errorText(error, 'Try again.'));
