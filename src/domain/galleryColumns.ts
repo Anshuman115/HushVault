@@ -1,4 +1,4 @@
-export const GALLERY_COLUMN_OPTIONS = [3, 4, 5] as const;
+const GALLERY_COLUMN_OPTIONS = [3, 4, 5] as const;
 export type GalleryColumns = (typeof GALLERY_COLUMN_OPTIONS)[number];
 
 export const DEFAULT_GALLERY_COLUMNS: GalleryColumns = 3;

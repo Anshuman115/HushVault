@@ -118,7 +118,7 @@ function subscribe(listener: () => void) {
 }
 
 /** `select` must return a value that stays the same while what it reads is unchanged. */
-export function useLibrary<T>(select: (library: LibraryState) => T) {
+function useLibrary<T>(select: (library: LibraryState) => T) {
   return useSyncExternalStore(subscribe, () => select(state));
 }
 

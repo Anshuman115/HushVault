@@ -39,7 +39,6 @@ export type IconName =
   | 'search'
   | 'heart'
   | 'heartFilled'
-  | 'rotate'
   | 'volume'
   | 'volumeOff';
 
@@ -270,12 +269,6 @@ export function Icon({
         <>
           <Circle cx="11" cy="11" r="6.5" {...common} />
           <Path d="m16 16 4.5 4.5" {...common} />
-        </>
-      ) : null}
-      {name === 'rotate' ? (
-        <>
-          <Path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" {...common} />
-          <Path d="M19.5 4.5v4h-4" {...common} />
         </>
       ) : null}
       {name === 'volume' || name === 'volumeOff' ? (

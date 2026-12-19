@@ -1,9 +1,9 @@
 import { GALLERY_SORTS, GallerySort } from './galleryOrder';
 
-export const TYPE_FILTERS = ['all', 'photo', 'video', 'document'] as const;
+const TYPE_FILTERS = ['all', 'photo', 'video', 'document'] as const;
 export type TypeFilter = (typeof TYPE_FILTERS)[number];
 
-export const STATE_FILTERS = [
+const STATE_FILTERS = [
   'any',
   'onPhone',
   'uploaded',
