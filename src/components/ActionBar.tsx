@@ -46,8 +46,6 @@ const MORE_ACTIONS: {
 type Props = {
   /** Item actions that apply to at least one selected item. Adding to, moving and removing from a folder always apply. */
   enabled: Record<ItemAction, boolean>;
-  /** A storage space is connected; without one there is no Upload. */
-  canUpload: boolean;
   /** The selection is inside a folder, so it can be removed from it. */
   inFolder: boolean;
   /** An action is running; nothing can be pressed. */
@@ -56,28 +54,20 @@ type Props = {
 };
 
 /** What can be done with the selection, above the bottom safe area. */
-export function ActionBar({
-  enabled,
-  canUpload,
-  inFolder,
-  busy,
-  onAction,
-}: Props) {
+export function ActionBar({ enabled, inFolder, busy, onAction }: Props) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const [moreOpen, setMoreOpen] = useState(false);
   const buttons = [
-    ...ACTIONS.filter(({ action }) => canUpload || action !== 'upload').map(
-      ({ action, label, icon }) => ({
-        key: action,
-        label,
-        icon,
-        disabled: busy || !enabled[action],
-        color: action === 'deleteFromBoth' ? colors.danger : colors.text,
-        onPress: () => onAction(action),
-      }),
-    ),
+    ...ACTIONS.map(({ action, label, icon }) => ({
+      key: action,
+      label,
+      icon,
+      disabled: busy || !enabled[action],
+      color: action === 'deleteFromBoth' ? colors.danger : colors.text,
+      onPress: () => onAction(action),
+    })),
     {
       key: 'more',
       label: 'More',

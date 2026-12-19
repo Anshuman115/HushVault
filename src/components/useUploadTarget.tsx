@@ -1,4 +1,5 @@
 import React, { useCallback, useState } from 'react';
+import { Dialog } from './Dialog';
 import { Icon } from './Icon';
 import { SpaceIcon } from './SpaceIcon';
 import { ListRow } from './ListRow';
@@ -14,29 +15,22 @@ import { errorText } from '../domain/errorText';
 type Choice = { spaces: StorageSpace[]; start: (key: string | null) => void };
 
 /**
- * `chooseTarget(start)` calls `start(null)` at once unless two or more storage spaces are connected.
+ * `chooseTarget(start)` asks to connect a storage space when none is connected (Connect runs `openSpaces`),
+ * and calls `start(null)` at once unless two or more are connected.
  * Then `sheet` asks which one and calls `start` with its key, or with null for Automatic. Render `sheet` once.
- * `canUpload` is whether a space was connected at the last `refreshSpaces`; upload controls show only then.
  */
-export function useUploadTarget() {
+export function useUploadTarget(openSpaces: () => void) {
   const toast = useToast();
   const { colors } = useTheme();
   const [choice, setChoice] = useState<Choice | null>(null);
-  const [canUpload, setCanUpload] = useState(false);
-
-  const refreshSpaces = useCallback(
-    () =>
-      listSpaces()
-        .then(spaces => setCanUpload(spaces.length > 0))
-        .catch(() => undefined),
-    [],
-  );
+  const [connecting, setConnecting] = useState(false);
 
   const chooseTarget = useCallback(
     async (start: Choice['start']) => {
       try {
         const spaces = await listSpaces();
-        if (spaces.length < 2) start(null);
+        if (!spaces.length) setConnecting(true);
+        else if (spaces.length < 2) start(null);
         else setChoice({ spaces, start });
       } catch (error) {
         toast(errorText(error, 'Try again.'));
@@ -51,26 +45,40 @@ export function useUploadTarget() {
   }
 
   const sheet = (
-    <Sheet visible={choice !== null} onClose={() => setChoice(null)}>
-      <SheetTitle>Upload to</SheetTitle>
-      <ListRow
-        leading={
-          <Icon name="cloud" size={size.icon} color={colors.textMuted} />
-        }
-        title="Automatic"
-        secondary="Most free space"
-        onPress={() => pick(null)}
+    <>
+      <Dialog
+        visible={connecting}
+        title="Connect a storage space"
+        message="Upload sends encrypted copies to a Google Drive or Cloudflare R2 account."
+        confirmLabel="Connect"
+        cancelLabel="Not now"
+        onConfirm={() => {
+          setConnecting(false);
+          openSpaces();
+        }}
+        onClose={() => setConnecting(false)}
       />
-      {choice?.spaces.map(storageSpace => (
+      <Sheet visible={choice !== null} onClose={() => setChoice(null)}>
+        <SheetTitle>Upload to</SheetTitle>
         <ListRow
-          key={storageSpace.key}
-          leading={<SpaceIcon type={storageSpace.type} />}
-          title={storageSpace.label}
-          secondary={formatFree(storageSpace.freeBytes)}
-          onPress={() => pick(storageSpace.key)}
+          leading={
+            <Icon name="cloud" size={size.icon} color={colors.textMuted} />
+          }
+          title="Automatic"
+          secondary="Most free space"
+          onPress={() => pick(null)}
         />
-      ))}
-    </Sheet>
+        {choice?.spaces.map(storageSpace => (
+          <ListRow
+            key={storageSpace.key}
+            leading={<SpaceIcon type={storageSpace.type} />}
+            title={storageSpace.label}
+            secondary={formatFree(storageSpace.freeBytes)}
+            onPress={() => pick(storageSpace.key)}
+          />
+        ))}
+      </Sheet>
+    </>
   );
-  return { chooseTarget, sheet, canUpload, refreshSpaces };
+  return { chooseTarget, sheet };
 }

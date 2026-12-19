@@ -5,7 +5,8 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   BackHandler,
   FlatList,
@@ -110,6 +111,7 @@ import {
   saveGalleryView,
   savePreferences,
 } from '../platform/preferences';
+import type { RootStackParamList } from '../navigation/types';
 import { Colors, size, space, typography } from '../theme';
 import { errorText } from '../domain/errorText';
 
@@ -203,12 +205,11 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   const styles = useStyles(makeStyles);
   const toast = useToast();
   const runItemAction = useRunItemAction();
-  const {
-    chooseTarget,
-    sheet: uploadTargetSheet,
-    canUpload,
-    refreshSpaces,
-  } = useUploadTarget();
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const { chooseTarget, sheet: uploadTargetSheet } = useUploadTarget(() =>
+    navigation.navigate('StorageSpaces'),
+  );
   const [columns, setColumns] = useState<GalleryColumns>(
     () => currentPreferences().galleryColumns,
   );
@@ -292,12 +293,11 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
 
   useFocusEffect(
     useCallback(() => {
-      refreshSpaces();
       uploadStatus().then(next => {
         setUploadStatus(next);
         if (!next.running && uploadSummary(next)) showFinishedUpload(next);
       });
-    }, [showFinishedUpload, refreshSpaces]),
+    }, [showFinishedUpload]),
   );
 
   // The upload runs in a native job that outlives this screen, so progress is read from it.
@@ -626,10 +626,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     : undefined;
 
   const canUploadAll =
-    canUpload &&
-    !uploading &&
-    !selecting &&
-    scoped.some(item => item.state === 'onPhone');
+    !uploading && !selecting && scoped.some(item => item.state === 'onPhone');
 
   return (
     <View style={styles.root}>
@@ -657,11 +654,14 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
                   label="Upload all"
                   disabled={busy}
                   onPress={() =>
-                    runAction(
-                      'upload',
-                      scoped
-                        .filter(item => item.state === 'onPhone')
-                        .map(item => item.id),
+                    chooseTarget(key =>
+                      runAction(
+                        'upload',
+                        scoped
+                          .filter(item => item.state === 'onPhone')
+                          .map(item => item.id),
+                        key,
+                      ),
                     )
                   }
                 />
@@ -797,7 +797,6 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
       {selecting ? (
         <ActionBar
           enabled={enabled}
-          canUpload={canUpload}
           inFolder={folder !== null}
           busy={busy}
           onAction={requestAction}

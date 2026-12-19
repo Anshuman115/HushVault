@@ -77,6 +77,7 @@ async function renderViewer(
   folderId: string | null = null,
 ) {
   const goBack = jest.fn();
+  const navigate = jest.fn();
   await act(async () => {
     await loadLibrary();
   });
@@ -84,7 +85,7 @@ async function renderViewer(
     <ToastProvider>
       <MediaDetailScreen
         route={{ params: { id, ids, folderId } } as never}
-        navigation={{ goBack } as never}
+        navigation={{ goBack, navigate } as never}
       />
     </ToastProvider>,
   );
@@ -95,7 +96,7 @@ async function renderViewer(
     });
   });
   await settle();
-  return { goBack, unmount };
+  return { goBack, navigate, unmount };
 }
 
 async function press(label: string) {
@@ -443,7 +444,6 @@ describe('actions', () => {
   });
 
   test('the More sheet lists only the actions that apply to the item', async () => {
-    cloud.seedSpace({ label: 'me' });
     seedItem({ id: 'p', name: 'p.jpg' });
     seedItem({ id: 'u', name: 'u.jpg', ...uploaded });
     seedItem({
@@ -525,14 +525,17 @@ describe('actions', () => {
     expect(screen.getByText('Uploading 1 item')).toBeTruthy();
   });
 
-  test('without a connected storage space there is no Upload', async () => {
+  test('without a connected storage space Upload asks to connect one and Connect opens Storage spaces', async () => {
     seedItem({ id: 'p', name: 'p.jpg' });
-    await renderViewer('p', ['p']);
+    const { navigate } = await renderViewer('p', ['p']);
 
     await press('More');
+    await pressText('Upload');
 
-    expect(screen.queryByText('Upload')).toBeNull();
-    expect(screen.getByText('Delete')).toBeTruthy();
+    expect(screen.getByText('Connect a storage space')).toBeTruthy();
+    expect((await cloud.uploadStatus()).running).toBe(false);
+    await pressText('Connect');
+    expect(navigate).toHaveBeenCalledWith('StorageSpaces');
   });
 
   test('an item in the running upload offers only Cancel upload', async () => {

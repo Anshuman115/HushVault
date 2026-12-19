@@ -81,7 +81,9 @@ jest.mock('react-native-fs', () => ({
 }));
 
 const listeners: Record<string, Array<() => void>> = { focus: [], blur: [] };
+const navigate = jest.fn();
 const navigation = {
+  navigate,
   isFocused: () => true,
   addListener: (event: string, listener: () => void) => {
     listeners[event].push(listener);
@@ -996,7 +998,6 @@ describe('selection', () => {
   });
 
   test('the bar offers only actions that apply to something selected', async () => {
-    cloud.seedSpace({ label: 'me@example.com' });
     seedItem({ id: 'up', name: 'up.jpg', ...connected });
     await renderGallery();
 
@@ -1023,7 +1024,6 @@ describe('selection', () => {
   });
 
   test('the bar shows the four primary actions and More, which lists the folder actions and Export', async () => {
-    cloud.seedSpace({ label: 'me@example.com' });
     await renderGallery();
     await longPress('Photo: p1.jpg');
 
@@ -1382,22 +1382,19 @@ describe('upload', () => {
     expect(screen.queryByLabelText('Upload all')).toBeNull();
   });
 
-  test('with no storage space connected nothing offers Upload', async () => {
+  test('with no storage space connected Upload all and Upload ask to connect one', async () => {
     await renderGallery();
 
-    expect(screen.queryByLabelText('Upload all')).toBeNull();
+    await press('Upload all');
+    expect(screen.getByText('Connect a storage space')).toBeTruthy();
+    await pressText('Not now');
     await longPress('Photo: a.jpg');
-    expect(screen.queryByLabelText('Upload')).toBeNull();
-    expect(screen.getByLabelText('Delete')).toBeTruthy();
-  });
+    await press('Upload');
+    expect(screen.getByText('Connect a storage space')).toBeTruthy();
+    expect((await cloud.uploadStatus()).running).toBe(false);
 
-  test('with a storage space connected Upload all and Upload appear', async () => {
-    cloud.seedSpace({ label: 'me@example.com' });
-    await renderGallery();
-
-    expect(screen.getByLabelText('Upload all')).toBeTruthy();
-    await longPress('Photo: a.jpg');
-    expect(screen.getByLabelText('Upload')).toBeTruthy();
+    await pressText('Connect');
+    expect(navigate).toHaveBeenCalledWith('StorageSpaces');
   });
 
   test('selected items upload without a dialog and the others stay out', async () => {
