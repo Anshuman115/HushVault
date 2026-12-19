@@ -15,7 +15,7 @@ These parameters must be benchmarked on low-RAM target devices before release.
 
 ## Local isolation
 
-Media lives as plain files below `filesDir/library` in app-private storage, which other apps cannot read on a normal device. The folder holds `media/`, `thumbs/`, `tmp/` and `catalog.json`. Files are named by random ids. Android file-based encryption protects them at rest until the phone is first unlocked after boot. `android:allowBackup="false"` keeps them out of Android backups. The app lock gates access inside the app only: it does not stop a rooted device or malware from reading the files.
+Media lives as plain files below `filesDir/library` in app-private storage, which other apps cannot read on a normal device. The folder holds `media/`, `thumbs/`, `tmp/`, `catalog.json` and the `taken-at-checked` marker. Files are named by random ids. Android file-based encryption protects them at rest until the phone is first unlocked after boot. `android:allowBackup="false"` keeps them out of Android backups. The app lock gates access inside the app only: it does not stop a rooted device or malware from reading the files. Cached PDF page images are plain content in the app cache `pdf/` folder, deleted when the viewer closes and when the module starts.
 
 `FLAG_SECURE` is set on the Android activity. This helps prevent screenshots and recent-task previews. It is not a guarantee against a compromised operating system or cameras pointed at the screen.
 
