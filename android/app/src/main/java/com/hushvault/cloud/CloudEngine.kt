@@ -163,14 +163,11 @@ class CloudEngine(
   }
 
   /**
-   * The space [spaceKey] was just connected: adds its items that are missing from the phone's catalog,
+   * The space [spaceKey] was just connected: adopts its catalog like [open] when it is not older than the phone's,
    * then writes the catalog to every connected space so the new one holds it too.
    */
   fun attach(spaceKey: String) {
-    val remote = newestCatalog(listOf(spaces.first { it.info.key == spaceKey }))
-    if (remote != null) {
-      library.mergeCatalog(remote.copy(spaces = emptyList(), items = remote.items.filter { it.spaceKey == spaceKey }))
-    }
+    newestCatalog(listOf(spaces.first { it.info.key == spaceKey }))?.let(library::mergeCatalog)
     writeCatalog(library.state().items)
   }
 
@@ -238,21 +235,22 @@ class CloudEngine(
       val cloud = chunk.mapNotNull { (id, space) -> space?.let { id to it } }
       if (cloud.isNotEmpty()) republish.value
       val failures = deleteRemote(cloud)
-      val fromCloud = cloud.map { it.first }.filter { it !in failures }.toSet()
-      if (fromCloud.isNotEmpty()) {
-        remaining = if (deleteLocal) remaining.filter { it.id !in fromCloud } else remaining.map { if (it.id in fromCloud) it.copy(spaceKey = null) else it }
-        writeCatalog(remaining)
-      }
       val removed = ArrayList<String>()
       for ((id, _) in chunk) {
         val reason = failures[id]
         if (reason != null) failed += RemovalFailure(id, reason) else removed += id
       }
+      // Local deletion comes before the publish: a failed publish is repaired later, but an item whose cloud copy is gone must not stay behind.
       if (deleteLocal && removed.isNotEmpty()) {
         removed.forEach { File(tempDir, "$it.enc").delete() }
         library.deleteItems(removed)
       }
       done += removed
+      val fromCloud = cloud.map { it.first }.filter { it !in failures }.toSet()
+      if (fromCloud.isNotEmpty()) {
+        remaining = if (deleteLocal) remaining.filter { it.id !in fromCloud } else remaining.map { if (it.id in fromCloud) it.copy(spaceKey = null) else it }
+        writeCatalog(remaining)
+      }
       onProgress(handled(), distinct.size)
     }
     return RemovalResult(done, skipped, failed, cancelled)

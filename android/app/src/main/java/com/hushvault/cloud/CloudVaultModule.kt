@@ -88,6 +88,14 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
     // Not queued: the session must change in the order JS asked, even while a download holds the executor.
     settle(promise) {
       CloudSession.replace(session(vaultKeyBase64, vaultConfigJson))
+      // A publish that failed or was cut short last session is repaired at every unlock.
+      executor.execute {
+        try {
+          republishStale()
+        } catch (_: Exception) {
+          // Offline now; the next unlock or catalog edit tries again.
+        }
+      }
       null
     }
   }
@@ -147,11 +155,15 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
   @ReactMethod
   fun publishCatalog(promise: Promise) {
     run(promise) {
-      val session = unlockedSession()
-      if (!UploadState.status.running && SpaceStore.of(reactApplicationContext).list().isNotEmpty()) {
-        session.sharedEngine(reactApplicationContext).republishIfStale()
-      }
+      republishStale()
       null
+    }
+  }
+
+  private fun republishStale() {
+    val session = unlockedSession()
+    if (!UploadState.status.running && SpaceStore.of(reactApplicationContext).list().isNotEmpty()) {
+      session.sharedEngine(reactApplicationContext).republishIfStale()
     }
   }
 

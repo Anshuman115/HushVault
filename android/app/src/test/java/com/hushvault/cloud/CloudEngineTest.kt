@@ -675,28 +675,76 @@ class CloudEngineTest {
     assertEquals(6, catalog(driveB).getLong("rev"))
   }
 
+  // Every write to the catalog fails: an update by id, or the create when the file does not exist yet.
+  private fun failCatalogWrites(drive: FakeDrive) {
+    drive.fail = { request, body -> request.method == "PATCH" || String(body, Charsets.ISO_8859_1).contains("\"name\":\"catalog.enc\"") }
+  }
+
   @Test
-  fun attachingASpaceMergesOnlyItsOwnItemsThatTheCatalogLacks() {
-    library.addItem(itemId("one"), "one.jpg", bytes(100), declaredSize = 12 * MIB)
-    library.addItem(itemId("two"), "two.jpg", bytes(100), declaredSize = 12 * MIB)
+  fun attachingASpaceWithANewerCatalogAdoptsItWhole() {
+    library.addItem(itemId("one"), "one.jpg", bytes(100))
     run(engineAB())
-    library.addItem(itemId("three"), "three.jpg", bytes(100))
-    run(engine(space(driveB, "b")))
+    library.addItem(itemId("two"), "two.jpg", bytes(100))
+    // Item two lands on b, and the catalog that lists it reaches a but not b.
+    failCatalogWrites(driveB)
+    assertThrows(IOException::class.java) { engineAB().upload(setOf(itemId("two")), { false }, { _, _, _ -> }, "gdrive:b") }
+    driveB.fail = { _, _ -> false }
+    val phone = newPhone()
+    phoneEngine(phone, space(driveB, "b")).open()
+    assertEquals(listOf(itemId("one")), phone.items.map { it.id })
+
+    phoneEngine(phone, space(driveA, "a"), space(driveB, "b")).attach("gdrive:a")
+
+    assertEquals(listOf(itemId("one"), itemId("two")), phone.items.map { it.id })
+    for (drive in listOf(driveA, driveB)) assertEquals(2, catalog(drive).getJSONArray("items").length())
+  }
+
+  @Test
+  fun anUploadWhoseCatalogPublishFailedIsPublishedByTheNextSession() {
+    library.addItem(itemId("a"), "a.jpg", bytes(100))
+    failCatalogWrites(driveA)
+    assertThrows(IOException::class.java) { run(engine(space(driveA, "a"))) }
+    assertNull(driveA.file(VAULT, "catalog.enc"))
+    driveA.fail = { _, _ -> false }
+
+    // A new session builds a new engine and republishes.
+    engine(space(driveA, "a")).republishIfStale()
+
     val phone = newPhone()
     phoneEngine(phone, space(driveA, "a")).open()
-    // The phone removed item one, which lives on space a; b's newer catalog still lists it.
-    phone.deleteItems(listOf(itemId("one")))
+    assertEquals(listOf(itemId("a")), phone.items.map { it.id })
+  }
 
-    phoneEngine(phone, space(driveA, "a"), space(driveB, "b")).attach("gdrive:b")
+  @Test
+  fun anEditWhosePublishFailedIsPublishedByTheNextSession() {
+    library.addItem(itemId("a"), "a.jpg", bytes(100))
+    run(engine(space(driveA, "a")))
+    library.items[0] = library.items[0].copy(favourite = true)
+    library.rev += 1
+    failCatalogWrites(driveA)
+    assertThrows(IOException::class.java) { engine(space(driveA, "a")).republishIfStale() }
+    assertFalse(catalog(driveA).getJSONArray("items").getJSONObject(0).getBoolean("favourite"))
+    driveA.fail = { _, _ -> false }
 
-    assertEquals(listOf(itemId("two"), itemId("three")), phone.items.map { it.id })
-    assertEquals("gdrive:b", phone.items.last().spaceKey)
-    assertFalse(phone.mediaFile(itemId("three")).exists())
-    assertEquals(3, phone.rev)
-    for (drive in listOf(driveA, driveB)) {
-      assertEquals(3, catalog(drive).getLong("rev"))
-      assertEquals(2, catalog(drive).getJSONArray("items").length())
-    }
+    engine(space(driveA, "a")).republishIfStale()
+
+    assertTrue(catalog(driveA).getJSONArray("items").getJSONObject(0).getBoolean("favourite"))
+  }
+
+  @Test
+  fun deleteFromBothLeavesNoGhostWhenThePublishFails() {
+    library.addItem(itemId("a"), "a.jpg", bytes(100))
+    run(engine(space(driveA, "a")))
+    library.mediaFile(itemId("a")).delete()
+    failCatalogWrites(driveA)
+
+    assertThrows(IOException::class.java) { engine(space(driveA, "a")).deleteFromBoth(listOf(itemId("a"))) }
+
+    assertTrue(library.items.isEmpty())
+    assertFalse(uploadedTo(driveA, itemId("a")))
+    driveA.fail = { _, _ -> false }
+    engine(space(driveA, "a")).republishIfStale()
+    assertEquals(0, catalog(driveA).getJSONArray("items").length())
   }
 
   @Test
