@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppState } from 'react-native';
 import { version } from '../../package.json';
 import { ListRow } from '../components/ListRow';
 import { ListSection } from '../components/ListSection';
@@ -64,13 +65,27 @@ export function SettingsScreen({
   }, []);
 
   useEffect(() => {
-    biometricsAreSupported()
-      .then(setBiometricAvailable)
-      .catch(() => setBiometricAvailable(false));
     biometricUnlockIsEnabled()
       .then(setBiometric)
       .catch(() => setBiometric(false));
   }, []);
+
+  // A fingerprint can be enrolled in the phone settings while this screen stays open.
+  useEffect(() => {
+    const check = () =>
+      biometricsAreSupported()
+        .then(setBiometricAvailable)
+        .catch(() => setBiometricAvailable(false));
+    check();
+    const unsubscribe = navigation.addListener('focus', check);
+    const appState = AppState.addEventListener('change', state => {
+      if (state === 'active') check();
+    });
+    return () => {
+      unsubscribe();
+      appState.remove();
+    };
+  }, [navigation]);
 
   // Storage spaces can change on the screen this one opens.
   useEffect(() => {

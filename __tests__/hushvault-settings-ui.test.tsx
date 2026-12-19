@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AppState, AppStateStatus } from 'react-native';
 import {
   act,
   fireEvent,
@@ -261,6 +262,28 @@ test('fingerprint unlock is disabled with a hint when the phone has no fingerpri
   expect(
     screen.getByRole('switch', { name: 'Fingerprint unlock' }),
   ).toBeDisabled();
+});
+
+test('fingerprint unlock becomes available when the app returns after enrolling a fingerprint', async () => {
+  let notify: (state: AppStateStatus) => void = () => {};
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_, handler) => {
+    notify = handler as (state: AppStateStatus) => void;
+    return { remove: jest.fn() };
+  });
+  await renderSettings();
+  expect(
+    screen.getByRole('switch', { name: 'Fingerprint unlock' }),
+  ).toBeDisabled();
+
+  jest.mocked(biometricsAreSupported).mockResolvedValueOnce(true);
+  await act(async () => notify('active'));
+
+  expect(
+    screen.getByRole('switch', { name: 'Fingerprint unlock' }),
+  ).toBeEnabled();
+  expect(
+    screen.queryByText('Set up a fingerprint in phone settings'),
+  ).toBeNull();
 });
 
 test('fingerprint unlock starts on when a key is stored and the hardware supports it', async () => {

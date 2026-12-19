@@ -39,8 +39,8 @@ describe('sortItems', () => {
       'c',
     ]);
     expect(sortItems(items, 'date-desc').map(item => item.id)).toEqual([
-      'b',
       'c',
+      'b',
       'a',
     ]);
   });
@@ -81,6 +81,22 @@ describe('sortItems', () => {
       'b',
       'a',
       'c',
+    ]);
+  });
+
+  test('breaks date ties by name, reversing with the direction', () => {
+    const day = '2023-01-05T00:00:00.000Z';
+    const tied = [
+      { ...items[0], id: 'r', name: 'IMG-20230105-WA0002.jpg', takenAt: day },
+      { ...items[1], id: 's', name: 'IMG-20230105-WA0001.jpg', takenAt: day },
+    ];
+    expect(sortItems(tied, 'date-asc').map(item => item.id)).toEqual([
+      's',
+      'r',
+    ]);
+    expect(sortItems(tied, 'date-desc').map(item => item.id)).toEqual([
+      'r',
+      's',
     ]);
   });
 

@@ -59,7 +59,9 @@ export function sortItems<T extends GalleryItem>(
           (order.get(left.item.id) ?? Number.MAX_SAFE_INTEGER) -
           (order.get(right.item.id) ?? Number.MAX_SAFE_INTEGER);
       } else if (mode.startsWith('date-')) {
-        comparison = compareDates(left.item.takenAt, right.item.takenAt);
+        comparison =
+          compareDates(left.item.takenAt, right.item.takenAt) ||
+          compareText(left.item.name, right.item.name);
       } else if (mode.startsWith('name-')) {
         comparison = compareText(left.item.name, right.item.name);
       } else if (mode.startsWith('size-')) {

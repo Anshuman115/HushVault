@@ -165,7 +165,8 @@ export function seedItem(
     kind: 'photo',
     mimeType: 'image/jpeg',
     size: 1024,
-    takenAt: '2024-01-01T00:00:00.000Z',
+    // Each item is one second older than the one seeded before, so Newest first lists them in seeded order.
+    takenAt: new Date(Date.UTC(2024, 0, 1) - items.length * 1000).toISOString(),
     fileUri: `file:///library/media/${partial.id}.jpg`,
     thumbUri: `file:///library/thumbs/${partial.id}.jpg`,
     state: 'onPhone',
