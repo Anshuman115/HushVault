@@ -4,8 +4,8 @@ import { Icon, IconName } from './Icon';
 import { media } from '../theme';
 
 export const MARKS = {
-  onPhone: { icon: 'phone', label: 'On this phone' },
-  uploaded: { icon: 'cloudCheck', label: 'On phone and in cloud' },
+  onPhone: { icon: 'phone', label: 'Phone only' },
+  uploaded: { icon: 'cloudCheck', label: 'Phone and cloud' },
   cloudOnly: { icon: 'cloud', label: 'Cloud only' },
   uploading: { icon: 'upload', label: 'Uploading' },
   waiting: { icon: 'clock', label: 'Waiting' },

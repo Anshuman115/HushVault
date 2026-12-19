@@ -3,7 +3,7 @@ package com.hushvault.library
 import android.content.Intent
 import android.net.Uri
 
-/** The photos and videos other apps shared to HushVault, kept until JS takes them after the vault is unlocked. */
+/** The photos, videos and PDFs other apps shared to HushVault, kept until JS takes them after the vault is unlocked. */
 object SharedMedia {
   private val pending = mutableListOf<String>()
 

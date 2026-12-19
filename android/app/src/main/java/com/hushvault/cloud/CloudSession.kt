@@ -55,7 +55,7 @@ fun CloudSession.Session.engine(context: Context) = CloudEngine(
 
 /**
  * [runIds] are the item ids of the active or last run in upload order; [sentIds] are those already uploaded;
- * [currentId] is the item being sent with its encrypted [itemSentBytes] of [itemTotalBytes]. [noRoom] holds item names.
+ * [currentIds] are the items being sent, each with its encrypted bytes sent and total in [itemProgress]. [noRoom] holds item names.
  * [error] is set when the run failed or could not start.
  */
 data class UploadStatus(
@@ -66,14 +66,13 @@ data class UploadStatus(
   val totalBytes: Long = 0,
   val runIds: List<String> = emptyList(),
   val sentIds: List<String> = emptyList(),
-  val currentId: String? = null,
-  val itemSentBytes: Long = 0,
-  val itemTotalBytes: Long = 0,
+  val currentIds: List<String> = emptyList(),
+  val itemProgress: Map<String, Pair<Long, Long>> = emptyMap(),
   val noRoom: List<String> = emptyList(),
   val stopped: Boolean = false,
   val error: String? = null,
 ) {
-  fun finished() = copy(running = false, currentId = null, itemSentBytes = 0, itemTotalBytes = 0)
+  fun finished() = copy(running = false, currentIds = emptyList(), itemProgress = emptyMap())
 }
 
 /** Shared by the React module, the upload job and the notification's Cancel action, which all run in this process. */

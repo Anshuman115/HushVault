@@ -16,15 +16,15 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.net.UnknownHostException
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Base64
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** Cloudflare counts a gigabyte as 10^9 bytes. */
-const val R2_DEFAULT_LIMIT_BYTES = 10_000_000_000L
-
 private const val PART_BYTES = 8 * 1024 * 1024
+private const val DELETE_BATCH = 1000 // DeleteObjects takes at most 1000 keys.
 private const val UNSIGNED_PAYLOAD = "UNSIGNED-PAYLOAD"
 private const val ROOT = "HushVault/"
 private val BINARY = "application/octet-stream".toMediaType()
@@ -108,7 +108,7 @@ class R2Space(
     return maxOf(0, credential.limitBytes - used)
   }
 
-  override fun put(path: String, file: File, resume: UploadSession?, onProgress: (UploadSession) -> Unit) {
+  override fun put(path: String, file: File, resume: UploadSession?, isNew: Boolean, onProgress: (UploadSession) -> Unit) {
     val key = objectKey(path)
     val total = file.length()
     if (total <= PART_BYTES) {
@@ -146,9 +146,17 @@ class R2Space(
     }
   }
 
-  // S3 answers 204 for a missing key; a 404 means the same.
-  override fun delete(path: String) {
-    call("DELETE", objectKey(path)).use { if (it.code != 404) check(it) }
+  // S3 reports a missing key as deleted. A request that fails as a whole fails every path in it.
+  override fun delete(paths: List<String>): Map<String, IOException> {
+    val failures = LinkedHashMap<String, IOException>()
+    for (batch in paths.chunked(DELETE_BATCH)) {
+      try {
+        failures += deleteBatch(batch)
+      } catch (e: IOException) {
+        batch.forEach { failures[it] = e }
+      }
+    }
+    return failures
   }
 
   // An overwritten object leaves no earlier version in R2 unless bucket versioning is on, and HushVault never turns it on.
@@ -160,6 +168,21 @@ class R2Space(
       .map { it.text("Prefix").removePrefix(ROOT).removeSuffix("/") }
 
   private fun objectKey(path: String) = "$ROOT$vaultId/$path"
+
+  /** One DeleteObjects request; S3 insists on a Content-MD5 of the body. Returns the paths the answer lists as errors. */
+  private fun deleteBatch(paths: List<String>): Map<String, IOException> {
+    val byKey = paths.associateBy(::objectKey)
+    val objects = byKey.keys.joinToString("") { "<Object><Key>$it</Key></Object>" }
+    val body = "<Delete><Quiet>true</Quiet>$objects</Delete>".toByteArray()
+    val md5 = Base64.getEncoder().encodeToString(MessageDigest.getInstance("MD5").digest(body))
+    val answer = call("POST", null, listOf("delete" to ""), body.toRequestBody(XML), mapOf("content-md5" to md5)).use {
+      check(it)
+      xml(it)
+    }
+    return answer.records("Error").associate {
+      byKey.getValue(it.text("Key")) to IOException("R2 could not delete the object (${it.text("Code")}: ${it.text("Message")})")
+    }
+  }
 
   private fun startUpload(key: String): String =
     call("POST", key, listOf("uploads" to ""), ByteArray(0).toRequestBody()).use {
@@ -190,12 +213,19 @@ class R2Space(
     return pages
   }
 
-  private fun call(method: String, key: String?, query: List<Pair<String, String>> = emptyList(), body: RequestBody? = null): Response {
+  /** [extraHeaders] have lowercase names and are signed with the request. */
+  private fun call(
+    method: String,
+    key: String?,
+    query: List<Pair<String, String>> = emptyList(),
+    body: RequestBody? = null,
+    extraHeaders: Map<String, String> = emptyMap(),
+  ): Response {
     val url = endpoint.newBuilder().addPathSegment(credential.bucket).apply {
       key?.let { addPathSegments(it) }
       query.forEach { (name, value) -> addRfc3986Query(name, value) }
     }.build()
-    val headers = mapOf("x-amz-content-sha256" to UNSIGNED_PAYLOAD, "x-amz-date" to AMZ_DATE.format(Instant.now()))
+    val headers = extraHeaders + mapOf("x-amz-content-sha256" to UNSIGNED_PAYLOAD, "x-amz-date" to AMZ_DATE.format(Instant.now()))
     val request = Request.Builder().url(url).method(method, body).apply {
       headers.forEach { (name, value) -> header(name, value) }
       header("Authorization", signer.authorization(method, url, headers, UNSIGNED_PAYLOAD))
@@ -213,9 +243,7 @@ class R2Space(
   }
 
   private fun xml(response: Response): Element =
-    DocumentBuilderFactory.newInstance()
-      .apply { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-      .newDocumentBuilder().parse(response.body!!.byteStream()).documentElement
+    DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(response.body!!.byteStream()).documentElement
 
   private fun Element.records(tag: String): List<Element> = getElementsByTagName(tag).let { nodes -> List(nodes.length) { nodes.item(it) as Element } }
 

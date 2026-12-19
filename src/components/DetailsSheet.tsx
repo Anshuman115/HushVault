@@ -16,8 +16,8 @@ type Props = {
 };
 
 const STATE_LABELS = {
-  onPhone: 'On phone',
-  uploaded: 'Uploaded',
+  onPhone: 'Phone only',
+  uploaded: 'Phone and cloud',
   cloudOnly: 'Cloud only',
 };
 

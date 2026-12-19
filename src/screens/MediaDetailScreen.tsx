@@ -5,19 +5,20 @@ import {
   Image,
   StatusBar,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import Video from 'react-native-video';
+import { CantPreviewPage } from '../components/CantPreviewPage';
 import { CloudOnlyPage } from '../components/CloudOnlyPage';
 import { DetailsSheet } from '../components/DetailsSheet';
 import { Dialog } from '../components/Dialog';
 import { FolderNameDialog } from '../components/FolderNameDialog';
-import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
 import { ListRow } from '../components/ListRow';
+import { PdfPage } from '../components/PdfPage';
+import { PhotoPage } from '../components/PhotoPage';
 import { Sheet } from '../components/Sheet';
 import { MARKS } from '../components/StatusMark';
 import { useToast } from '../components/Toast';
@@ -25,14 +26,17 @@ import { useAddToFolder } from '../components/useAddToFolder';
 import { useLocked } from '../components/useLocked';
 import { useRunItemAction } from '../components/useRunItemAction';
 import { useUploadTarget } from '../components/useUploadTarget';
-import { ZoomableImage } from '../components/ZoomableImage';
 import { markActivity } from '../domain/activity';
 import { availableActions, confirmation } from '../domain/itemActions';
+import { viewerPage } from '../domain/viewerPage';
 import type { RootStackParamList } from '../navigation/types';
-import { UploadStatus, uploadStatus } from '../platform/cloudVault';
+import { uploadStatus } from '../platform/cloudVault';
 import {
-  LibraryItem,
-  listLibrary,
+  setUploadStatus,
+  useUploadStatus,
+} from '../platform/uploadStatusStore';
+import { useLibraryById } from '../platform/libraryStore';
+import {
   renameItem,
   rotateItem,
   setFavourite,
@@ -40,7 +44,7 @@ import {
 } from '../platform/localLibrary';
 import { loadPreferences, savePreferences } from '../platform/preferences';
 import type { RunnableAction } from '../platform/runItemAction';
-import { media, size, space, typography } from '../theme';
+import { media, size, space } from '../theme';
 import { errorText } from '../domain/errorText';
 
 // Insertion order is the order of the menu.
@@ -50,7 +54,7 @@ const ACTION_LABELS: Record<RunnableAction, string> = {
   removeFromPhone: 'Remove from phone',
   removeFromCloud: 'Remove from cloud',
   exportToPhone: 'Export to phone',
-  deleteFromBoth: 'Delete from both',
+  deleteFromBoth: 'Delete',
 };
 const actions = Object.keys(ACTION_LABELS) as RunnableAction[];
 
@@ -61,20 +65,24 @@ export function MediaDetailScreen({
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const runItemAction = useRunItemAction();
-  const { chooseTarget, sheet: uploadTargetSheet } = useUploadTarget();
+  const { chooseTarget, sheet: uploadTargetSheet } = useUploadTarget(() =>
+    navigation.navigate('StorageSpaces'),
+  );
   const list = useRef<FlatList<string>>(null);
   const first = useRef(route.params.ids.indexOf(route.params.id));
   const [ids, setIds] = useState(route.params.ids);
   const [index, setIndex] = useState(first.current);
-  const [loaded, setLoaded] = useState<{
-    items: Map<string, LibraryItem>;
-    upload: UploadStatus;
-  } | null>(null);
+  const byId = useLibraryById();
+  const uploadActive = useUploadStatus(
+    ({ status }) => status?.running ?? false,
+  );
   const [viewport, setViewport] = useState<{
     width: number;
     height: number;
   } | null>(null);
   const [zoomedId, setZoomedId] = useState<string | null>(null);
+  // Items that failed to load show the "can't preview" page instead.
+  const [failedIds, setFailedIds] = useState<string[]>([]);
   const [barVisible, setBarVisible] = useState(true);
   const [sheet, setSheet] = useState<'actions' | 'details' | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -82,42 +90,32 @@ export function MediaDetailScreen({
   const [busy, setBusy] = useState(false);
   const [muted, setMuted] = useState(false);
 
-  const refresh = useCallback(async () => {
-    const [library, status] = await Promise.all([
-      listLibrary(),
-      uploadStatus(),
-    ]);
-    setLoaded({
-      items: new Map(library.items.map(item => [item.id, item])),
-      upload: status,
-    });
-  }, []);
+  const refreshUpload = useCallback(
+    () => uploadStatus().then(setUploadStatus),
+    [],
+  );
 
   useEffect(() => {
-    refresh();
+    refreshUpload();
     loadPreferences().then(preferences => setMuted(preferences.muted));
-  }, [refresh]);
+  }, [refreshUpload]);
 
   const {
     chooseFolder,
     chooseMoveTarget,
     sheet: addToFolderSheet,
-  } = useAddToFolder(undefined, refresh);
+  } = useAddToFolder();
 
   const currentId = ids[index];
-  const current = loaded?.items.get(currentId);
-  const runState = {
-    active: Boolean(loaded?.upload.running),
-    inRun: Boolean(
-      loaded?.upload.running && loaded.upload.runIds.includes(currentId),
-    ),
-  };
+  const current = byId.get(currentId);
+  const inRun = useUploadStatus(state => state.runIds.has(currentId));
+  const runState = { active: uploadActive, inRun };
   const available = current ? availableActions(current, runState) : null;
 
-  // The sheets show what the library and the running upload say now.
-  async function openSheet(next: 'actions' | 'details') {
-    await refresh();
+  // The sheets open at once on the library as it is; the running upload's status follows.
+  function openSheet(next: 'actions' | 'details') {
     setSheet(next);
+    refreshUpload();
   }
 
   function leave(id: string) {
@@ -145,7 +143,7 @@ export function MediaDetailScreen({
     } catch (error) {
       toast(errorText(error, 'Try again.'));
     }
-    await refresh();
+    await refreshUpload();
     setBusy(false);
   }
 
@@ -155,7 +153,6 @@ export function MediaDetailScreen({
     } catch (error) {
       toast(errorText(error, 'Try again.'));
     }
-    await refresh();
   }
 
   async function rotate() {
@@ -164,8 +161,13 @@ export function MediaDetailScreen({
     } catch (error) {
       toast(errorText(error, 'Try again.'));
     }
-    await refresh();
   }
+
+  const markFailed = useCallback(
+    (id: string) =>
+      setFailedIds(failed => (failed.includes(id) ? failed : [...failed, id])),
+    [],
+  );
 
   function toggleMuted() {
     setMuted(!muted);
@@ -196,9 +198,10 @@ export function MediaDetailScreen({
     item: string;
     index: number;
   }) => {
-    const item = loaded?.items.get(id);
+    const item = byId.get(id);
     const { width, height } = viewport!;
     const active = position === index;
+    const page = item && viewerPage(item);
     return (
       <View style={{ width, height }}>
         {!item ? null : item.state === 'cloudOnly' ? (
@@ -207,20 +210,37 @@ export function MediaDetailScreen({
             active={active}
             width={width}
             height={height}
-            onDownloaded={refresh}
           />
-        ) : item.kind === 'photo' ? (
-          <ZoomableImage
-            uri={item.fileUri}
-            label={`Photo: ${item.name}`}
-            rotation={item.rotation}
+        ) : page === 'cantPreview' || failedIds.includes(id) ? (
+          <CantPreviewPage
+            name={item.name}
+            onDetails={() => openSheet('details')}
+            onExport={() => run('exportToPhone')}
+          />
+        ) : page === 'photo' ? (
+          <PhotoPage
+            item={item}
             width={width}
             height={height}
             onTap={() => setBarVisible(visible => !visible)}
             onZoomChange={zoomed => setZoomedId(zoomed ? id : null)}
+            onFail={markFailed}
+          />
+        ) : active && page === 'document' ? (
+          <PdfPage
+            item={item}
+            width={width}
+            height={height}
+            onTap={() => setBarVisible(visible => !visible)}
+            onZoomChange={zoomed => setZoomedId(zoomed ? id : null)}
+            onFail={markFailed}
           />
         ) : active ? (
-          <VideoPage uri={item.fileUri} muted={muted} />
+          <VideoPage
+            uri={item.fileUri}
+            muted={muted}
+            onError={() => markFailed(id)}
+          />
         ) : item.thumbUri ? (
           <Image
             source={{ uri: item.thumbUri }}
@@ -237,14 +257,14 @@ export function MediaDetailScreen({
       style={styles.root}
       onLayout={event => setViewport(event.nativeEvent.layout)}
     >
-      <StatusBar barStyle="light-content" backgroundColor={media.background} />
-      {viewport && loaded ? (
+      <StatusBar barStyle="light-content" />
+      {viewport ? (
         <FlatList
           ref={list}
           horizontal
           pagingEnabled
           data={ids}
-          extraData={[loaded, index]}
+          extraData={[byId, index, failedIds]}
           keyExtractor={id => id}
           renderItem={renderPage}
           getItemLayout={(_data, position) => ({
@@ -388,7 +408,6 @@ export function MediaDetailScreen({
             onSubmit={async name => {
               await renameItem(currentId, name);
               setRenaming(false);
-              await refresh();
             }}
             onClose={() => setRenaming(false)}
           />
@@ -396,7 +415,7 @@ export function MediaDetailScreen({
           {addToFolderSheet}
           <Dialog
             visible={confirmingDelete}
-            {...confirmation('deleteFromBoth', 1, '')}
+            {...confirmation('deleteFromBoth', 1, '', [current.state])}
             cancelLabel="Cancel"
             destructive
             onConfirm={() => {
@@ -411,21 +430,19 @@ export function MediaDetailScreen({
   );
 }
 
-function VideoPage({ uri, muted }: { uri: string; muted: boolean }) {
+function VideoPage({
+  uri,
+  muted,
+  onError,
+}: {
+  uri: string;
+  muted: boolean;
+  onError: () => void;
+}) {
   const locked = useLocked();
-  const [failed, setFailed] = useState(false);
   // The player's own pause button does not reach the `paused` prop, so it is mirrored here: the video
   // then stays paused after the app is left or the vault is locked, and plays on only if it was playing.
   const [paused, setPaused] = useState(false);
-  if (failed)
-    return (
-      <View style={styles.failed}>
-        <Icon name="video" size={44} color={media.foreground} />
-        <Text style={styles.failedText}>
-          This video could not be played on this device.
-        </Text>
-      </View>
-    );
   return (
     <Video
       source={{ uri }}
@@ -440,7 +457,7 @@ function VideoPage({ uri, muted }: { uri: string; muted: boolean }) {
           setPaused(!isPlaying);
       }}
       onProgress={markActivity}
-      onError={() => setFailed(true)}
+      onError={onError}
     />
   );
 }
@@ -459,16 +476,4 @@ const styles = StyleSheet.create({
   },
   spacer: { flex: 1 },
   actions: { paddingTop: space.lg },
-  failed: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.md,
-    padding: space.xl,
-  },
-  failedText: {
-    ...typography.body,
-    color: media.foreground,
-    textAlign: 'center',
-  },
 });

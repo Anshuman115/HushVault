@@ -3,6 +3,10 @@ package com.hushvault.cloud
 import java.io.File
 import java.io.IOException
 import java.util.Random
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.AEADBadTagException
 import kotlin.coroutines.cancellation.CancellationException
 import org.json.JSONObject
@@ -21,6 +25,56 @@ import org.junit.rules.TemporaryFolder
 
 private const val MIB = 1024L * 1024
 private const val VAULT = "vault-id"
+
+/** Notes which item uploads run at the same moment. With a [gate], every upload waits there until that many are in. */
+private class Probe(private val gate: CountDownLatch? = null, private val holdMs: Long = 0) {
+  private val running = ConcurrentHashMap.newKeySet<String>()
+
+  /** The ids running when each item's upload began, itself included. */
+  val seenAtStart = ConcurrentHashMap<String, Set<String>>()
+  val peak = AtomicInteger()
+
+  @Volatile var gateOpened = true
+
+  fun upload(id: String) {
+    running += id
+    seenAtStart[id] = running.toSet()
+    peak.accumulateAndGet(running.size) { a, b -> maxOf(a, b) }
+    try {
+      if (gate != null) {
+        gate.countDown()
+        if (!gate.await(5, TimeUnit.SECONDS)) gateOpened = false
+      }
+      Thread.sleep(holdMs)
+    } finally {
+      running -= id
+    }
+  }
+}
+
+/** An in-memory space that reports each item upload to [probe]. */
+private class ProbeSpace(override val info: SpaceInfo, private val free: Long, private val probe: Probe) : StorageSpace {
+  val stored = ConcurrentHashMap<String, ByteArray>()
+
+  override fun freeBytes() = free
+
+  override fun put(path: String, file: File, resume: UploadSession?, isNew: Boolean, onProgress: (UploadSession) -> Unit) {
+    if (path.startsWith("items/")) probe.upload(path.removePrefix("items/").removeSuffix(".enc"))
+    stored[path] = file.readBytes()
+  }
+
+  override fun get(path: String, file: File, onProgress: (received: Long) -> Unit) {
+    throw UnsupportedOperationException()
+  }
+
+  override fun delete(paths: List<String>): Map<String, IOException> = throw UnsupportedOperationException()
+
+  override fun deleteOlderVersions(path: String) {
+    throw UnsupportedOperationException()
+  }
+
+  override fun vaultIds(): List<String> = throw UnsupportedOperationException()
+}
 
 class CloudEngineTest {
   @get:Rule val tmp = TemporaryFolder()
@@ -252,7 +306,8 @@ class CloudEngineTest {
   @Test
   fun stoppedUploadResumesFromTheSavedOffsetAndNeverResendsTheItem() {
     val original = bytes(900_000)
-    library.addItem(itemId("a"), "a.jpg", original)
+    // A video uploads alone, so item b is not started while the video's slices go.
+    library.addItem(itemId("a"), "a.mp4", original, kind = "video")
     library.addItem(itemId("b"), "b.jpg", bytes(1000, 4))
     var sent = 0L
 
@@ -319,7 +374,7 @@ class CloudEngineTest {
     val result = engineAB().upload(setOf(itemId("c"), itemId("a")), { false }, { id, _, _ -> progress += id })
 
     assertEquals(listOf(itemId("a"), itemId("c")), result.uploaded)
-    assertEquals(listOf(itemId("a"), itemId("c")), progress.distinct())
+    assertEquals(setOf(itemId("a"), itemId("c")), progress.toSet())
     assertNull(spaceKeyOf(itemId("b")))
     assertFalse(uploadedTo(driveA, itemId("b")) || uploadedTo(driveB, itemId("b")))
     assertEquals(2, catalog(driveA).getJSONArray("items").length())
@@ -458,9 +513,9 @@ class CloudEngineTest {
     val id = itemId("a")
     library.addItem(id, "a.jpg", original, thumb = bytes(500, 9))
     var failed = false
-    // The encrypted thumbnail is 5 + 500 + 28 = 533 bytes.
+    // The media goes in a resumable session and the thumbnail, which fits one slice, in a multipart request.
     driveA.fail = { request, _ ->
-      val hit = !failed && request.method == "PUT" && request.getHeader("Content-Range")!!.endsWith("/533")
+      val hit = !failed && request.method == "POST" && request.requestUrl!!.queryParameter("uploadType") == "multipart"
       if (hit) failed = true
       hit
     }
@@ -620,28 +675,76 @@ class CloudEngineTest {
     assertEquals(6, catalog(driveB).getLong("rev"))
   }
 
+  // Every write to the catalog fails: an update by id, or the create when the file does not exist yet.
+  private fun failCatalogWrites(drive: FakeDrive) {
+    drive.fail = { request, body -> request.method == "PATCH" || String(body, Charsets.ISO_8859_1).contains("\"name\":\"catalog.enc\"") }
+  }
+
   @Test
-  fun attachingASpaceMergesOnlyItsOwnItemsThatTheCatalogLacks() {
-    library.addItem(itemId("one"), "one.jpg", bytes(100), declaredSize = 12 * MIB)
-    library.addItem(itemId("two"), "two.jpg", bytes(100), declaredSize = 12 * MIB)
+  fun attachingASpaceWithANewerCatalogAdoptsItWhole() {
+    library.addItem(itemId("one"), "one.jpg", bytes(100))
     run(engineAB())
-    library.addItem(itemId("three"), "three.jpg", bytes(100))
-    run(engine(space(driveB, "b")))
+    library.addItem(itemId("two"), "two.jpg", bytes(100))
+    // Item two lands on b, and the catalog that lists it reaches a but not b.
+    failCatalogWrites(driveB)
+    assertThrows(IOException::class.java) { engineAB().upload(setOf(itemId("two")), { false }, { _, _, _ -> }, "gdrive:b") }
+    driveB.fail = { _, _ -> false }
+    val phone = newPhone()
+    phoneEngine(phone, space(driveB, "b")).open()
+    assertEquals(listOf(itemId("one")), phone.items.map { it.id })
+
+    phoneEngine(phone, space(driveA, "a"), space(driveB, "b")).attach("gdrive:a")
+
+    assertEquals(listOf(itemId("one"), itemId("two")), phone.items.map { it.id })
+    for (drive in listOf(driveA, driveB)) assertEquals(2, catalog(drive).getJSONArray("items").length())
+  }
+
+  @Test
+  fun anUploadWhoseCatalogPublishFailedIsPublishedByTheNextSession() {
+    library.addItem(itemId("a"), "a.jpg", bytes(100))
+    failCatalogWrites(driveA)
+    assertThrows(IOException::class.java) { run(engine(space(driveA, "a"))) }
+    assertNull(driveA.file(VAULT, "catalog.enc"))
+    driveA.fail = { _, _ -> false }
+
+    // A new session builds a new engine and republishes.
+    engine(space(driveA, "a")).republishIfStale()
+
     val phone = newPhone()
     phoneEngine(phone, space(driveA, "a")).open()
-    // The phone removed item one, which lives on space a; b's newer catalog still lists it.
-    phone.deleteItem(itemId("one"))
+    assertEquals(listOf(itemId("a")), phone.items.map { it.id })
+  }
 
-    phoneEngine(phone, space(driveA, "a"), space(driveB, "b")).attach("gdrive:b")
+  @Test
+  fun anEditWhosePublishFailedIsPublishedByTheNextSession() {
+    library.addItem(itemId("a"), "a.jpg", bytes(100))
+    run(engine(space(driveA, "a")))
+    library.items[0] = library.items[0].copy(favourite = true)
+    library.rev += 1
+    failCatalogWrites(driveA)
+    assertThrows(IOException::class.java) { engine(space(driveA, "a")).republishIfStale() }
+    assertFalse(catalog(driveA).getJSONArray("items").getJSONObject(0).getBoolean("favourite"))
+    driveA.fail = { _, _ -> false }
 
-    assertEquals(listOf(itemId("two"), itemId("three")), phone.items.map { it.id })
-    assertEquals("gdrive:b", phone.items.last().spaceKey)
-    assertFalse(phone.mediaFile(itemId("three")).exists())
-    assertEquals(3, phone.rev)
-    for (drive in listOf(driveA, driveB)) {
-      assertEquals(3, catalog(drive).getLong("rev"))
-      assertEquals(2, catalog(drive).getJSONArray("items").length())
-    }
+    engine(space(driveA, "a")).republishIfStale()
+
+    assertTrue(catalog(driveA).getJSONArray("items").getJSONObject(0).getBoolean("favourite"))
+  }
+
+  @Test
+  fun deleteFromBothLeavesNoGhostWhenThePublishFails() {
+    library.addItem(itemId("a"), "a.jpg", bytes(100))
+    run(engine(space(driveA, "a")))
+    library.mediaFile(itemId("a")).delete()
+    failCatalogWrites(driveA)
+
+    assertThrows(IOException::class.java) { engine(space(driveA, "a")).deleteFromBoth(listOf(itemId("a"))) }
+
+    assertTrue(library.items.isEmpty())
+    assertFalse(uploadedTo(driveA, itemId("a")))
+    driveA.fail = { _, _ -> false }
+    engine(space(driveA, "a")).republishIfStale()
+    assertEquals(0, catalog(driveA).getJSONArray("items").length())
   }
 
   @Test
@@ -700,6 +803,25 @@ class CloudEngineTest {
     assertArrayEquals(thumb, phone.thumbFile(itemId("one")).readBytes())
     assertEquals(listOf("${itemId("one")}.thumb"), dir.list()!!.toList())
     assertTrue(phone.downloaded.isEmpty())
+  }
+
+  @Test
+  fun aThumbnailAlreadyOnThePhoneIsNotDownloadedAgain() {
+    val thumb = bytes(300, 5)
+    library.addItem(itemId("one"), "one.jpg", bytes(1000), thumb = thumb)
+    run(engineAB())
+    val dir = tmp.newFolder()
+    val phone = FakeLibrary(dir)
+    val engine = phoneEngine(phone, space(driveA, "a"))
+    engine.open()
+
+    engine.downloadThumbnail(itemId("one"))
+    val requests = driveA.requests.size
+
+    engine.downloadThumbnail(itemId("one"))
+
+    assertEquals(requests, driveA.requests.size)
+    assertArrayEquals(thumb, phone.thumbFile(itemId("one")).readBytes())
   }
 
   @Test
@@ -804,7 +926,7 @@ class CloudEngineTest {
     var edited = false
 
     run(engine(space(driveA, "a"))) { id ->
-      // The first item has been sent when the user adds it to a new folder.
+      // The user adds the first item to a new folder while it uploads.
       if (!edited && id == itemId("a")) {
         edited = true
         library.editFolders { it + folder("Trips", itemId("a")).copy(coverId = itemId("a")) }
@@ -859,9 +981,12 @@ class CloudEngineTest {
     val first = itemId("a")
     val second = itemId("b")
     library.addItem(first, "a.jpg", bytes(1000))
-    library.addItem(second, "b.jpg", bytes(2000))
-    // The encrypted second item is 5 + 2000 + 28 = 2033 bytes.
-    driveA.fail = { request, _ -> request.method == "PUT" && request.getHeader("Content-Range")!!.endsWith("/2033") }
+    // A video starts only once the photos before it are done, so the first item is in the cloud when the second fails.
+    library.addItem(second, "b.mp4", bytes(2000), kind = "video")
+    driveA.fail = { request, body ->
+      request.method == "POST" && request.requestUrl!!.queryParameter("uploadType") == "multipart" &&
+        String(body, Charsets.ISO_8859_1).contains("\"name\":\"$second.enc\"")
+    }
 
     assertThrows(IOException::class.java) { run(engine(space(driveA, "a"))) }
 
@@ -869,5 +994,148 @@ class CloudEngineTest {
     assertEquals("gdrive:a", spaceKeyOf(first))
     assertNull(spaceKeyOf(second))
     assertEquals(1, catalog(driveA).getJSONArray("items").length())
+  }
+
+  @Test
+  fun newPhotosSkipTheFileLookupAndEachFileGoesInOneMultipartRequest() {
+    val ids = listOf(itemId("a"), itemId("b"))
+    ids.forEach { library.addItem(it, "$it.jpg", bytes(1000), thumb = bytes(300, 5)) }
+
+    run(engine(space(driveA, "a")))
+
+    for (id in ids) {
+      val sent = driveA.requests.indices.filter { String(driveA.bodies[it], Charsets.ISO_8859_1).contains("\"name\":\"$id.enc\"") }
+      assertEquals(2, sent.size)
+      assertTrue(sent.all { driveA.requests[it].requestUrl!!.queryParameter("uploadType") == "multipart" })
+      assertTrue(driveA.requests.none { it.requestUrl!!.queryParameter("q")?.contains(id) == true })
+    }
+    assertTrue(driveA.sessionRequests().isEmpty())
+  }
+
+  @Test
+  fun photosUploadThreeAtATimeAndPlacementStillCountsEveryItemsBytes() {
+    val probe = Probe(gate = CountDownLatch(3))
+    val a = ProbeSpace(SpaceInfo("gdrive:a", "gdrive", "a"), 40 * MIB, probe)
+    val b = ProbeSpace(SpaceInfo("gdrive:b", "gdrive", "b"), 30 * MIB, probe)
+    val sizes = listOf("one" to 12 * MIB, "two" to 12 * MIB, "three" to 12 * MIB, "four" to MIB, "five" to MIB)
+    for ((name, size) in sizes) library.addItem(itemId(name), "$name.jpg", bytes(1000), declaredSize = size)
+
+    val result = engine(a, b).upload(library.items.map { it.id }.toSet(), { false }, { _, _, _ -> })
+
+    // Three uploads were in flight together, never a fourth, and the planned bytes decided each space as one at a time would.
+    assertTrue(probe.gateOpened)
+    assertEquals(3, probe.peak.get())
+    assertEquals(sizes.map { itemId(it.first) }, result.uploaded)
+    assertEquals(listOf("gdrive:a", "gdrive:b", "gdrive:a", "gdrive:b", "gdrive:b"), sizes.map { spaceKeyOf(itemId(it.first)) })
+    assertEquals(setOf("items/${itemId("one")}.enc", "items/${itemId("three")}.enc"), a.stored.keys.filter { it.startsWith("items/") }.toSet())
+    assertEquals(1, library.rev)
+    assertTrue(library.pending.isEmpty())
+  }
+
+  @Test
+  fun aVideoUploadsAloneAndNeverBesideAnotherVideo() {
+    val probe = Probe(holdMs = 30)
+    val space = ProbeSpace(SpaceInfo("gdrive:a", "gdrive", "a"), 100 * MIB, probe)
+    val videos = listOf(itemId("v1"), itemId("v2"))
+    library.addItem(itemId("p1"), "p1.jpg", bytes(100))
+    library.addItem(itemId("p2"), "p2.jpg", bytes(100))
+    library.addItem(videos[0], "v1.mp4", bytes(100), kind = "video")
+    library.addItem(videos[1], "v2.mp4", bytes(100), kind = "video")
+    library.addItem(itemId("p3"), "p3.jpg", bytes(100))
+    library.addItem(itemId("p4"), "p4.jpg", bytes(100))
+
+    val result = engine(space).upload(library.items.map { it.id }.toSet(), { false }, { _, _, _ -> })
+
+    assertEquals(6, result.uploaded.size)
+    assertEquals(6, probe.seenAtStart.size)
+    for ((id, seen) in probe.seenAtStart) {
+      if (id in videos) assertEquals(setOf(id), seen) else assertTrue(seen.none { it in videos })
+    }
+  }
+
+  @Test
+  fun cancelMidRunCataloguesTheFinishedItemsStartsNoMoreAndARerunSendsTheRest() {
+    val probe = Probe(gate = CountDownLatch(3))
+    val space = ProbeSpace(SpaceInfo("gdrive:a", "gdrive", "a"), 100 * MIB, probe)
+    val ids = (1..6).map { itemId("p$it") }
+    ids.forEach { library.addItem(it, "$it.jpg", bytes(500)) }
+    var stop = false
+
+    // The first three are in flight together; the first to finish asks for the stop.
+    val first = engine(space).upload(ids.toSet(), { stop }, { _, sent, total -> if (sent == total) stop = true })
+
+    assertTrue(probe.gateOpened)
+    assertTrue(first.stopped)
+    assertEquals(ids.take(3), first.uploaded)
+    assertEquals(1, library.rev)
+    assertEquals(ids.take(3), library.items.filter { it.spaceKey != null }.map { it.id })
+    assertEquals(ids.take(3).map { "items/$it.enc" }.toSet(), space.stored.keys.filter { it.startsWith("items/") }.toSet())
+    assertTrue(library.pending.isEmpty())
+    val catalog = JSONObject(String(CloudCrypto.decryptCatalog(key, VAULT, space.stored.getValue("catalog.enc"))))
+    assertEquals(3, catalog.getJSONArray("items").length())
+
+    val second = engine(space).upload(ids.toSet(), { false }, { _, _, _ -> })
+
+    assertFalse(second.stopped)
+    assertEquals(ids.drop(3), second.uploaded)
+    assertEquals(2, library.rev)
+    assertTrue(library.items.all { it.spaceKey == "gdrive:a" })
+  }
+
+  @Test
+  fun removingManyItemsOnDriveReportsEachOneAndKeepsTheMediaOfAnItemWhoseThumbnailStayed() {
+    val ids = (1..12).map { itemId("r$it") }
+    ids.forEach { library.addItem(it, "$it.jpg", bytes(100), thumb = bytes(50)) }
+    run(engine(space(driveA, "a")))
+    val badThumb = driveA.file(VAULT, "thumbs/${ids[2]}.enc")!!.id
+    val badMedia = driveA.file(VAULT, "items/${ids[7]}.enc")!!.id
+    driveA.fail = { request, _ -> request.method == "DELETE" && (request.path!!.endsWith("/$badThumb") || request.path!!.endsWith("/$badMedia")) }
+
+    val result = engine(space(driveA, "a")).removeFromCloud(ids)
+
+    val failedIds = listOf(ids[2], ids[7])
+    assertEquals(ids - failedIds.toSet(), result.done)
+    assertEquals(failedIds, result.failed.map { it.id })
+    assertTrue(result.failed.all { it.reason.isNotBlank() })
+    for (id in result.done) {
+      assertNull(driveA.file(VAULT, "items/$id.enc"))
+      assertNull(driveA.file(VAULT, "thumbs/$id.enc"))
+      assertNull(spaceKeyOf(id))
+    }
+    // The media of an item goes only once its thumbnail is gone.
+    assertNotNull(driveA.file(VAULT, "items/${ids[2]}.enc"))
+    assertNotNull(driveA.file(VAULT, "thumbs/${ids[2]}.enc"))
+    assertNotNull(driveA.file(VAULT, "items/${ids[7]}.enc"))
+    assertEquals("gdrive:a", spaceKeyOf(ids[2]))
+    assertEquals("gdrive:a", spaceKeyOf(ids[7]))
+    val listed = catalog(driveA).getJSONArray("items")
+    assertEquals(setOf(ids[2], ids[7]), (0 until listed.length()).map { listed.getJSONObject(it).getString("id") }.toSet())
+  }
+
+  @Test
+  fun cancelBeforeRemovalStartsChangesNothingAndReportsEveryItemCancelled() {
+    library.addItem(itemId("a"), "a.jpg", bytes(100), thumb = bytes(50))
+    run(engineAB())
+    val rev = library.rev
+
+    val result = engineAB().removeFromCloud(listOf(itemId("a"), itemId("missing")), { true })
+
+    assertEquals(RemovalResult(emptyList(), listOf(itemId("missing")), emptyList(), listOf(itemId("a"))), result)
+    assertNotNull(spaceKeyOf(itemId("a")))
+    assertTrue(listOf(driveA, driveB).any { uploadedTo(it, itemId("a")) })
+    assertEquals(rev, library.rev)
+  }
+
+  @Test
+  fun removalReportsSkippedItemsAsProgressFromTheStart() {
+    library.addItem(itemId("up"), "up.jpg", bytes(100))
+    run(engine(space(driveA, "a")))
+    library.addItem(itemId("onphone"), "p.jpg", bytes(100))
+    val progress = ArrayList<Pair<Int, Int>>()
+
+    val result = engine(space(driveA, "a")).removeFromCloud(listOf(itemId("onphone"), itemId("up"))) { done, total -> progress += done to total }
+
+    assertEquals(listOf(itemId("up")), result.done)
+    assertEquals(listOf(1 to 2, 2 to 2), progress)
   }
 }

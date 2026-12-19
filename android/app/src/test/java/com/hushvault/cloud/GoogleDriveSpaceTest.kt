@@ -2,7 +2,10 @@ package com.hushvault.cloud
 
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.util.Random
+import java.util.concurrent.atomic.AtomicInteger
+import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -26,10 +29,11 @@ class GoogleDriveSpaceTest {
 
   @After fun stop() = drive.server.shutdown()
 
-  private fun space() = GoogleDriveSpace(
+  private fun space(client: OkHttpClient = OkHttpClient()) = GoogleDriveSpace(
     SpaceInfo("gdrive:1", "gdrive", "me"),
     "vault",
     { "token" },
+    client,
     baseUrl = drive.baseUrl(),
     chunkSize = SLICE,
   )
@@ -92,14 +96,74 @@ class GoogleDriveSpaceTest {
   }
 
   @Test
-  fun deleteRemovesTheFileAndMissingPathsAreIgnored() {
+  fun deleteRemovesTheFilesAndMissingPathsAreIgnored() {
     val space = space()
     space.put("items/a.enc", fileOf(10))
-    space.delete("items/a.enc")
-    space.delete("items/a.enc")
-    space.delete("thumbs/never.enc")
+    assertEquals(emptyMap<String, IOException>(), space.delete(listOf("items/a.enc", "thumbs/never.enc")))
+    assertEquals(emptyMap<String, IOException>(), space.delete(listOf("items/a.enc")))
     assertEquals(null, drive.file("vault", "items/a.enc"))
     assertThrows(FileNotFoundException::class.java) { space.get("items/a.enc", tmp.newFile()) }
+  }
+
+  @Test
+  fun deleteRunsAtMostFourRequestsAtOnceAndNamesEachPathThatFailed() {
+    val inFlight = AtomicInteger()
+    val peak = AtomicInteger()
+    // The pause keeps every request open long enough for the others to overlap it.
+    val client = OkHttpClient.Builder().addInterceptor { chain ->
+      peak.accumulateAndGet(inFlight.incrementAndGet()) { a, b -> maxOf(a, b) }
+      try {
+        Thread.sleep(30)
+        chain.proceed(chain.request())
+      } finally {
+        inFlight.decrementAndGet()
+      }
+    }.build()
+    val space = space(client)
+    val paths = (1..12).map { "items/f$it.enc" }
+    paths.forEach { space.put(it, fileOf(10), isNew = true) }
+    val bad = drive.file("vault", "items/f5.enc")!!.id
+    drive.fail = { request, _ -> request.method == "DELETE" && request.path!!.endsWith("/$bad") }
+    peak.set(0)
+
+    val failures = space.delete(paths)
+
+    assertEquals(setOf("items/f5.enc"), failures.keys)
+    assertNotNull(failures.getValue("items/f5.enc").message)
+    assertTrue(peak.get() in 2..4)
+    for (path in paths - "items/f5.enc") assertEquals(null, drive.file("vault", path))
+    assertNotNull(drive.file("vault", "items/f5.enc"))
+  }
+
+  @Test
+  fun aNewFileIsOneMultipartRequestOnceTheFoldersAreCached() {
+    val space = space()
+    space.put("items/a.enc", fileOf(100), isNew = true)
+    space.put("thumbs/a.enc", fileOf(50), isNew = true)
+    val before = drive.requests.size
+    val media = fileOf(1000)
+    val thumb = fileOf(300)
+
+    space.put("items/b.enc", media, isNew = true)
+    space.put("thumbs/b.enc", thumb, isNew = true)
+
+    val sent = drive.requests.drop(before)
+    assertEquals(2, sent.size)
+    assertTrue(sent.all { it.method == "POST" && it.requestUrl!!.queryParameter("uploadType") == "multipart" })
+    assertTrue(sent.all { it.getHeader("Content-Type")!!.startsWith("multipart/related") })
+    assertArrayEquals(media.readBytes(), drive.file("vault", "items/b.enc")!!.bytes.toByteArray())
+    assertArrayEquals(thumb.readBytes(), drive.file("vault", "thumbs/b.enc")!!.bytes.toByteArray())
+  }
+
+  @Test
+  fun aNewFileLargerThanOneSliceStillUsesAResumableSession() {
+    val source = fileOf(SLICE + 1)
+
+    space().put("items/big.enc", source, isNew = true)
+
+    assertTrue(drive.multipartRequests().isEmpty())
+    assertEquals(2, drive.sessionRequests().size)
+    assertArrayEquals(source.readBytes(), drive.file("vault", "items/big.enc")!!.bytes.toByteArray())
   }
 
   @Test

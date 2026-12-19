@@ -3,15 +3,18 @@ export function importSummary({
   added,
   skipped,
   failed,
+  cancelled,
 }: {
   added: unknown[];
   skipped: number;
   failed: number;
+  cancelled: number;
 }) {
   return [
     `${added.length} added`,
     skipped && `${skipped} skipped`,
     failed && `${failed} could not be read`,
+    cancelled && `${cancelled} cancelled`,
   ]
     .filter(Boolean)
     .join(', ');

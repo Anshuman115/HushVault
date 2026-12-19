@@ -133,14 +133,30 @@ describe('wording', () => {
   });
 
   test('confirmations use singular wording for one item', () => {
-    expect(confirmation('deleteFromBoth', 1, '')).toMatchObject({
+    expect(confirmation('deleteFromBoth', 1, '', ['onPhone'])).toMatchObject({
       title: 'Delete this item?',
-      message:
-        'It is removed from this phone and the cloud. This cannot be undone.',
+      message: 'It is deleted from this phone. This cannot be undone.',
     });
     expect(
       confirmation('removeFromPhone', 3, '2 items are skipped.').title,
     ).toBe('Remove 3 items from this phone?');
+  });
+
+  test('Delete says where items are deleted from, by state', () => {
+    const message = (states: Parameters<typeof confirmation>[3]) =>
+      confirmation('deleteFromBoth', states!.length, '', states).message;
+    expect(message(['cloudOnly'])).toBe(
+      'It is deleted from the cloud space. This cannot be undone.',
+    );
+    expect(message(['uploaded'])).toBe(
+      'It is deleted from this phone and the cloud. This cannot be undone.',
+    );
+    expect(message(['onPhone', 'onPhone'])).toBe(
+      'They are deleted from this phone. This cannot be undone.',
+    );
+    expect(message(['onPhone', 'cloudOnly', 'uploaded'])).toBe(
+      'They are deleted from this phone and the cloud. This cannot be undone.',
+    );
   });
 
   test('a removal toast reports done, failed with reason, and skipped', () => {
@@ -150,6 +166,7 @@ describe('wording', () => {
         done: ['a', 'b', 'c'],
         skipped: [],
         failed: [],
+        cancelled: [],
       }),
     ).toBe('3 removed from phone');
     expect(
@@ -157,6 +174,7 @@ describe('wording', () => {
         done: ['a', 'b'],
         skipped: [],
         failed: [],
+        cancelled: [],
       }),
     ).toBe('Deleted 2 items');
     expect(
@@ -164,6 +182,7 @@ describe('wording', () => {
         done: ['a', 'b'],
         skipped: [],
         failed: [failed('c', 'Drive request failed with 500')],
+        cancelled: [],
       }),
     ).toBe('2 deleted, 1 failed: Drive request failed with 500');
     expect(
@@ -171,8 +190,25 @@ describe('wording', () => {
         done: [],
         skipped: ['a'],
         failed: [],
+        cancelled: [],
       }),
     ).toBe('1 skipped');
+    expect(
+      removalMessage('deleteFromBoth', {
+        done: ['a', 'b'],
+        skipped: ['c'],
+        failed: [{ id: 'd', reason: 'No network' }],
+        cancelled: ['e', 'f', 'g'],
+      }),
+    ).toBe('2 deleted, 1 failed: No network, 1 skipped, 3 cancelled');
+    expect(
+      removalMessage('deleteFromBoth', {
+        done: ['a'],
+        skipped: [],
+        failed: [],
+        cancelled: ['b'],
+      }),
+    ).toBe('1 deleted, 1 cancelled');
   });
 
   test('an export toast reports done, failed with reason, and skipped as download first', () => {
@@ -181,6 +217,7 @@ describe('wording', () => {
         done: ['a', 'b', 'c'],
         skipped: [],
         failed: [],
+        cancelled: [],
       }),
     ).toBe('3 exported to phone');
     expect(
@@ -188,6 +225,7 @@ describe('wording', () => {
         done: ['a', 'b'],
         skipped: ['c'],
         failed: [],
+        cancelled: [],
       }),
     ).toBe('2 exported to phone, 1 skipped: download first');
     expect(
@@ -195,6 +233,7 @@ describe('wording', () => {
         done: ['a'],
         skipped: [],
         failed: [{ id: 'b', reason: 'No space left' }],
+        cancelled: [],
       }),
     ).toBe('1 exported to phone, 1 failed: No space left');
   });

@@ -12,6 +12,8 @@ import type { GalleryScope } from '../src/domain/galleryView';
 import { HomeScreen } from '../src/screens/HomeScreen';
 import { VaultScreen } from '../src/screens/VaultScreen';
 import { ToastProvider } from '../src/components/Toast';
+import { loadLibrary } from '../src/platform/libraryStore';
+import { loadPreferences } from '../src/platform/preferences';
 import { pickMedia } from '../src/platform/mediaPicker';
 import * as cloud from './support/fakeCloudVault';
 import * as fakeLibrary from './support/fakeLocalLibrary';
@@ -90,6 +92,9 @@ function wrap(screenElement: React.ReactElement) {
 }
 
 async function renderHome(onOpen = jest.fn()) {
+  await act(async () => {
+    await loadLibrary();
+  });
   const { unmount } = render(
     wrap(
       <HomeScreen
@@ -110,6 +115,9 @@ const inFolder = (id: string): GalleryScope => ({ kind: 'folder', id });
 
 async function renderGallery(scope: GalleryScope) {
   const onOpen = jest.fn();
+  await act(async () => {
+    await Promise.all([loadPreferences(), loadLibrary()]);
+  });
   const view = render(
     wrap(<VaultScreen scope={scope} onBack={onBack} onOpen={onOpen} />),
   );
@@ -161,6 +169,39 @@ async function folderItems(id: string) {
 }
 
 describe('home', () => {
+  test('a library file that cannot be read shows its message and Try again loads it', async () => {
+    const message =
+      'HushVault could not read its library file. Your photos were not touched.';
+    const list = jest
+      .spyOn(fakeLibrary, 'listLibrary')
+      .mockRejectedValueOnce(new Error(message));
+    await renderHome();
+    expect(screen.getByText(message)).toBeTruthy();
+
+    await press('Try again');
+
+    expect(
+      screen
+        .queryAllByLabelText(/, \d+ items?$/)
+        .map(tile => tile.props.accessibilityLabel),
+    ).toContain('All items, 3 items');
+    list.mockRestore();
+  });
+
+  test('an empty vault offers Add photos and videos, which imports and opens the gallery', async () => {
+    resetLibrary();
+    addSource('content://a', { name: 'a.jpg', kind: 'photo', digest: 'da' });
+    jest.mocked(pickMedia).mockResolvedValueOnce(['content://a']);
+    const { onOpen } = await renderHome();
+    expect(screen.queryByLabelText(/, \d+ items?$/)).toBeNull();
+
+    await press('Add photos and videos');
+
+    expect(pickMedia).toHaveBeenCalledTimes(1);
+    expect((await listLibrary()).items).toHaveLength(1);
+    expect(onOpen).toHaveBeenCalledWith({ kind: 'all' });
+  });
+
   test('shows All items and Favourites first, then each folder with its item count', async () => {
     await renderHome();
 
@@ -394,7 +435,7 @@ describe('inside a folder', () => {
     expect(screen.getByText('This folder is empty')).toBeTruthy();
 
     jest.mocked(pickMedia).mockResolvedValueOnce(['content://a']);
-    await press('Add photos and videos');
+    await press('Add photos, videos and PDFs');
 
     expect(tiles()).toEqual(['Photo: a.jpg']);
     expect(await folderItems('empty')).toEqual(['imported-1']);
@@ -602,7 +643,7 @@ describe('favourites', () => {
     await renderGallery(FAVOURITES);
 
     expect(screen.getByText('No favourites yet')).toBeTruthy();
-    expect(screen.queryByText('Add photos and videos')).toBeNull();
+    expect(screen.queryByText('Add photos, videos and PDFs')).toBeNull();
   });
 
   test('is not a folder: no import, no Folder options, no Remove from folder', async () => {
@@ -669,14 +710,14 @@ describe('filters', () => {
     await pickOption(label);
   }
 
-  test('the State filter shows On phone, Uploaded or Cloud only items', async () => {
+  test('the State filter shows Phone only, Phone and cloud or Cloud only items', async () => {
     await renderGallery(ALL);
 
     await chooseState('Cloud only');
     expect(tiles()).toEqual(['Photo: c1.jpg']);
-    await chooseState('Uploaded');
+    await chooseState('Phone and cloud');
     expect(tiles()).toEqual(['Photo: u1.jpg']);
-    await chooseState('On phone');
+    await chooseState('Phone only');
     expect(tiles().sort()).toEqual([
       'Photo: p1.jpg',
       'Photo: p2.jpg',
@@ -689,7 +730,7 @@ describe('filters', () => {
   test('State combines with Type and a filter with no match says so', async () => {
     await renderGallery(ALL);
 
-    await chooseState('On phone');
+    await chooseState('Phone only');
     await pickOption('Videos');
     expect(tiles()).toEqual(['Video: v1.mp4']);
     await chooseState('Cloud only');
@@ -699,7 +740,7 @@ describe('filters', () => {
   test('each folder and All items remember their own filters', async () => {
     const trips = await renderGallery(inFolder('trips'));
     await pickOption('Videos');
-    await chooseState('On phone');
+    await chooseState('Phone only');
     await press('Arrange');
     await pressText('Name Z to A');
     trips.unmount();

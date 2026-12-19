@@ -8,6 +8,7 @@ import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.media.ThumbnailUtils
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Size
@@ -18,7 +19,6 @@ import com.hushvault.cloud.CloudCatalog
 import com.hushvault.cloud.CloudLibrary
 import com.hushvault.cloud.CloudState
 import com.hushvault.cloud.Pending
-import com.hushvault.cloud.RemovalFailure
 import com.hushvault.cloud.RemovalResult
 import com.hushvault.cloud.SpaceInfo
 import com.hushvault.cloud.UploadSession
@@ -33,19 +33,15 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant
 import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Base64
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 private const val MAX_THUMB_PX = 512
-private val EXIF_DATE = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
 private val VIDEO_DATE = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")
 private val EXTENSION = Regex("[a-z0-9]{1,8}")
-// Video containers without a real creation date report 1904 or 1970.
-private val EARLIEST_DATE: Instant = Instant.parse("1990-01-01T00:00:00Z")
+private const val UNREADABLE_LIBRARY = "HushVault could not read its library file. Your photos were not touched."
 
 /** The outcome of importing one file: [item] is new when [added], else the stored item with the same content. */
 data class ImportedItem(val item: StoredItem, val added: Boolean)
@@ -127,6 +123,21 @@ data class StoredCatalog(
 )
 
 /**
+ * What one catalog save changed in what the screens show. [changed] holds the new items and those whose shown fields
+ * differ, [removed] the ids that are gone. [order] is set when the custom order is not the old one without the removed
+ * items plus the new ones at the end, and [folders] when the folders changed. [catalog] is the catalog after the save and
+ * [version] counts saves, so a reader can tell which of two views of the library is newer.
+ */
+data class LibraryChange(
+  val version: Long,
+  val catalog: StoredCatalog,
+  val changed: List<StoredItem>,
+  val removed: List<String>,
+  val order: List<String>?,
+  val folders: List<CatalogFolder>?,
+)
+
+/**
  * Owns the library folder and is the phone side of the cloud engine. Public calls are synchronized
  * because the upload job and the React module share one instance.
  * catalog.json is the commit point: an item exists only once it is in the catalog.
@@ -136,20 +147,60 @@ class LibraryStore(private val root: File) : CloudLibrary {
   private val thumbsDir = File(root, "thumbs")
   private val tmpDir = File(root, "tmp")
   private val catalogFile = File(root, "catalog.json")
+  private val takenAtMarker = File(root, "taken-at-checked")
   private val random = SecureRandom()
+  private var version = 0L
 
   @Volatile
   var catalog: StoredCatalog
     private set
 
+  /** Called, under the store's lock and so in save order, after every save that changes what the screens show. */
+  @Volatile
+  var onChange: ((LibraryChange) -> Unit)? = null
+
+  /** The catalog with the [LibraryChange.version] it has. */
+  @Synchronized
+  fun snapshot() = version to catalog
+
   init {
     listOf(mediaDir, thumbsDir, tmpDir).forEach { it.mkdirs() }
+    catalog = readCatalog()
     tmpDir.listFiles()?.forEach { it.delete() }
-    catalog = load()
     // A crash between moving files and writing the catalog leaves files without an item.
     val known = catalog.items.map { it.id }.toSet()
     listOf(mediaDir, thumbsDir).forEach { dir ->
       dir.listFiles()?.filter { it.nameWithoutExtension !in known }?.forEach { it.delete() }
+    }
+    correctOldTakenAt()
+  }
+
+  // One-time correction for items imported when a file without date metadata took its import time as its date.
+  private fun correctOldTakenAt() {
+    if (takenAtMarker.exists()) return
+    val now = Instant.now()
+    val items = catalog.items.map {
+      if (it.takenAt != it.importedAt || !it.hasLocalCopy || !mediaFile(it).exists()) return@map it
+      val videoDate = if (it.kind == "video") readVideoMetadata(mediaFile(it)).second else null
+      val date = pickTakenAt(now, fileDates(it.kind, mediaFile(it), videoDate), it.name) { null }
+      if (date == null) it else it.copy(takenAt = date.toString())
+    }
+    if (items != catalog.items) save(catalog.copy(items = items, rev = catalog.rev + 1))
+    takenAtMarker.createNewFile()
+  }
+
+  private fun readCatalog(): StoredCatalog {
+    if (!catalogFile.exists()) {
+      // Without a catalog, files in media or thumbs may belong to a library whose catalog was lost.
+      if (listOf(mediaDir, thumbsDir).any { it.listFiles()?.isNotEmpty() == true }) {
+        throw IllegalStateException(UNREADABLE_LIBRARY)
+      }
+      return StoredCatalog(emptyList(), emptyList())
+    }
+    return try {
+      load()
+    } catch (e: Exception) {
+      throw IllegalStateException(UNREADABLE_LIBRARY, e)
     }
   }
 
@@ -327,44 +378,37 @@ class LibraryStore(private val root: File) : CloudLibrary {
   }
 
   /**
-   * Copies the media file of each item of [ids] into Pictures/HushVault (photos) or Movies/HushVault (videos) of the
-   * phone. Items without a local copy are skipped. Not synchronized: a copy of a video is long and must not block
-   * the other store calls. MediaProvider gives a display name that already exists in the folder a numbered one, so
+   * Copies the media file of each item of [ids] into Pictures/HushVault (photos), Movies/HushVault (videos) or Documents/HushVault (PDFs) of
+   * the phone. Items without a local copy are skipped; a cancel takes effect before the next item. Not synchronized: a
+   * copy of a video is long and must not block the other store calls. MediaProvider gives a display name that already exists in the folder a numbered one, so
    * nothing is overwritten.
    */
-  fun exportToPhone(resolver: ContentResolver, ids: List<String>): RemovalResult {
+  fun exportToPhone(
+    resolver: ContentResolver,
+    ids: List<String>,
+    isCancelled: () -> Boolean = { false },
+    onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+  ): RemovalResult {
     val items = catalog.items
-    val done = mutableListOf<String>()
-    val skipped = mutableListOf<String>()
-    val failed = mutableListOf<RemovalFailure>()
-    for (id in ids.distinct()) {
-      val item = items.firstOrNull { it.id == id }?.takeIf { it.hasLocalCopy }
-      if (item == null) {
-        skipped.add(id)
-        continue
-      }
-      try {
-        exportItem(resolver, item)
-        done.add(id)
-      } catch (e: Exception) {
-        failed.add(RemovalFailure(id, e.message ?: "Could not save to the phone"))
-      }
-    }
-    return RemovalResult(done, skipped, failed)
+    return runItems(ids.distinct(), isCancelled, onProgress, "Could not save to the phone") { id ->
+      val item = items.firstOrNull { it.id == id }?.takeIf { it.hasLocalCopy } ?: return@runItems false
+      exportItem(resolver, item)
+      true
+    }.toRemovalResult()
   }
 
   // The row stays pending until the file is complete, and is deleted on failure so no partial file is left.
   private fun exportItem(resolver: ContentResolver, item: StoredItem) {
-    val photo = item.kind == "photo"
-    val collection = if (photo) {
-      MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-    } else {
-      MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
+    val (collection, folder) = when (item.kind) {
+      "photo" -> MediaStore.Images.Media.getContentUri(volume) to "Pictures"
+      "video" -> MediaStore.Video.Media.getContentUri(volume) to "Movies"
+      else -> MediaStore.Files.getContentUri(volume) to "Documents"
     }
     val values = ContentValues().apply {
       put(MediaStore.MediaColumns.DISPLAY_NAME, item.name)
       put(MediaStore.MediaColumns.MIME_TYPE, item.mimeType)
-      put(MediaStore.MediaColumns.RELATIVE_PATH, if (photo) "Pictures/HushVault" else "Movies/HushVault")
+      put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/HushVault")
       put(MediaStore.MediaColumns.IS_PENDING, 1)
     }
     val uri = resolver.insert(collection, values) ?: throw IOException("The phone refused to create the file")
@@ -385,19 +429,14 @@ class LibraryStore(private val root: File) : CloudLibrary {
   @Synchronized
   fun importUri(resolver: ContentResolver, uri: Uri, folderId: String? = null): ImportedItem? {
     val folder = folderId?.let(::findFolder)
-    val mimeType = resolver.getType(uri) ?: return null
-    val kind = when {
-      mimeType.startsWith("image/") -> "photo"
-      mimeType.startsWith("video/") -> "video"
-      else -> return null
-    }
     val name = displayName(resolver, uri)
+    val (kind, mimeType) = mediaKind(resolver.getType(uri) ?: return null, name) ?: return null
     val temp = File(tmpDir, newId())
     try {
       val (digest, size) = copyWithDigest(resolver, uri, temp)
       catalog.items.find { it.digest == digest }?.let { return ImportedItem(it, added = false) }
 
-      val now = Instant.now().toString()
+      val now = Instant.now()
       val video = if (kind == "video") readVideoMetadata(temp) else null
       val item = StoredItem(
         id = newId(),
@@ -405,14 +444,14 @@ class LibraryStore(private val root: File) : CloudLibrary {
         kind = kind,
         mimeType = mimeType,
         size = size,
-        takenAt = (if (video != null) video.second else readPhotoDate(temp)) ?: now,
-        importedAt = now,
+        takenAt = (pickTakenAt(now, fileDates(kind, temp, video?.second), name) { lastModified(resolver, uri) } ?: now).toString(),
+        importedAt = now.toString(),
         durationMs = video?.first,
         digest = digest,
         ext = extensionFor(name, mimeType),
       )
       try {
-        makeThumbnail(temp, kind)?.let { writeJpeg(it, thumbFile(item)) }
+        makeThumbnail(temp, kind, mimeType)?.let { writeJpeg(it, thumbFile(item)) }
         Files.move(temp.toPath(), mediaFile(item).toPath(), StandardCopyOption.ATOMIC_MOVE)
         save(
           catalog.copy(
@@ -435,21 +474,24 @@ class LibraryStore(private val root: File) : CloudLibrary {
   @Synchronized
   fun setOrder(ids: List<String>) {
     val known = catalog.items.map { it.id }.toSet()
-    save(catalog.copy(order = ids.filter { it in known }.distinct()))
+    save(catalog.copy(order = ids.filter { it in known }.distinct(), rev = catalog.rev + 1))
   }
 
   @Synchronized
-  override fun deleteItem(id: String) {
-    val item = find(id)
+  override fun deleteItems(ids: List<String>) {
+    val gone = ids.toSet()
+    val removed = catalog.items.filter { it.id in gone }
     save(
       catalog.copy(
-        items = catalog.items.filter { it.id != id },
-        order = catalog.order.filter { it != id },
-        folders = catalog.folders.map { it.copy(itemIds = it.itemIds - id, coverId = it.coverId?.takeUnless { cover -> cover == id }) },
+        items = catalog.items.filter { it.id !in gone },
+        order = catalog.order.filter { it !in gone },
+        folders = catalog.folders.map { it.copy(itemIds = it.itemIds - gone, coverId = it.coverId?.takeUnless { cover -> cover in gone }) },
       ),
     )
-    mediaFile(item).delete()
-    thumbFile(item).delete()
+    removed.forEach {
+      mediaFile(it).delete()
+      thumbFile(it).delete()
+    }
   }
 
   private fun find(id: String): StoredItem =
@@ -479,7 +521,6 @@ class LibraryStore(private val root: File) : CloudLibrary {
   }
 
   private fun load(): StoredCatalog {
-    if (!catalogFile.exists()) return StoredCatalog(emptyList(), emptyList())
     val json = JSONObject(catalogFile.readText())
     val items = json.getJSONArray("items")
     val order = json.getJSONArray("order")
@@ -536,7 +577,36 @@ class LibraryStore(private val root: File) : CloudLibrary {
       StandardCopyOption.ATOMIC_MOVE,
       StandardCopyOption.REPLACE_EXISTING,
     )
+    val previous = catalog
     catalog = next
+    version += 1
+    // The save is done; a screen that misses its change is only stale, so a failing listener must not fail the save.
+    onChange?.let { listener -> runCatching { change(previous, next)?.let(listener) } }
+  }
+
+  /** Null when the save changed nothing the screens show; the pending upload session is not shown. */
+  private fun change(previous: StoredCatalog, next: StoredCatalog): LibraryChange? {
+    val before = previous.items.associateBy { it.id }
+    val after = next.items.mapTo(HashSet()) { it.id }
+    // The items of a space that is new or has a new label show it.
+    val relabelled = (next.spaces - previous.spaces.toSet()).map { it.key }.toSet()
+    val changed = next.items.filter {
+      val old = before[it.id]
+      old == null || (old !== it && old.copy(pending = it.pending) != it) || it.spaceKey in relabelled
+    }
+    val removed = before.keys.filter { it !in after }
+    val newIds = changed.filter { it.id !in before }.map { it.id }
+    val order = next.order.takeIf { it != previous.order.filter { id -> id in after } + newIds }
+    val folders = next.folders.takeIf { it != previous.folders }
+    if (changed.isEmpty() && removed.isEmpty() && order == null && folders == null) return null
+    return LibraryChange(version, next, changed, removed, order, folders)
+  }
+
+  /** The connected storage spaces changed, which changes how the items in the cloud show. */
+  @Synchronized
+  fun spacesChanged() {
+    version += 1
+    onChange?.invoke(LibraryChange(version, catalog, catalog.items.filter { it.spaceKey != null }, emptyList(), null, null))
   }
 
   private fun newId(): String {
@@ -544,6 +614,17 @@ class LibraryStore(private val root: File) : CloudLibrary {
     random.nextBytes(bytes)
     return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
   }
+
+  private fun fileDates(kind: String, file: File, videoDate: Instant?): Sequence<Instant?> =
+    if (kind == "video") sequenceOf(videoDate)
+    else runCatching { ExifInterface(file) }.getOrNull()?.let { exifDates(it::getAttribute) } ?: emptySequence()
+
+  private fun lastModified(resolver: ContentResolver, uri: Uri): Instant? = runCatching {
+    resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)?.use {
+      val column = it.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+      if (column >= 0 && it.moveToFirst() && !it.isNull(column)) it.getLong(column) else null
+    }
+  }.getOrNull()?.takeIf { it > 0 }?.let(Instant::ofEpochMilli)
 
   private fun displayName(resolver: ContentResolver, uri: Uri): String =
     resolver
@@ -586,23 +667,20 @@ class LibraryStore(private val root: File) : CloudLibrary {
     return sha.digest().joinToString("") { "%02x".format(it) } to size
   }
 
-  private fun makeThumbnail(file: File, kind: String): Bitmap? {
+  /** The first frame of a video, the first page of a PDF or an image as a thumbnail; null when the platform cannot decode the file. */
+  private fun makeThumbnail(file: File, kind: String, mimeType: String): Bitmap? {
     try {
       val size = Size(MAX_THUMB_PX, MAX_THUMB_PX)
-      val bitmap = if (kind == "photo") {
-        ThumbnailUtils.createImageThumbnail(file, size, null)
-      } else {
-        ThumbnailUtils.createVideoThumbnail(file, size, null)
+      val bitmap = when {
+        mimeType == SVG_MIME -> renderSvg(file, MAX_THUMB_PX)
+        kind == "photo" -> ThumbnailUtils.createImageThumbnail(file, size, null)
+        kind == "document" -> renderPdfThumbnail(file, MAX_THUMB_PX)
+        else -> ThumbnailUtils.createVideoThumbnail(file, size, null)
       }
       // The platform may return a larger bitmap than requested.
-      val scale = MAX_THUMB_PX / max(bitmap.width, bitmap.height).toFloat()
-      if (scale >= 1f) return bitmap
-      return Bitmap.createScaledBitmap(
-        bitmap,
-        (bitmap.width * scale).roundToInt().coerceAtLeast(1),
-        (bitmap.height * scale).roundToInt().coerceAtLeast(1),
-        true,
-      )
+      val (width, height) = fitWithin(bitmap.width, bitmap.height, MAX_THUMB_PX)
+      if (width == bitmap.width && height == bitmap.height) return bitmap
+      return Bitmap.createScaledBitmap(bitmap, width, height, true)
     } catch (_: IOException) {
       return null
     }
@@ -612,20 +690,8 @@ class LibraryStore(private val root: File) : CloudLibrary {
     FileOutputStream(dest).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
   }
 
-  private fun readPhotoDate(file: File): String? {
-    try {
-      val exif = ExifInterface(file)
-      val raw = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: return null
-      val offset = exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL)
-      val zone: ZoneId = if (offset != null) ZoneOffset.of(offset) else ZoneId.systemDefault()
-      return LocalDateTime.parse(raw, EXIF_DATE).atZone(zone).toInstant().toString()
-    } catch (_: Exception) {
-      return null
-    }
-  }
-
   /** Returns (durationMs, takenAt); either may be null. */
-  private fun readVideoMetadata(file: File): Pair<Long?, String?> {
+  private fun readVideoMetadata(file: File): Pair<Long?, Instant?> {
     val retriever = MediaMetadataRetriever()
     try {
       retriever.setDataSource(file.absolutePath)
@@ -636,8 +702,6 @@ class LibraryStore(private val root: File) : CloudLibrary {
       val date = retriever
         .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)
         ?.let { runCatching { LocalDateTime.parse(it.take(15), VIDEO_DATE).toInstant(ZoneOffset.UTC) }.getOrNull() }
-        ?.takeIf { it.isAfter(EARLIEST_DATE) }
-        ?.toString()
       return duration to date
     } catch (_: Exception) {
       return null to null

@@ -1,3 +1,4 @@
+import { act } from '@testing-library/react-native';
 import type { VaultConfig } from '../../src/crypto/vault';
 import type {
   DownloadStatus,
@@ -24,9 +25,8 @@ const idle: UploadStatus = {
   totalBytes: 0,
   runIds: [],
   sentIds: [],
-  currentId: null,
-  itemSentBytes: 0,
-  itemTotalBytes: 0,
+  currentIds: [],
+  itemProgress: {},
   noRoom: [],
   stopped: false,
   error: null,
@@ -50,6 +50,9 @@ let opened: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
 let published: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
 let passwordChange: { vaultKey: Uint8Array; config: VaultConfig } | null = null;
 let thumbnailRequests: string[] = [];
+let thumbnailCancels: string[] = [];
+let thumbnailCache = new Map<string, string>();
+let catalogPublishCount = 0;
 let removalFailures = new Map<string, string>();
 let removalGate: Promise<void> | null = null;
 
@@ -63,6 +66,9 @@ export function resetCloud() {
   nextConnectError = null;
   r2Connection = null;
   thumbnailRequests = [];
+  thumbnailCancels = [];
+  thumbnailCache = new Map();
+  catalogPublishCount = 0;
   spaces = [];
   nextConnect = null;
   status = idle;
@@ -105,6 +111,11 @@ export function setNextConnectError(message: string) {
 /** Item ids loadThumbnail was asked for. */
 export function requestedThumbnails() {
   return thumbnailRequests;
+}
+
+/** How many catalog publishes publishCatalog ran. */
+export function catalogPublishes() {
+  return catalogPublishCount;
 }
 
 /** Ids passed to downloadItem that have not finished, for assertions. */
@@ -153,13 +164,11 @@ export function holdRemovals() {
   return release;
 }
 
-/** Sets the item the running upload is sending and how far it got. */
+/** Sets the items the running upload is sending now and how far each got. */
 export function setItemProgress(
-  currentId: string,
-  itemSentBytes: number,
-  itemTotalBytes: number,
+  itemProgress: Record<string, { sent: number; total: number }>,
 ) {
-  status = { ...status, currentId, itemSentBytes, itemTotalBytes };
+  status = { ...status, currentIds: Object.keys(itemProgress), itemProgress };
 }
 
 /** Marks run items as already sent while the run is still going, as the native job does. */
@@ -173,7 +182,7 @@ export function finishUploads(
   outcome?: Partial<UploadStatus>,
 ) {
   const done = queue.splice(0, count);
-  markUploaded(done, spaces[0].label);
+  act(() => markUploaded(done, spaces[0].label));
   status = {
     ...status,
     doneItems: status.doneItems + done.length,
@@ -212,9 +221,28 @@ export async function changeCloudVaultPassword(
   passwordChange = { vaultKey, config };
 }
 
+export function cachedThumbnail(id: string) {
+  return thumbnailCache.get(id) ?? null;
+}
+
+export function cancelThumbnail(id: string) {
+  thumbnailCancels.push(id);
+}
+
+/** Item ids cancelThumbnail was called for. */
+export function cancelledThumbnails() {
+  return thumbnailCancels;
+}
+
 export async function loadThumbnail(id: string) {
   thumbnailRequests.push(id);
-  return `file:///library/thumbs/${id}.jpg`;
+  const uri = `file:///library/thumbs/${id}.jpg`;
+  thumbnailCache.set(id, uri);
+  return uri;
+}
+
+export async function publishCatalog() {
+  catalogPublishCount += 1;
 }
 
 export async function listSpaces() {
@@ -271,8 +299,6 @@ export function lastUploadTarget() {
 
 export async function startUpload(ids: string[], spaceKey: string | null) {
   if (status.running) throw new Error('An upload is already running.');
-  if (!spaces.length)
-    throw new Error('Connect a storage space before uploading.');
   uploadTarget = spaceKey;
   queue = onPhoneAmong(ids);
   if (!queue.length) return;
@@ -306,7 +332,7 @@ export function downloadItem(id: string) {
     download = {
       id,
       finish: () => {
-        markDownloaded(id);
+        act(() => markDownloaded(id));
         done();
         resolve();
       },
@@ -341,3 +367,6 @@ export async function deleteFromBoth(ids: string[]) {
   await removalGate;
   return removeItems(ids, 'both', removalFailures);
 }
+
+/** Records that Cancel was pressed for the running removal or delete. */
+export const cancelJob = jest.fn(async () => undefined);

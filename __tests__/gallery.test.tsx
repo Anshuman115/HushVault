@@ -1,12 +1,23 @@
 import React from 'react';
-import { BackHandler, Dimensions, StyleSheet, Vibration } from 'react-native';
+import {
+  BackHandler,
+  DeviceEventEmitter,
+  Dimensions,
+  FlatList,
+  RefreshControl,
+  StyleSheet,
+  Vibration,
+} from 'react-native';
 import {
   GestureDetector,
-  PanGesture,
-  PinchGesture,
+  LegacyPanGesture,
+  LegacyPinchGesture,
   State,
 } from 'react-native-gesture-handler';
-import { fireGestureHandler } from 'react-native-gesture-handler/jest-utils';
+import {
+  createGestureController,
+  fireGestureHandler,
+} from 'react-native-gesture-handler/jest-utils';
 import {
   act,
   fireEvent,
@@ -20,7 +31,9 @@ import type { GalleryScope } from '../src/domain/galleryView';
 import type { RemovalResult } from '../src/domain/removalResult';
 import { VaultScreen } from '../src/screens/VaultScreen';
 import { ToastProvider } from '../src/components/Toast';
+import { loadLibrary } from '../src/platform/libraryStore';
 import { pickMedia } from '../src/platform/mediaPicker';
+import { loadPreferences } from '../src/platform/preferences';
 import * as cloud from './support/fakeCloudVault';
 import * as library from './support/fakeLocalLibrary';
 import {
@@ -45,6 +58,18 @@ jest.mock('../src/platform/cloudVault', () =>
   require('./support/fakeCloudVault'),
 );
 jest.mock('../src/platform/mediaPicker', () => ({ pickMedia: jest.fn() }));
+// Every render of a tile calls this hook once, so the counts are the tile renders.
+const mockTileRenders = new Map<string, number>();
+jest.mock('../src/components/useThumbnailUri', () => {
+  const actual = jest.requireActual('../src/components/useThumbnailUri');
+  return {
+    ...actual,
+    useThumbnailUri: (id: string, ...rest: unknown[]) => {
+      mockTileRenders.set(id, (mockTileRenders.get(id) ?? 0) + 1);
+      return actual.useThumbnailUri(id, ...rest);
+    },
+  };
+});
 let mockPreferencesFile: string | null = null;
 jest.mock('react-native-fs', () => ({
   DocumentDirectoryPath: '/documents',
@@ -56,7 +81,9 @@ jest.mock('react-native-fs', () => ({
 }));
 
 const listeners: Record<string, Array<() => void>> = { focus: [], blur: [] };
+const navigate = jest.fn();
 const navigation = {
+  navigate,
   isFocused: () => true,
   addListener: (event: string, listener: () => void) => {
     listeners[event].push(listener);
@@ -93,6 +120,9 @@ async function renderGallery(
   onOpen = jest.fn(),
   scope: GalleryScope = { kind: 'all' },
 ) {
+  await act(async () => {
+    await Promise.all([loadPreferences(), loadLibrary()]);
+  });
   render(
     <NavigationContext.Provider value={navigation}>
       <ToastProvider>
@@ -116,7 +146,7 @@ async function refocus() {
 
 function tiles() {
   return screen
-    .queryAllByLabelText(/^(Photo|Video): /)
+    .queryAllByLabelText(/^(Photo|Video|Document): /)
     .map(tile => tile.props.accessibilityLabel as string);
 }
 
@@ -146,13 +176,15 @@ async function longPress(label: string) {
 
 function gridGestures() {
   const { gestures } = screen.UNSAFE_getByType(GestureDetector).props
-    .gesture as unknown as { gestures: [PinchGesture, PanGesture] };
-  return { pinch: gestures[0], pan: gestures[1] };
+    .gesture as unknown as {
+    gestures: [LegacyPinchGesture, LegacyPanGesture, LegacyPanGesture];
+  };
+  return { pinch: gestures[0], pan: gestures[1], reorder: gestures[2] };
 }
 
 async function pinchBy(scale: number) {
   await act(async () => {
-    fireGestureHandler<PinchGesture>(gridGestures().pinch, [
+    fireGestureHandler<LegacyPinchGesture>(gridGestures().pinch, [
       { state: State.BEGAN, scale: 1 },
       { state: State.ACTIVE, scale: 1 },
       { scale },
@@ -163,7 +195,7 @@ async function pinchBy(scale: number) {
 
 async function dragAcross(points: Array<[number, number]>) {
   await act(async () => {
-    fireGestureHandler<PanGesture>(gridGestures().pan, [
+    fireGestureHandler<LegacyPanGesture>(gridGestures().pan, [
       { state: State.BEGAN, x: points[0][0], y: points[0][1] },
       { state: State.ACTIVE, x: points[0][0], y: points[0][1] },
       ...points.slice(1).map(([x, y]) => ({ x, y })),
@@ -172,9 +204,21 @@ async function dragAcross(points: Array<[number, number]>) {
   });
 }
 
-function tileEdge() {
-  return StyleSheet.flatten(screen.getByLabelText('Photo: p1.jpg').props.style)
-    .width as number;
+async function dragTile(points: Array<[number, number]>) {
+  await act(async () => {
+    fireGestureHandler<LegacyPanGesture>(gridGestures().reorder, [
+      { state: State.BEGAN, x: points[0][0], y: points[0][1] },
+      { state: State.ACTIVE, x: points[0][0], y: points[0][1] },
+      ...points.slice(1).map(([x, y]) => ({ x, y })),
+      { state: State.END },
+    ]);
+  });
+}
+
+function tileEdge(id = 'p1') {
+  return StyleSheet.flatten(
+    screen.getByLabelText(`Photo: ${id}.jpg`).props.style,
+  ).width as number;
 }
 
 async function arrange(option: string) {
@@ -293,6 +337,35 @@ describe('adding media', () => {
     expect(deleteRequestsMade()).toEqual([['content://a', 'content://b']]);
   });
 
+  test('files already in the vault are offered too, and so is every file of a large first import', async () => {
+    const uris = Array.from(
+      { length: 74 },
+      (_, index) => `content://f${index}`,
+    );
+    uris.forEach((uri, index) =>
+      addSource(uri, { name: `f${index}.jpg`, kind: 'photo', digest: uri }),
+    );
+    jest
+      .mocked(pickMedia)
+      .mockResolvedValueOnce(uris)
+      .mockResolvedValueOnce(uris);
+    await renderGallery();
+    await press('Add media');
+
+    expect(screen.getByText('74 added')).toBeTruthy();
+    expect(
+      screen.getByText('Delete 74 originals from your phone?'),
+    ).toBeTruthy();
+
+    await press('Keep');
+    await press('Add media');
+
+    expect(screen.getByText('0 added, 74 skipped')).toBeTruthy();
+    expect(
+      screen.getByText('Delete 74 originals from your phone?'),
+    ).toBeTruthy();
+  });
+
   test('nothing is offered when the import added nothing', async () => {
     jest.mocked(pickMedia).mockResolvedValueOnce(['content://missing']);
     await renderGallery();
@@ -352,6 +425,29 @@ describe('grid size', () => {
     expect(tileEdge()).toBe(four);
   });
 
+  test('a pinch keeps the item at the top of the view in view', async () => {
+    for (let i = 3; i <= 40; i += 1)
+      seedItem({ id: `p${i}`, name: `p${i}.jpg` });
+    const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex');
+    await renderGallery();
+    // Scrolled down: the item at index 30 is the first in view.
+    act(() =>
+      screen.UNSAFE_getByType(FlatList).props.onViewableItemsChanged({
+        viewableItems: [{ index: 30 }, { index: 31 }, { index: 32 }],
+      }),
+    );
+
+    await pinchBy(0.7);
+    await pinchBy(0.7);
+
+    // FlatList scrolls by row: item 30 is in row 7 with four columns and row 6 with five.
+    expect(scrollToIndex.mock.calls).toEqual([
+      [{ index: 7, animated: false }],
+      [{ index: 6, animated: false }],
+    ]);
+    scrollToIndex.mockRestore();
+  });
+
   test('the saved column count applies to every gallery and a pinch keeps the selection', async () => {
     seedFolder('f', 'Trip', ['p1', 'p2']);
     mockPreferencesFile = JSON.stringify({ galleryColumns: 4 });
@@ -369,6 +465,76 @@ describe('grid size', () => {
   });
 });
 
+describe('first frame', () => {
+  test('the saved sort and columns apply before anything is read again', async () => {
+    seedItem({ id: 'a', name: 'a.jpg', takenAt: '2024-02-01T00:00:00.000Z' });
+    seedItem({ id: 'b', name: 'b.jpg', takenAt: '2024-01-01T00:00:00.000Z' });
+    mockPreferencesFile = JSON.stringify({
+      galleryColumns: 5,
+      galleryViews: { all: { type: 'all', state: 'any', sort: 'date-asc' } },
+    });
+    await act(async () => {
+      await Promise.all([loadPreferences(), loadLibrary()]);
+    });
+    mockPreferencesFile = null;
+    const view = render(
+      <NavigationContext.Provider value={navigation}>
+        <ToastProvider>
+          <VaultScreen
+            scope={{ kind: 'all' }}
+            onBack={onBack}
+            onOpen={jest.fn()}
+          />
+        </ToastProvider>
+      </NavigationContext.Provider>,
+    );
+
+    expect(tiles()).toEqual(['Photo: b.jpg', 'Photo: a.jpg']);
+    expect(tileEdge('a')).toBeLessThan(
+      Math.floor((Dimensions.get('window').width - 4) / 4),
+    );
+    view.unmount();
+  });
+
+  test('the pull to refresh spinner shows only while a pull runs', async () => {
+    seedItem({ id: 'p1', name: 'p1.jpg' });
+    await renderGallery();
+    const refreshing = () =>
+      screen.UNSAFE_getByType(RefreshControl).props.refreshing;
+    expect(refreshing()).toBe(false);
+    await refocus();
+    expect(refreshing()).toBe(false);
+
+    let finish!: () => void;
+    jest.spyOn(library, 'listLibrary').mockReturnValueOnce(
+      new Promise(resolve => {
+        finish = () => resolve(listLibrary());
+      }),
+    );
+    await act(async () => {
+      screen.UNSAFE_getByType(RefreshControl).props.onRefresh();
+    });
+    expect(refreshing()).toBe(true);
+    await act(async () => finish());
+    expect(refreshing()).toBe(false);
+  });
+
+  test('a failed pull to refresh keeps the loaded grid and shows the reason in a toast', async () => {
+    seedItem({ id: 'p1', name: 'p1.jpg' });
+    await renderGallery();
+    jest
+      .spyOn(library, 'listLibrary')
+      .mockRejectedValueOnce(new Error('The library is locked'));
+
+    await act(async () => {
+      await screen.UNSAFE_getByType(RefreshControl).props.onRefresh();
+    });
+
+    expect(screen.getByLabelText('Photo: p1.jpg')).toBeTruthy();
+    expect(screen.getByText('The library is locked')).toBeTruthy();
+  });
+});
+
 describe('layout', () => {
   test('tiles show no names and videos show their length', async () => {
     seedItem({ id: 'p', name: 'p.jpg' });
@@ -378,6 +544,21 @@ describe('layout', () => {
     expect(screen.queryByText('p.jpg')).toBeNull();
     expect(screen.queryByText('v.mp4')).toBeNull();
     expect(screen.getByText('1:15')).toBeTruthy();
+  });
+
+  test('a PDF shows a PDF badge and the Documents filter lists only PDFs', async () => {
+    seedItem({ id: 'p', name: 'p.jpg' });
+    seedItem({
+      id: 'd',
+      name: 'd.pdf',
+      kind: 'document',
+      mimeType: 'application/pdf',
+    });
+    await renderGallery();
+
+    expect(screen.getByText('PDF')).toBeTruthy();
+    await filterBy('Documents');
+    expect(tiles()).toEqual(['Document: d.pdf']);
   });
 
   test.each([
@@ -403,31 +584,17 @@ describe('layout', () => {
 
   test('an empty vault offers to add media and a filter with no matches says so', async () => {
     await renderGallery();
-    expect(screen.getByText('No photos or videos yet')).toBeTruthy();
+    expect(screen.getByText('No photos, videos or PDFs yet')).toBeTruthy();
 
     jest.mocked(pickMedia).mockResolvedValueOnce(['content://a']);
     addSource('content://a', { name: 'a.jpg', kind: 'photo', digest: 'da' });
-    await press('Add photos and videos');
+    await press('Add photos, videos and PDFs');
     expect(tiles()).toEqual(['Photo: a.jpg']);
 
     await filterBy('Videos');
     expect(screen.getByText('No videos')).toBeTruthy();
     await filterBy('Photos');
     expect(tiles()).toEqual(['Photo: a.jpg']);
-  });
-
-  test('a library that cannot be read shows an error and Try again loads it', async () => {
-    const list = jest
-      .spyOn(library, 'listLibrary')
-      .mockRejectedValueOnce(new Error('The library is locked'));
-    seedItem({ id: 'one', name: 'one.jpg' });
-    await renderGallery();
-    expect(screen.getByText('The library is locked')).toBeTruthy();
-
-    await press('Try again');
-
-    expect(tiles()).toEqual(['Photo: one.jpg']);
-    list.mockRestore();
   });
 });
 
@@ -475,14 +642,29 @@ describe('arranging', () => {
     ]);
   });
 
+  test('the reorder hint shows only while the sort is Custom', async () => {
+    await renderGallery();
+    expect(screen.queryByText('Hold and drag to reorder')).toBeNull();
+
+    await arrange('Custom');
+    expect(screen.getByText('Hold and drag to reorder')).toBeTruthy();
+
+    await arrange('Name A to Z');
+    expect(screen.queryByText('Hold and drag to reorder')).toBeNull();
+  });
+
   test('custom order is saved and still applies after the screen is reopened', async () => {
     seedItem({ id: 'first', name: 'first.jpg' });
     seedItem({ id: 'second', name: 'second.jpg' });
     seedItem({ id: 'third', name: 'third.jpg' });
     await renderGallery();
-
     await arrange('Custom');
-    await press('Move third.jpg earlier');
+    const stride = tileEdge('first') + 2;
+
+    await dragTile([
+      [2 * stride + 5, 5],
+      [stride + 5, 5],
+    ]);
     expect((await listLibrary()).order).toEqual(['first', 'third', 'second']);
     expect(tiles()).toEqual([
       'Photo: first.jpg',
@@ -497,6 +679,259 @@ describe('arranging', () => {
       'Photo: third.jpg',
       'Photo: second.jpg',
     ]);
+  });
+
+  test('the Custom order panel is gone: tiles are moved by dragging', async () => {
+    seedItem({ id: 'first', name: 'first.jpg' });
+    seedItem({ id: 'second', name: 'second.jpg' });
+    await renderGallery();
+    await arrange('Custom');
+
+    expect(screen.queryByText('Custom order')).toBeNull();
+    expect(screen.queryByLabelText('Move second.jpg earlier')).toBeNull();
+  });
+
+  test('a drop saves the order once, wherever the finger went on the way, and a drop on the start saves nothing', async () => {
+    for (const name of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) {
+      seedItem({ id: name, name: `${name}.jpg` });
+    }
+    await renderGallery();
+    await arrange('Custom');
+    jest.mocked(Vibration.vibrate).mockClear();
+    const save = jest.spyOn(library, 'setLibraryOrder');
+    const stride = tileEdge('a') + 2;
+    const at = (column: number, row: number): [number, number] => [
+      column * stride + 5,
+      row * stride + 5,
+    ];
+
+    // Rows are a b c / d e f / g.
+    await dragTile([at(0, 0), at(2, 0), at(1, 1), at(2, 2), at(1, 1)]);
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith(['b', 'c', 'd', 'e', 'a', 'f', 'g']);
+    expect(Vibration.vibrate).toHaveBeenCalledTimes(2);
+
+    await dragTile([at(1, 0), at(1, 1), at(1, 0)]);
+    await dragTile([at(0, 2), at(2, 2)]);
+    expect(save).toHaveBeenCalledTimes(1);
+    save.mockRestore();
+  });
+
+  test('a tile dropped below the last row goes to the end', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedItem({ id: 'b', name: 'b.jpg' });
+    seedItem({ id: 'c', name: 'c.jpg' });
+    await renderGallery();
+    await arrange('Custom');
+    const stride = tileEdge('a') + 2;
+
+    await dragTile([
+      [5, 5],
+      [5, 6 * stride],
+    ]);
+
+    expect((await listLibrary()).order).toEqual(['b', 'c', 'a']);
+  });
+
+  test('dragging in a filtered gallery keeps hidden items in their places', async () => {
+    seedItem({ id: 'a1', name: 'a1.jpg' });
+    seedItem({ id: 'b1', name: 'b1.mp4', kind: 'video' });
+    seedItem({ id: 'c1', name: 'c1.jpg' });
+    await renderGallery();
+    await arrange('Custom');
+    await filterBy('Photos');
+    const stride = tileEdge('a1') + 2;
+
+    await dragTile([
+      [5, 5],
+      [stride + 5, 5],
+    ]);
+
+    expect((await listLibrary()).order).toEqual(['c1', 'b1', 'a1']);
+  });
+
+  test('holding the finger near the bottom edge scrolls the grid, and the target follows', async () => {
+    jest.useFakeTimers();
+    for (let n = 10; n < 40; n++) {
+      seedItem({ id: `i${n}`, name: `i${n}.jpg` });
+    }
+    await renderGallery();
+    await arrange('Custom');
+    const list = screen.UNSAFE_getByType(FlatList);
+    const scrollTo = jest.spyOn(list.instance as FlatList, 'scrollToOffset');
+    const stride = tileEdge('i10') + 2;
+    await act(async () => {
+      fireEvent(list.parent!, 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 600 } },
+      });
+      list.props.onContentSizeChange(360, 10 * stride);
+    });
+
+    const pan = createGestureController(gridGestures().reorder);
+    await act(async () => {
+      pan.begin({ x: 5, y: 590 });
+      pan.activate({ x: 5, y: 590 });
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(160);
+    });
+    expect(scrollTo).toHaveBeenCalled();
+    const offset = scrollTo.mock.calls.at(-1)![0].offset;
+    expect(offset).toBeGreaterThan(0);
+    expect(offset).toBeLessThanOrEqual(10 * stride - 600);
+
+    await act(async () => pan.end({ x: 5, y: 590 }));
+    scrollTo.mockClear();
+    await act(async () => {
+      jest.advanceTimersByTime(160);
+    });
+    expect(scrollTo).not.toHaveBeenCalled();
+    // The tile picked at the finger lands where the finger is over the scrolled grid.
+    const picked = Math.floor(590 / stride) * 3;
+    const dropped = Math.floor((590 + offset) / stride) * 3;
+    expect(dropped).toBeGreaterThan(picked);
+    const order = (await listLibrary()).order;
+    expect(order.indexOf(`i${10 + picked}`)).toBe(dropped);
+  });
+
+  test('a long press that is not moved selects the tile when it lifts', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedItem({ id: 'b', name: 'b.jpg' });
+    await renderGallery();
+    await arrange('Custom');
+    jest.mocked(Vibration.vibrate).mockClear();
+    const stride = tileEdge('a') + 2;
+
+    await longPress('Photo: b.jpg');
+    expect(screen.queryByText(/selected/)).toBeNull();
+    await dragTile([[stride + 5, 5]]);
+
+    expect(screen.getByText('1 selected · 1 KB')).toBeTruthy();
+    expect((await listLibrary()).order).toEqual(['a', 'b']);
+  });
+
+  test('in Custom order a drag does not select tiles', async () => {
+    seedItem({ id: 'a', name: 'a.jpg' });
+    seedItem({ id: 'b', name: 'b.jpg' });
+    seedItem({ id: 'c', name: 'c.jpg' });
+    await renderGallery();
+    await arrange('Custom');
+    const stride = tileEdge('a') + 2;
+
+    await dragTile([
+      [5, 5],
+      [stride + 5, 5],
+      [2 * stride + 5, 5],
+    ]);
+
+    expect(screen.queryByText(/selected/)).toBeNull();
+  });
+
+  test('choosing Custom with no custom order saved starts from the order on screen, once', async () => {
+    seedItem({ id: 'a', name: 'a.jpg', takenAt: '2024-01-01T00:00:00Z' });
+    seedItem({ id: 'b', name: 'b.jpg', takenAt: '2024-03-01T00:00:00Z' });
+    seedItem({ id: 'c', name: 'c.jpg', takenAt: '2024-02-01T00:00:00Z' });
+    await renderGallery();
+    const save = jest.spyOn(library, 'setLibraryOrder');
+
+    await arrange('Custom');
+    expect(save).toHaveBeenCalledTimes(1);
+    expect((await listLibrary()).order).toEqual(['b', 'c', 'a']);
+    expect(tiles()).toEqual(['Photo: b.jpg', 'Photo: c.jpg', 'Photo: a.jpg']);
+
+    await arrange('Oldest first');
+    await arrange('Custom');
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(tiles()).toEqual(['Photo: b.jpg', 'Photo: c.jpg', 'Photo: a.jpg']);
+    save.mockRestore();
+  });
+
+  describe('Reset order', () => {
+    beforeEach(async () => {
+      seedItem({ id: 'a', name: 'b.jpg', takenAt: '2024-01-01T00:00:00Z' });
+      seedItem({ id: 'b', name: 'a.jpg', takenAt: '2024-03-01T00:00:00Z' });
+      seedItem({ id: 'c', name: 'c.jpg', takenAt: '2024-02-01T00:00:00Z' });
+      await renderGallery();
+    });
+
+    async function reset(choice: string) {
+      await press('Reset');
+      await pressText(choice);
+    }
+
+    // The Reset button beside the hint stays on screen under the dialog.
+    async function confirmReset() {
+      await act(async () => {
+        fireEvent.press(screen.getAllByText('Reset').at(-1)!);
+      });
+    }
+
+    test('is a button beside the hint, only while the sort is Custom', async () => {
+      expect(screen.queryByLabelText('Reset')).toBeNull();
+      await arrange('Custom');
+      expect(screen.getByLabelText('Reset')).toBeTruthy();
+      await press('Arrange');
+      expect(screen.queryByText('Reset order')).toBeNull();
+    });
+
+    test('the reset sheet lists every sort except Custom', async () => {
+      await arrange('Custom');
+      await press('Reset');
+      expect(screen.getByText('Reset custom order to')).toBeTruthy();
+      for (const label of [
+        'Newest first',
+        'Oldest first',
+        'Name A to Z',
+        'Name Z to A',
+        'Largest first',
+        'Smallest first',
+        'Longest first',
+        'Shortest first',
+      ]) {
+        expect(screen.getByText(label)).toBeTruthy();
+      }
+    });
+
+    test('Oldest first saves that order once after the confirmation', async () => {
+      await arrange('Custom');
+      const save = jest.spyOn(library, 'setLibraryOrder');
+
+      await reset('Oldest first');
+      expect(save).not.toHaveBeenCalled();
+      await confirmReset();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect((await listLibrary()).order).toEqual(['a', 'c', 'b']);
+      save.mockRestore();
+    });
+
+    test('Newest first and Name A to Z save that order once after the confirmation', async () => {
+      await arrange('Custom');
+      const save = jest.spyOn(library, 'setLibraryOrder');
+
+      await reset('Name A to Z');
+      expect(screen.getByText('Reset the custom order?')).toBeTruthy();
+      expect(save).not.toHaveBeenCalled();
+      await confirmReset();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect((await listLibrary()).order).toEqual(['b', 'a', 'c']);
+
+      await reset('Newest first');
+      await confirmReset();
+      expect(save).toHaveBeenCalledTimes(2);
+      expect((await listLibrary()).order).toEqual(['b', 'c', 'a']);
+      save.mockRestore();
+    });
+
+    test('Cancel keeps the order', async () => {
+      await arrange('Custom');
+      const before = (await listLibrary()).order;
+
+      await reset('Name A to Z');
+      await pressText('Cancel');
+
+      expect((await listLibrary()).order).toEqual(before);
+    });
   });
 
   test('the chosen sort is restored when the screen is rendered again', async () => {
@@ -782,7 +1217,7 @@ describe('selection', () => {
     expect(screen.getByText('Delete 2 items?')).toBeTruthy();
     expect(
       screen.getByText(
-        'They are removed from this phone and the cloud. This cannot be undone. 1 item is skipped because it is on a storage space that is not connected.',
+        'They are deleted from this phone and the cloud. This cannot be undone. 1 item is skipped because it is on a storage space that is not connected.',
       ),
     ).toBeTruthy();
     expect(Object.keys(await states())).toHaveLength(5);
@@ -806,24 +1241,100 @@ describe('selection', () => {
     expect(tiles()).toHaveLength(3);
   });
 
-  test('a working message shows while a removal runs and the result replaces it', async () => {
+  test('a working message shows while a removal of one item runs and the result replaces it', async () => {
+    seedItem({ id: 'u1', name: 'u1.jpg', ...connected });
+    const release = cloud.holdRemovals();
+    await renderGallery();
+    await longPress('Photo: u1.jpg');
+
+    await press('Remove from cloud');
+
+    expect(screen.getByText('Removing 1 item from cloud')).toBeTruthy();
+    expect(isDisabled('Remove from cloud')).toBe(true);
+    await act(async () => {
+      release();
+    });
+
+    expect(screen.queryByText('Removing 1 item from cloud')).toBeNull();
+    expect(screen.getByText('1 removed from cloud')).toBeTruthy();
+  });
+
+  test('a removal of several items shows its progress with Cancel and the result counts the cancelled ones', async () => {
     seedItem({ id: 'u1', name: 'u1.jpg', ...connected });
     seedItem({ id: 'u2', name: 'u2.jpg', ...connected });
-    const release = cloud.holdRemovals();
+    let finish!: (result: RemovalResult) => void;
+    jest.spyOn(cloud, 'removeFromCloud').mockReturnValueOnce(
+      new Promise(resolve => {
+        finish = resolve;
+      }),
+    );
+    cloud.cancelJob.mockClear();
     await renderGallery();
     await longPress('Photo: u1.jpg');
     await press('Photo: u2.jpg');
 
     await press('Remove from cloud');
 
-    expect(screen.getByText('Removing 2 items from cloud')).toBeTruthy();
-    expect(isDisabled('Remove from cloud')).toBe(true);
-    await act(async () => {
-      release();
-    });
-
+    expect(screen.getByText('Removing from cloud')).toBeTruthy();
     expect(screen.queryByText('Removing 2 items from cloud')).toBeNull();
-    expect(screen.getByText('2 removed from cloud')).toBeTruthy();
+    act(() => {
+      DeviceEventEmitter.emit('HushVaultJobProgress', {
+        job: 'removeFromCloud',
+        done: 1,
+        total: 2,
+      });
+    });
+    expect(screen.getByText('Removing from cloud 1 of 2')).toBeTruthy();
+    expect(
+      screen.getByRole('progressbar').props.accessibilityValue,
+    ).toMatchObject({ now: 50 });
+
+    await press('Cancel');
+    expect(cloud.cancelJob).toHaveBeenCalledTimes(1);
+    expect(library.cancelJob).not.toHaveBeenCalled();
+    await act(async () =>
+      finish({ done: ['u1'], skipped: [], failed: [], cancelled: ['u2'] }),
+    );
+
+    expect(screen.queryByText(/Removing from cloud/)).toBeNull();
+    expect(screen.getByText('1 removed from cloud, 1 cancelled')).toBeTruthy();
+  });
+
+  test('an import of several files shows its progress and Cancel reaches the library module', async () => {
+    addSource('content://a', { name: 'a.jpg', kind: 'photo', digest: 'a' });
+    addSource('content://b', { name: 'b.jpg', kind: 'photo', digest: 'b' });
+    jest
+      .mocked(pickMedia)
+      .mockResolvedValueOnce(['content://a', 'content://b']);
+    let finish!: (
+      result: Awaited<ReturnType<typeof library.importMedia>>,
+    ) => void;
+    jest.spyOn(library, 'importMedia').mockReturnValueOnce(
+      new Promise(resolve => {
+        finish = resolve;
+      }),
+    );
+    library.cancelJob.mockClear();
+    await renderGallery();
+
+    await press('Add media');
+    act(() => {
+      DeviceEventEmitter.emit('HushVaultJobProgress', {
+        job: 'import',
+        done: 1,
+        total: 2,
+      });
+    });
+    expect(screen.getByText('Importing 1 of 2')).toBeTruthy();
+
+    await press('Cancel');
+    expect(library.cancelJob).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      finish({ added: [], stored: [], skipped: 0, failed: 0, cancelled: 2 }),
+    );
+
+    expect(screen.queryByText(/Importing/)).toBeNull();
+    expect(screen.getByText('0 added, 2 cancelled')).toBeTruthy();
   });
 
   test('Cancel on the delete confirmation deletes nothing and keeps the selection', async () => {
@@ -915,7 +1426,9 @@ describe('selection', () => {
     await press('Remove from cloud');
     expect(isDisabled('Remove from cloud')).toBe(true);
     expect(isDisabled('Delete')).toBe(true);
-    await act(async () => finish({ done: ['u1'], skipped: [], failed: [] }));
+    await act(async () =>
+      finish({ done: ['u1'], skipped: [], failed: [], cancelled: [] }),
+    );
 
     expect(screen.getByText('1 removed from cloud')).toBeTruthy();
   });
@@ -956,15 +1469,31 @@ describe('upload', () => {
     expect(screen.queryByLabelText('Upload all')).toBeNull();
   });
 
-  test('uploading with no storage space connected says to connect one', async () => {
+  test('with no storage space connected Upload all and Upload ask to connect one', async () => {
+    await renderGallery();
+
+    await press('Upload all');
+    expect(screen.getByText('Connect a storage space')).toBeTruthy();
+    await pressText('Not now');
+    await longPress('Photo: a.jpg');
+    await press('Upload');
+    expect(screen.getByText('Connect a storage space')).toBeTruthy();
+    expect((await cloud.uploadStatus()).running).toBe(false);
+
+    await pressText('Connect');
+    expect(navigate).toHaveBeenCalledWith('StorageSpaces');
+  });
+
+  test('with two storage spaces Upload all starts without asking where', async () => {
+    cloud.seedSpace({ label: 'one@example.com' });
+    cloud.seedSpace({ label: 'two@example.com' });
     await renderGallery();
 
     await press('Upload all');
 
-    expect(
-      screen.getByText('Connect a storage space before uploading.'),
-    ).toBeTruthy();
-    expect(screen.getAllByLabelText('On this phone')).toHaveLength(3);
+    expect(screen.queryByText('Upload to')).toBeNull();
+    expect(cloud.lastUploadTarget()).toBeNull();
+    expect((await cloud.uploadStatus()).runIds).toHaveLength(3);
   });
 
   test('selected items upload without a dialog and the others stay out', async () => {
@@ -1031,14 +1560,49 @@ describe('upload', () => {
     cloud.seedSpace({ label: 'me@example.com' });
     await renderGallery();
     await press('Upload all');
-    cloud.setItemProgress('a', 40, 100);
+    cloud.setItemProgress({ a: { sent: 40, total: 100 } });
     await poll();
 
     expect(screen.getByText('Uploading 1 of 3')).toBeTruthy();
     expect(screen.getByText('40%')).toBeTruthy();
     expect(screen.getAllByLabelText('Uploading')).toHaveLength(1);
     expect(screen.getAllByLabelText('Waiting')).toHaveLength(2);
-    expect(screen.queryByLabelText('On this phone')).toBeNull();
+    expect(screen.queryByLabelText('Phone only')).toBeNull();
+  });
+
+  test('parallel uploads show Uploading and their own percent on every in-flight tile', async () => {
+    cloud.seedSpace({ label: 'me@example.com' });
+    await renderGallery();
+    await press('Upload all');
+    cloud.setItemProgress({
+      a: { sent: 10, total: 100 },
+      b: { sent: 20, total: 100 },
+      c: { sent: 30, total: 100 },
+    });
+    await poll();
+
+    expect(screen.getAllByLabelText('Uploading')).toHaveLength(3);
+    expect(screen.getByText('10%')).toBeTruthy();
+    expect(screen.getByText('20%')).toBeTruthy();
+    expect(screen.getByText('30%')).toBeTruthy();
+  });
+
+  test('a progress tick re-renders only the tiles whose mark or percent changed', async () => {
+    cloud.seedSpace({ label: 'me@example.com' });
+    await renderGallery();
+    await press('Upload all');
+    cloud.setItemProgress({ a: { sent: 40, total: 100 } });
+    await poll();
+    mockTileRenders.clear();
+
+    cloud.setItemProgress({ a: { sent: 60, total: 100 } });
+    await poll();
+    expect(screen.getByText('60%')).toBeTruthy();
+    expect([...mockTileRenders.keys()]).toEqual(['a']);
+
+    mockTileRenders.clear();
+    await poll();
+    expect(mockTileRenders.size).toBe(0);
   });
 
   test('a run item that finished uploading shows no mark while the run continues', async () => {
@@ -1046,12 +1610,12 @@ describe('upload', () => {
     await renderGallery();
     await press('Upload all');
     cloud.setSentIds(['a']);
-    cloud.setItemProgress('b', 40, 100);
+    cloud.setItemProgress({ b: { sent: 40, total: 100 } });
     await poll();
 
     expect(screen.getAllByLabelText('Uploading')).toHaveLength(1);
     expect(screen.getAllByLabelText('Waiting')).toHaveLength(1);
-    expect(screen.queryByLabelText('On this phone')).toBeNull();
+    expect(screen.queryByLabelText('Phone only')).toBeNull();
     expect(screen.getByLabelText('Photo: a.jpg')).toBeTruthy();
   });
 
@@ -1082,7 +1646,7 @@ describe('upload', () => {
     cloud.finishUploads();
     await poll();
 
-    expect(screen.queryByLabelText('On this phone')).toBeNull();
+    expect(screen.queryByLabelText('Phone only')).toBeNull();
     expect(screen.getByText('3 uploaded')).toBeTruthy();
     expect(screen.queryByText(/Uploading \d of/)).toBeNull();
   });
@@ -1096,13 +1660,13 @@ describe('upload', () => {
     await press('Cancel upload');
     await poll();
 
-    expect(screen.getAllByLabelText('On this phone')).toHaveLength(2);
+    expect(screen.getAllByLabelText('Phone only')).toHaveLength(2);
     expect(screen.getByText('1 uploaded. Upload cancelled')).toBeTruthy();
 
     await press('Upload all');
     cloud.finishUploads();
     await poll();
-    expect(screen.queryByLabelText('On this phone')).toBeNull();
+    expect(screen.queryByLabelText('Phone only')).toBeNull();
   });
 
   test('a run that ended while the screen was gone is summarised once on the next focus', async () => {
@@ -1133,7 +1697,7 @@ describe('upload', () => {
     expect(
       screen.getByText('2 uploaded. No storage space has room for c.jpg'),
     ).toBeTruthy();
-    expect(screen.getAllByLabelText('On this phone')).toHaveLength(1);
+    expect(screen.getAllByLabelText('Phone only')).toHaveLength(1);
   });
 });
 

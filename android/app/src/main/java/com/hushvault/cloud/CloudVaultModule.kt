@@ -23,6 +23,7 @@ import com.google.android.gms.common.AccountPicker
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.hushvault.library.LibraryStore
+import com.hushvault.library.jobProgress
 import org.json.JSONObject
 import java.util.Base64
 import java.util.concurrent.Executors
@@ -38,6 +39,10 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
 
   // Thumbnails load on their own thread so a download or a cancel never waits behind a screenful of them.
   private val thumbnailExecutor = Executors.newSingleThreadExecutor()
+
+  // Reset when a removal is requested, not when it starts, so a cancel that arrives while it is still queued is kept.
+  @Volatile
+  private var jobCancelRequested = false
 
   @Volatile
   private var connecting: Promise? = null
@@ -83,6 +88,14 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
     // Not queued: the session must change in the order JS asked, even while a download holds the executor.
     settle(promise) {
       CloudSession.replace(session(vaultKeyBase64, vaultConfigJson))
+      // A publish that failed or was cut short last session is repaired at every unlock.
+      executor.execute {
+        try {
+          republishStale()
+        } catch (_: Exception) {
+          // Offline now; the next unlock or catalog edit tries again.
+        }
+      }
       null
     }
   }
@@ -142,11 +155,15 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
   @ReactMethod
   fun publishCatalog(promise: Promise) {
     run(promise) {
-      val session = unlockedSession()
-      if (!UploadState.status.running && SpaceStore.of(reactApplicationContext).list().isNotEmpty()) {
-        session.sharedEngine(reactApplicationContext).republishIfStale()
-      }
+      republishStale()
       null
+    }
+  }
+
+  private fun republishStale() {
+    val session = unlockedSession()
+    if (!UploadState.status.running && SpaceStore.of(reactApplicationContext).list().isNotEmpty()) {
+      session.sharedEngine(reactApplicationContext).republishIfStale()
     }
   }
 
@@ -254,11 +271,12 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
       check(!UploadState.status.running) { "Wait for the upload to finish." }
       SpaceStore.of(reactApplicationContext).remove(spaceKey)
       CloudSession.current?.dropSharedEngine()
+      LibraryStore.of(reactApplicationContext).spacesChanged()
       null
     }
   }
 
-  /** Uploads the On phone items among [ids] to the space [spaceKey], or to the one with the most free space when it is null; rejects while a run is active. */
+  /** Uploads the Phone only items among [ids] to the space [spaceKey], or to the one with the most free space when it is null; rejects while a run is active. */
   @ReactMethod
   fun startUpload(ids: ReadableArray, spaceKey: String?, promise: Promise) {
     val wanted = List(ids.size()) { ids.getString(it)!! }.toSet()
@@ -266,7 +284,6 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
       unlockedSession()
       check(!UploadState.status.running) { "An upload is already running." }
       val spaces = SpaceStore.of(reactApplicationContext).list()
-      check(spaces.isNotEmpty()) { "Connect a storage space before uploading." }
       check(spaceKey == null || spaces.any { it.info.key == spaceKey }) { "That storage space is not connected." }
       val items = LibraryStore.of(reactApplicationContext).state().items.filter { it.spaceKey == null && it.id in wanted }
       if (items.isEmpty()) return@run null
@@ -334,18 +351,33 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
     )
   }
 
-  /** Rejects while an upload runs. Resolves `{ done, skipped, failed }`. */
+  /** Rejects while an upload runs. Resolves `{ done, skipped, failed, cancelled }`; reports `removeFromCloud` job progress. */
   @ReactMethod
   fun removeFromCloud(ids: ReadableArray, promise: Promise) {
     val list = List(ids.size()) { ids.getString(it)!! }
-    run(promise) { unlockedSession().sharedEngine(reactApplicationContext).removeFromCloud(list).toMap() }
+    jobCancelRequested = false
+    run(promise) {
+      val progress = jobProgress(reactApplicationContext, "removeFromCloud")
+      unlockedSession().sharedEngine(reactApplicationContext).removeFromCloud(list, { jobCancelRequested }, progress::report).toMap()
+    }
   }
 
-  /** Rejects while an upload runs. Resolves `{ done, skipped, failed }`. */
+  /** Rejects while an upload runs. Resolves `{ done, skipped, failed, cancelled }`; reports `delete` job progress. */
   @ReactMethod
   fun deleteFromBoth(ids: ReadableArray, promise: Promise) {
     val list = List(ids.size()) { ids.getString(it)!! }
-    run(promise) { unlockedSession().sharedEngine(reactApplicationContext).deleteFromBoth(list).toMap() }
+    jobCancelRequested = false
+    run(promise) {
+      val progress = jobProgress(reactApplicationContext, "delete")
+      unlockedSession().sharedEngine(reactApplicationContext).deleteFromBoth(list, { jobCancelRequested }, progress::report).toMap()
+    }
+  }
+
+  /** Stops the running removal or delete before its next chunk of items; the chunks it finished stay done. */
+  @ReactMethod
+  fun cancelJob(promise: Promise) {
+    jobCancelRequested = true
+    promise.resolve(null)
   }
 
   @ReactMethod
@@ -360,9 +392,21 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
         putDouble("totalBytes", status.totalBytes.toDouble())
         putArray("runIds", Arguments.fromList(status.runIds))
         putArray("sentIds", Arguments.fromList(status.sentIds))
-        putString("currentId", status.currentId)
-        putDouble("itemSentBytes", status.itemSentBytes.toDouble())
-        putDouble("itemTotalBytes", status.itemTotalBytes.toDouble())
+        putArray("currentIds", Arguments.fromList(status.currentIds))
+        putMap(
+          "itemProgress",
+          Arguments.createMap().apply {
+            status.itemProgress.forEach { (id, progress) ->
+              putMap(
+                id,
+                Arguments.createMap().apply {
+                  putDouble("sent", progress.first.toDouble())
+                  putDouble("total", progress.second.toDouble())
+                },
+              )
+            }
+          },
+        )
         putArray("noRoom", Arguments.fromList(status.noRoom))
         putBoolean("stopped", status.stopped)
         putString("error", status.error)
@@ -446,6 +490,7 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
         session.dropSharedEngine()
         throw e
       }
+      LibraryStore.of(reactApplicationContext).spacesChanged()
     }
   }
 

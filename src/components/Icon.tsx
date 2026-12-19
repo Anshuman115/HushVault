@@ -6,6 +6,7 @@ import { size as tokens } from '../theme';
 export type IconName =
   | 'photo'
   | 'video'
+  | 'document'
   | 'settings'
   | 'back'
   | 'trash'
@@ -38,7 +39,6 @@ export type IconName =
   | 'search'
   | 'heart'
   | 'heartFilled'
-  | 'rotate'
   | 'volume'
   | 'volumeOff';
 
@@ -75,6 +75,12 @@ export function Icon({
           <Rect x="3.5" y="5" width="17" height="14" rx="1.5" {...common} />
           <Circle cx="8.5" cy="9.5" r="1.6" {...common} />
           <Path d="m4.5 17 4.7-5 3.3 3.4 3-2.6 4 3.7" {...common} />
+        </>
+      ) : null}
+      {name === 'document' ? (
+        <>
+          <Path d="M6.5 3.5h7l4 4v13h-11z" {...common} />
+          <Path d="M13.5 3.5v4h4M9 12.5h6M9 16h6" {...common} />
         </>
       ) : null}
       {name === 'video' ? (
@@ -263,12 +269,6 @@ export function Icon({
         <>
           <Circle cx="11" cy="11" r="6.5" {...common} />
           <Path d="m16 16 4.5 4.5" {...common} />
-        </>
-      ) : null}
-      {name === 'rotate' ? (
-        <>
-          <Path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" {...common} />
-          <Path d="M19.5 4.5v4h-4" {...common} />
         </>
       ) : null}
       {name === 'volume' || name === 'volumeOff' ? (

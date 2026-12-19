@@ -30,6 +30,14 @@ class CloudCatalogTest {
   }
 
   @Test
+  fun aDocumentSurvivesSerializeAndParse() {
+    val pdf = ITEM.copy(name = "Lease.pdf", kind = "document", mimeType = "application/pdf")
+    val original = CloudCatalog(3, emptyList(), listOf(pdf), listOf(pdf.id))
+
+    assertEquals(original, CloudCatalog.parse(original.toJson()))
+  }
+
+  @Test
   fun aFavouriteAndAnEditedNameSurviveAndAnItemWithoutTheFieldIsNotAFavourite() {
     val edited = ITEM.copy(name = "Beach.jpg", favourite = true)
     val original = CloudCatalog(3, emptyList(), listOf(edited), listOf(edited.id))

@@ -4,7 +4,11 @@ import { Image, NativeModules } from 'react-native';
 import { GalleryTile } from '../src/components/GalleryTile';
 import { LockedContext } from '../src/components/useLocked';
 import type { LibraryItem } from '../src/platform/localLibrary';
-import { requestedThumbnails, resetCloud } from './support/fakeCloudVault';
+import {
+  cancelledThumbnails,
+  requestedThumbnails,
+  resetCloud,
+} from './support/fakeCloudVault';
 
 jest.mock('../src/platform/cloudVault', () =>
   require('./support/fakeCloudVault'),
@@ -39,9 +43,8 @@ async function render(next: LibraryItem) {
         fetchThumb={
           !next.thumbUri && next.state === 'cloudOnly' && next.spaceConnected
         }
-        durationMs={null}
+        badge={null}
         status={null}
-        percent={null}
         selecting={false}
         selected={false}
         edge={100}
@@ -64,6 +67,29 @@ test('a Cloud only item without a thumbnail loads it as its tile appears', async
   });
 });
 
+test('a remounted tile reuses the thumbnail it already resolved', async () => {
+  const first = await render(item);
+  expect(requestedThumbnails()).toEqual(['one']);
+  expect(first.root.findByType(Image).props.source).toEqual({
+    uri: 'file:///library/thumbs/one.jpg',
+  });
+  await act(async () => first.unmount());
+
+  const second = await render(item);
+
+  expect(requestedThumbnails()).toEqual(['one']);
+  expect(second.root.findByType(Image).props.source).toEqual({
+    uri: 'file:///library/thumbs/one.jpg',
+  });
+});
+
+test('a tile that goes away drops its queued thumbnail request', async () => {
+  const tile = await render(item);
+  await act(async () => tile.unmount());
+
+  expect(cancelledThumbnails()).toContain('one');
+});
+
 test('items that cannot or need not load a thumbnail make no request', async () => {
   await render({ ...item, spaceConnected: false });
   await render({ ...item, thumbUri: 'file:///library/thumbs/one.jpg' });
@@ -82,9 +108,8 @@ test('a tile that appears while the vault is locked loads its thumbnail after un
         rotation={item.rotation}
         thumbUri={null}
         fetchThumb
-        durationMs={null}
+        badge={null}
         status={null}
-        percent={null}
         selecting={false}
         selected={false}
         edge={100}
@@ -116,7 +141,7 @@ describe('thumbnail requests to the native module', () => {
     jest.resetModules();
   });
 
-  test('share one in-flight request per item and ask again after it settles', async () => {
+  test('share one in-flight request per item and reuse the resolved uri', async () => {
     const loadThumbnail = jest.fn().mockResolvedValue('file:///t.jpg');
     NativeModules.CloudVault = { loadThumbnail };
     const real = jest.requireActual(
@@ -128,9 +153,88 @@ describe('thumbnail requests to the native module', () => {
       real.loadThumbnail('a'),
       real.loadThumbnail('b'),
     ]);
-    await real.loadThumbnail('a');
+    const again = await real.loadThumbnail('a');
 
-    expect([first, second, other]).toEqual(Array(3).fill('file:///t.jpg'));
-    expect(loadThumbnail.mock.calls).toEqual([['a'], ['b'], ['a']]);
+    expect([first, second, other, again]).toEqual(
+      Array(4).fill('file:///t.jpg'),
+    );
+    expect(loadThumbnail.mock.calls).toEqual([['a'], ['b']]);
+    expect(real.cachedThumbnail('a')).toBe('file:///t.jpg');
+  });
+
+  test('runs at most four native thumbnail loads at once', async () => {
+    const resolvers = new Map<string, (uri: string) => void>();
+    let active = 0;
+    let most = 0;
+    const loadThumbnail = jest.fn(
+      (id: string) =>
+        new Promise<string>(resolve => {
+          active += 1;
+          most = Math.max(most, active);
+          resolvers.set(id, uri => {
+            active -= 1;
+            resolve(uri);
+          });
+        }),
+    );
+    NativeModules.CloudVault = { loadThumbnail };
+    const real = jest.requireActual(
+      '../src/platform/cloudVault',
+    ) as typeof import('../src/platform/cloudVault');
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+    const requests = ids.map(id => real.loadThumbnail(id));
+
+    expect(loadThumbnail.mock.calls.map(call => call[0])).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+    ]);
+    for (const id of ids) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      resolvers.get(id)!(`file:///${id}`);
+    }
+    await Promise.all(requests);
+
+    expect(loadThumbnail.mock.calls.map(call => call[0])).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+      'f',
+      'e',
+    ]);
+    expect(most).toBe(4);
+  });
+
+  test('a queued request that is cancelled never reaches native', async () => {
+    const resolvers: Array<(uri: string) => void> = [];
+    const loadThumbnail = jest.fn(
+      (_id: string) =>
+        new Promise<string>(resolve => {
+          resolvers.push(resolve);
+        }),
+    );
+    NativeModules.CloudVault = { loadThumbnail };
+    const real = jest.requireActual(
+      '../src/platform/cloudVault',
+    ) as typeof import('../src/platform/cloudVault');
+    const requests = ['a', 'b', 'c', 'd', 'e'].map(id =>
+      real.loadThumbnail(id),
+    );
+    const dropped = requests[4].catch(() => 'dropped');
+
+    real.cancelThumbnail('e');
+    real.cancelThumbnail('a');
+    resolvers.forEach(resolve => resolve('file:///t.jpg'));
+    await Promise.all(requests.slice(0, 4));
+
+    expect(await dropped).toBe('dropped');
+    expect(loadThumbnail.mock.calls.map(call => call[0])).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+    ]);
   });
 });

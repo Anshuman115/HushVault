@@ -1,9 +1,9 @@
 import { useCallback } from 'react';
 import { useToast } from './Toast';
 import { FolderEdit, undoEdits } from '../domain/folderEdits';
+import { getLibrary } from '../platform/libraryStore';
 import {
   addToFolder,
-  listLibrary,
   moveToFolder,
   removeFromFolder,
 } from '../platform/localLibrary';
@@ -22,13 +22,13 @@ function apply(edit: FolderEdit) {
 
 /**
  * Returns a function that applies a folder edit and toasts `message` with an Undo that restores the membership the
- * folders had just before it. `onUndone`, when given, runs after an Undo.
+ * folders had just before it.
  */
-export function useFolderEdit(onUndone?: () => void) {
+export function useFolderEdit() {
   const toast = useToast();
   return useCallback(
     async (edit: FolderEdit, message: string) => {
-      const before = (await listLibrary()).folders;
+      const before = getLibrary().folders;
       await apply(edit);
       const undo = undoEdits(before, edit);
       toast(message, {
@@ -38,7 +38,6 @@ export function useFolderEdit(onUndone?: () => void) {
             try {
               for (const step of undo) await apply(step);
               toast('Undone');
-              onUndone?.();
             } catch (error) {
               toast(errorText(error, 'Try again.'));
             }
@@ -46,6 +45,6 @@ export function useFolderEdit(onUndone?: () => void) {
         },
       });
     },
-    [toast, onUndone],
+    [toast],
   );
 }

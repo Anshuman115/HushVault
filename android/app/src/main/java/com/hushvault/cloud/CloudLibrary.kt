@@ -55,5 +55,6 @@ interface CloudLibrary {
 
   fun markDownloaded(id: String)
 
-  fun deleteItem(id: String)
+  /** Removes the items and their files with one catalog save. */
+  fun deleteItems(ids: List<String>)
 }

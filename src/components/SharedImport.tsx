@@ -11,7 +11,7 @@ import { errorText } from '../domain/errorText';
 type Props = { onImported: () => void };
 
 /**
- * Imports the photos and videos other apps share to HushVault into All items. It is mounted only while the
+ * Imports the photos, videos and PDFs other apps share to HushVault into All items. It is mounted only while the
  * vault is unlocked; shares made while it is locked wait natively until the next mount takes them.
  */
 export function SharedImport({ onImported }: Props) {

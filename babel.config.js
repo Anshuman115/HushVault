@@ -1,5 +1,5 @@
 module.exports = {
   presets: ['module:@react-native/babel-preset'],
   // Must stay last.
-  plugins: ['react-native-reanimated/plugin'],
+  plugins: ['react-native-worklets/plugin'],
 };

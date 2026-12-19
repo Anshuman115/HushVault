@@ -5,9 +5,16 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 
 private const val HEADROOM_BYTES = 10L * 1024 * 1024
+private const val MAX_PARALLEL_UPLOADS = 3
+private const val REMOVAL_CHUNK = 50
 private val ITEM_ID = Regex("[A-Za-z0-9_-]{22}")
 
 /** Item and vault ids become file names and Drive queries, so every id from a catalog or a remote listing passes through here. */
@@ -22,7 +29,7 @@ data class UploadResult(val uploaded: List<String>, val noRoom: List<String>, va
 /**
  * Cloud operations over the connected [spaces]. [vaultJson] is the plaintext `vault.json` content
  * and [tempDir] holds encrypted temp files, which survive a stopped upload so it can resume.
- * Not thread safe: callers serialize every call.
+ * Not thread safe: callers serialize every call, though [upload] uses worker threads of its own.
  */
 class CloudEngine(
   private val vaultId: String,
@@ -34,7 +41,10 @@ class CloudEngine(
 ) {
   /**
    * Uploads the items of [ids] that are not in the cloud, in library order; other On phone items are untouched.
-   * [isStopped] is checked between items and after each acknowledged slice. Finished items are
+   * Up to three items upload at once; a video takes every slot, so it runs alone. Placement, the pending
+   * records and the catalog write stay on the calling thread. [isStopped] and [onProgress] are called from the
+   * worker threads, [onProgress] never by two at once. [isStopped] is checked before each item and after each
+   * acknowledged slice; an item that is not resumable (a small file) finishes once started. Finished items are
    * catalogued even when the run stops early or fails. With a [targetKey] every item goes to that
    * space or, when it lacks room, is reported in [UploadResult.noRoom]; null picks the space with the most free space.
    */
@@ -48,40 +58,70 @@ class CloudEngine(
     state.items.forEach { requireItemId(it.id) }
     republishIfStale(state)
     val remaining = spaces.associate { it.info.key to it.freeBytes() }.toMutableMap()
-    val uploaded = mutableMapOf<String, String>()
+    val uploaded: MutableMap<String, String> = ConcurrentHashMap()
     val noRoom = ArrayList<String>()
-    var stopped = false
+    val stopped = AtomicBoolean()
+    val failure = AtomicReference<Throwable>()
+    // A failed item stops the others the same way a stop request does.
+    val stop = { stopped.get() || failure.get() != null || isStopped() }
+    val progressLock = Any()
+    val slots = Semaphore(MAX_PARALLEL_UPLOADS)
+    val workers = Executors.newFixedThreadPool(MAX_PARALLEL_UPLOADS)
     try {
       for (item in state.items) {
         if (item.spaceKey != null || item.id !in ids) continue
-        if (isStopped()) throw CancellationException()
-        val saved = state.pending[item.id]?.takeIf { it.spaceKey in remaining && (targetKey == null || it.spaceKey == targetKey) }
-        val space = if (saved != null) {
-          spaces.first { it.info.key == saved.spaceKey }
-        } else {
-          spaces
-            .filter { targetKey == null || it.info.key == targetKey }
-            .filter { remaining.getValue(it.info.key) >= item.size + HEADROOM_BYTES }
-            .maxByOrNull { remaining.getValue(it.info.key) }
+        val permits = if (item.kind == "video") MAX_PARALLEL_UPLOADS else 1
+        slots.acquire(permits)
+        var started = false
+        try {
+          if (stop()) throw CancellationException()
+          val saved = state.pending[item.id]?.takeIf { it.spaceKey in remaining && (targetKey == null || it.spaceKey == targetKey) }
+          val space = if (saved != null) {
+            spaces.first { it.info.key == saved.spaceKey }
+          } else {
+            spaces
+              .filter { targetKey == null || it.info.key == targetKey }
+              .filter { remaining.getValue(it.info.key) >= item.size + HEADROOM_BYTES }
+              .maxByOrNull { remaining.getValue(it.info.key) }
+          }
+          if (space == null) {
+            noRoom += item.id
+            continue
+          }
+          val key = space.info.key
+          remaining[key] = remaining.getValue(key) - item.size
+          if (saved == null) library.savePending(item.id, Pending(key, null))
+          workers.execute {
+            try {
+              uploadItem(item.id, space, saved, stop) { id, sent, total -> synchronized(progressLock) { onProgress(id, sent, total) } }
+              uploaded[item.id] = key
+            } catch (_: CancellationException) {
+              stopped.set(true)
+            } catch (e: Throwable) {
+              failure.compareAndSet(null, e)
+            } finally {
+              slots.release(permits)
+            }
+          }
+          started = true
+        } finally {
+          if (!started) slots.release(permits)
         }
-        if (space == null) {
-          noRoom += item.id
-          continue
-        }
-        val key = space.info.key
-        remaining[key] = remaining.getValue(key) - item.size
-        if (saved == null) library.savePending(item.id, Pending(key, null))
-        uploadItem(item.id, space, saved?.session, isStopped, onProgress)
-        uploaded[item.id] = key
       }
     } catch (_: CancellationException) {
-      stopped = true
+      stopped.set(true)
+    } catch (e: Throwable) {
+      // Items in flight stop at their next slice, and the failure is thrown once they are catalogued.
+      failure.compareAndSet(null, e)
     } finally {
+      slots.acquireUninterruptibly(MAX_PARALLEL_UPLOADS)
+      workers.shutdown()
       if (uploaded.isNotEmpty()) {
         writeCatalog(state.items.map { if (it.id in uploaded) it.copy(spaceKey = uploaded[it.id]) else it })
       }
     }
-    return UploadResult(uploaded.keys.toList(), noRoom, stopped)
+    failure.get()?.let { throw it }
+    return UploadResult(state.items.map { it.id }.filter { it in uploaded }, noRoom, stopped.get())
   }
 
   /** Downloads and decrypts a Cloud only item into its local media file. [onProgress] may throw to cancel; nothing is left behind. */
@@ -92,9 +132,12 @@ class CloudEngine(
     library.markDownloaded(id)
   }
 
-  /** Downloads and decrypts the thumbnail of a Cloud only item into its thumbnail file. */
+  /** Downloads and decrypts the thumbnail of a Cloud only item into its thumbnail file, or keeps the one on disk. */
   fun downloadThumbnail(id: String) {
-    fetch(spaceOf(item(library.state(), id)), "thumbs/$id.enc", id, library.thumbFile(id), thumbnail = true)
+    val item = item(library.state(), id)
+    val dest = library.thumbFile(id)
+    if (dest.exists()) return
+    fetch(spaceOf(item), "thumbs/$id.enc", id, dest, thumbnail = true)
   }
 
   /**
@@ -120,30 +163,42 @@ class CloudEngine(
   }
 
   /**
-   * The space [spaceKey] was just connected: adds its items that are missing from the phone's catalog,
+   * The space [spaceKey] was just connected: adopts its catalog like [open] when it is not older than the phone's,
    * then writes the catalog to every connected space so the new one holds it too.
    */
   fun attach(spaceKey: String) {
-    val remote = newestCatalog(listOf(spaces.first { it.info.key == spaceKey }))
-    if (remote != null) {
-      library.mergeCatalog(remote.copy(spaces = emptyList(), items = remote.items.filter { it.spaceKey == spaceKey }))
-    }
+    newestCatalog(listOf(spaces.first { it.info.key == spaceKey }))?.let(library::mergeCatalog)
     writeCatalog(library.state().items)
   }
 
   /**
    * Deletes the cloud copy of each Uploaded item of [ids] whose space is connected; the items stay on the phone.
-   * Any other item is skipped, so a Remove never deletes the last copy.
+   * Any other item is skipped, so a Remove never deletes the last copy. See [deleteFromBoth] for [isCancelled] and [onProgress].
    */
-  fun removeFromCloud(ids: List<String>) = removeCloudCopies(ids, deleteLocal = false)
+  fun removeFromCloud(
+    ids: List<String>,
+    isCancelled: () -> Boolean = { false },
+    onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+  ) = removeCloudCopies(ids, deleteLocal = false, isCancelled, onProgress)
 
   /**
    * Deletes each item of [ids] from the cloud and the phone. An item whose space is not connected is skipped;
-   * an On phone item is deleted from the phone only.
+   * an On phone item is deleted from the phone only. The items go in chunks of [REMOVAL_CHUNK] with one catalog
+   * write each. [isCancelled] is checked before each chunk: the chunks that finished stay done and the rest is
+   * reported as cancelled. [onProgress] gets the count of items handled so far, after each chunk.
    */
-  fun deleteFromBoth(ids: List<String>) = removeCloudCopies(ids, deleteLocal = true)
+  fun deleteFromBoth(
+    ids: List<String>,
+    isCancelled: () -> Boolean = { false },
+    onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+  ) = removeCloudCopies(ids, deleteLocal = true, isCancelled, onProgress)
 
-  private fun removeCloudCopies(ids: List<String>, deleteLocal: Boolean): RemovalResult {
+  private fun removeCloudCopies(
+    ids: List<String>,
+    deleteLocal: Boolean,
+    isCancelled: () -> Boolean,
+    onProgress: (done: Int, total: Int) -> Unit,
+  ): RemovalResult {
     // The upload job runs its own engine, and two engines must not write the catalog together.
     check(!UploadState.status.running) { "Wait for the upload to finish." }
     ids.forEach(::requireItemId)
@@ -152,69 +207,86 @@ class CloudEngine(
     val done = ArrayList<String>()
     val skipped = ArrayList<String>()
     val failed = ArrayList<RemovalFailure>()
-    val fromCloud = HashSet<String>()
-    val republish = lazy { republishIfStale(state) }
-    for (id in ids.distinct()) {
+    val cancelled = ArrayList<String>()
+    // The space is null for an On phone item that Delete removes from the phone only.
+    val work = ArrayList<Pair<String, StorageSpace?>>()
+    val distinct = ids.distinct()
+    for (id in distinct) {
       val item = items[id]
       if (item == null) {
         skipped += id
       } else if (item.spaceKey == null) {
-        if (deleteLocal) done += id else skipped += id
+        if (deleteLocal) work += id to null else skipped += id
       } else {
         val space = spaces.firstOrNull { it.info.key == item.spaceKey }
-        if (space == null || (!deleteLocal && !library.hasLocalCopy(id))) {
-          skipped += id
-          continue
-        }
-        republish.value
-        try {
-          deleteRemote(space, id)
-          fromCloud += id
-          done += id
-        } catch (e: IOException) {
-          failed += RemovalFailure(id, e.message ?: "The cloud copy could not be deleted")
-        }
+        if (space == null || (!deleteLocal && !library.hasLocalCopy(id))) skipped += id else work += id to space
       }
     }
-    if (fromCloud.isNotEmpty()) {
-      writeCatalog(
-        if (deleteLocal) state.items.filter { it.id !in fromCloud } else state.items.map { if (it.id in fromCloud) it.copy(spaceKey = null) else it },
-      )
-    }
-    if (deleteLocal) {
-      for (id in done) {
-        File(tempDir, "$id.enc").delete()
-        library.deleteItem(id)
+    val handled = { skipped.size + done.size + failed.size }
+    onProgress(handled(), distinct.size)
+    val republish = lazy { republishIfStale(state) }
+    var remaining = state.items
+    val chunks = work.chunked(REMOVAL_CHUNK)
+    for ((index, chunk) in chunks.withIndex()) {
+      if (isCancelled()) {
+        cancelled += chunks.drop(index).flatten().map { it.first }
+        break
       }
+      val cloud = chunk.mapNotNull { (id, space) -> space?.let { id to it } }
+      if (cloud.isNotEmpty()) republish.value
+      val failures = deleteRemote(cloud)
+      val removed = ArrayList<String>()
+      for ((id, _) in chunk) {
+        val reason = failures[id]
+        if (reason != null) failed += RemovalFailure(id, reason) else removed += id
+      }
+      // Local deletion comes before the publish: a failed publish is repaired later, but an item whose cloud copy is gone must not stay behind.
+      if (deleteLocal && removed.isNotEmpty()) {
+        removed.forEach { File(tempDir, "$it.enc").delete() }
+        library.deleteItems(removed)
+      }
+      done += removed
+      val fromCloud = cloud.map { it.first }.filter { it !in failures }.toSet()
+      if (fromCloud.isNotEmpty()) {
+        remaining = if (deleteLocal) remaining.filter { it.id !in fromCloud } else remaining.map { if (it.id in fromCloud) it.copy(spaceKey = null) else it }
+        writeCatalog(remaining)
+      }
+      onProgress(handled(), distinct.size)
     }
-    return RemovalResult(done, skipped, failed)
+    return RemovalResult(done, skipped, failed, cancelled)
   }
 
+  /** [saved] is the pending record the run started with, null for an item never tried: its files cannot exist yet. */
   private fun uploadItem(
     id: String,
     space: StorageSpace,
-    session: UploadSession?,
+    saved: Pending?,
     isStopped: () -> Boolean,
     onProgress: (String, Long, Long) -> Unit,
   ) {
     // A resumed session needs the exact bytes it started with, so the temp file is not re-encrypted.
+    val session = saved?.session
     val media = File(tempDir, "$id.enc")
     if (session == null) CloudCrypto.encryptFile(vaultKey, vaultId, id, library.mediaFile(id), media)
     val total = media.length()
-    space.put("items/$id.enc", media, session) {
+    onProgress(id, session?.offset ?: 0, total)
+    var resumable = session != null
+    space.put("items/$id.enc", media, session, isNew = saved == null) {
+      resumable = true
       library.savePending(id, Pending(space.info.key, it))
       onProgress(id, it.offset, total)
       if (isStopped()) throw CancellationException()
     }
     // The session is finished; a rerun after a later failure must re-encrypt and replace the file.
-    library.savePending(id, Pending(space.info.key, null))
+    // A file sent in one request never had a session to clear.
+    if (resumable) library.savePending(id, Pending(space.info.key, null))
     media.delete()
     val thumb = library.thumbFile(id)
     if (thumb.exists()) {
       val sealed = File(tempDir, "$id.thumb.enc")
       try {
         CloudCrypto.encryptFile(vaultKey, vaultId, id, thumb, sealed, thumbnail = true)
-        space.put("thumbs/$id.enc", sealed)
+        space.put("thumbs/$id.enc", sealed, isNew = saved == null)
       } finally {
         sealed.delete()
       }
@@ -324,10 +396,22 @@ class CloudEngine(
     }
   }
 
-  // The media goes last: a failure part way never leaves a catalog entry without its media.
-  private fun deleteRemote(space: StorageSpace, id: String) {
-    space.delete("thumbs/$id.enc")
-    space.delete("items/$id.enc")
+  /**
+   * Deletes the cloud files of each (item id, space) pair and returns the reason for every id that failed.
+   * Thumbnails go first and the media only of the items whose thumbnail is gone: a failure part way never
+   * leaves a catalog entry without its media.
+   */
+  private fun deleteRemote(copies: List<Pair<String, StorageSpace>>): Map<String, String> {
+    val failures = LinkedHashMap<String, String>()
+    for (dir in listOf("thumbs", "items")) {
+      for ((space, ids) in copies.filter { it.first !in failures }.groupBy({ it.second }, { it.first })) {
+        val idOf = ids.associateBy { "$dir/$it.enc" }
+        for ((path, error) in space.delete(idOf.keys.toList())) {
+          failures[idOf.getValue(path)] = error.message ?: "The cloud copy could not be deleted"
+        }
+      }
+    }
+    return failures
   }
 
   private fun item(state: CloudState, id: String) = requireItemId(id).let { state.items.first { item -> item.id == id } }

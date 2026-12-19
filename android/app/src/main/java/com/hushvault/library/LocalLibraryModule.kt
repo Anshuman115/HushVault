@@ -13,14 +13,19 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.ViewManager
 import com.hushvault.cloud.CatalogFolder
 import com.hushvault.cloud.SpaceStore
+import java.io.File
 import java.util.concurrent.Executors
 
 private const val DELETE_ORIGINALS = 7201
+
+/** The event that carries a [LibraryChange] to JS. */
+private const val LIBRARY_CHANGED = "HushVaultLibraryChanged"
 
 /** The delete request Android is asking the user to confirm; the counts are what the result reports. */
 private class PendingDelete(val promise: Promise, val deleted: Int, val notDeleted: Int)
@@ -30,7 +35,16 @@ class LocalLibraryModule(
 ) : ReactContextBaseJavaModule(context) {
   // Store calls block on file work, so they stay off the bridge thread.
   private val executor = Executors.newSingleThreadExecutor()
-  private val store by lazy { LibraryStore.of(context) }
+  private val lazyStore = lazy { LibraryStore.of(context).also { it.onChange = ::emitChange } }
+  private val store get() = lazyStore.value
+
+  // One renderer is open at a time and draws one page at a time, so PDF calls share one thread.
+  private val pdfExecutor = Executors.newSingleThreadExecutor()
+  private val pdf = PdfViewer(File(context.cacheDir, "pdf"))
+
+  // Reset when a job is requested, not when it starts, so a cancel that arrives while it is still queued is kept.
+  @Volatile
+  private var cancelRequested = false
 
   @Volatile
   private var pendingDelete: PendingDelete? = null
@@ -59,11 +73,14 @@ class LocalLibraryModule(
 
   override fun invalidate() {
     SharedMedia.onShared = null
+    if (lazyStore.isInitialized()) store.onChange = null
     reactApplicationContext.removeActivityEventListener(activityListener)
     executor.shutdown()
+    pdfExecutor.execute(pdf::close)
+    pdfExecutor.shutdown()
   }
 
-  /** Resolves the content URIs of the photos and videos shared to the app since the last call, and forgets them. */
+  /** Resolves the content URIs of the photos, videos and PDFs shared to the app since the last call, and forgets them. */
   @ReactMethod
   fun takeSharedUris(promise: Promise) {
     promise.resolve(Arguments.fromList(SharedMedia.take()))
@@ -102,52 +119,75 @@ class LocalLibraryModule(
 
   /**
    * The new items go into the folder [folderId] when it is given. `stored` lists the picked URIs whose content
-   * is in the vault: added, or already stored. Unsupported and failed URIs are not in it.
+   * is in the vault: added, or already stored. Unsupported and failed URIs are not in it. A [cancelJob] stops
+   * before the next file; `cancelled` counts the files not started. Progress goes out as `import` job events.
    */
   @ReactMethod
   fun importUris(uris: ReadableArray, folderId: String?, promise: Promise) {
     val list = List(uris.size()) { uris.getString(it)!! }
+    cancelRequested = false
     run(promise) {
       val added = Arguments.createArray()
       val stored = Arguments.createArray()
-      var skipped = 0
-      var failed = 0
-      for (uri in list) {
-        try {
-          val imported = store.importUri(reactApplicationContext.contentResolver, Uri.parse(uri), folderId)
-          if (imported != null) stored.pushString(uri)
-          if (imported?.added == true) added.pushMap(imported.item.toMap()) else skipped += 1
-        } catch (_: Exception) {
-          failed += 1
-        }
+      val progress = jobProgress(reactApplicationContext, "import")
+      val outcome = runItems(list, { cancelRequested }, progress::report, "The file could not be read") { uri ->
+        val imported = store.importUri(reactApplicationContext.contentResolver, Uri.parse(uri), folderId)
+        if (imported != null) stored.pushString(uri)
+        if (imported?.added == true) added.pushMap(imported.item.toMap())
+        imported?.added == true
       }
       Arguments.createMap().apply {
         putArray("added", added)
         putArray("stored", stored)
-        putInt("skipped", skipped)
-        putInt("failed", failed)
+        putInt("skipped", outcome.skipped.size)
+        putInt("failed", outcome.failed.size)
+        putInt("cancelled", outcome.cancelled.size)
       }
     }
+  }
+
+  /** Stops the running import or export before its next item; the items it finished stay done. */
+  @ReactMethod
+  fun cancelJob(promise: Promise) {
+    cancelRequested = true
+    promise.resolve(null)
   }
 
   @ReactMethod
   fun list(promise: Promise) {
     run(promise) {
-      val connected = SpaceStore.of(reactApplicationContext).list().map { it.info.key }.toSet()
-      val catalog = store.catalog
-      val items = Arguments.createArray()
-      catalog.items.forEach { items.pushMap(it.toMap(catalog, connected)) }
-      val order = Arguments.createArray()
-      catalog.order.forEach { order.pushString(it) }
-      val folders = Arguments.createArray()
-      catalog.folders.forEach { folders.pushMap(it.toMap()) }
+      val (version, catalog) = store.snapshot()
       Arguments.createMap().apply {
-        putArray("items", items)
-        putArray("order", order)
-        putArray("folders", folders)
+        putDouble("version", version.toDouble())
+        putArray("items", itemMaps(catalog.items, catalog))
+        putArray("order", Arguments.fromList(catalog.order))
+        putArray("folders", folderMaps(catalog.folders))
       }
     }
   }
+
+  // Runs on the thread that saved, which holds the store's lock, so events arrive in save order.
+  private fun emitChange(change: LibraryChange) {
+    // The upload job can save while the app has no JS context; the next load reads the library.
+    if (!reactApplicationContext.hasActiveReactInstance()) return
+    val event = Arguments.createMap().apply {
+      putDouble("version", change.version.toDouble())
+      putArray("items", itemMaps(change.changed, change.catalog))
+      putArray("removed", Arguments.fromList(change.removed))
+      change.order?.let { putArray("order", Arguments.fromList(it)) }
+      change.folders?.let { putArray("folders", folderMaps(it)) }
+    }
+    reactApplicationContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(LIBRARY_CHANGED, event)
+  }
+
+  private fun itemMaps(items: List<StoredItem>, catalog: StoredCatalog): WritableArray {
+    // Reading the connected spaces opens the keystore, so it is skipped when no item is in the cloud.
+    val connected = if (items.any { it.spaceKey != null }) SpaceStore.of(reactApplicationContext).list().map { it.info.key }.toSet() else emptySet()
+    return Arguments.createArray().also { array -> items.forEach { array.pushMap(it.toMap(catalog, connected)) } }
+  }
+
+  private fun folderMaps(folders: List<CatalogFolder>): WritableArray =
+    Arguments.createArray().also { array -> folders.forEach { array.pushMap(it.toMap()) } }
 
   @ReactMethod
   fun setFavourite(id: String, favourite: Boolean, promise: Promise) = run(promise) {
@@ -234,18 +274,55 @@ class LocalLibraryModule(
     }
   }
 
-  /** Resolves `{ done, skipped, failed }`; only Uploaded items are removed. */
+  /** Resolves `{ done, skipped, failed, cancelled }`; only Uploaded items are removed. */
   @ReactMethod
   fun removeFromPhone(ids: ReadableArray, promise: Promise) {
     val list = List(ids.size()) { ids.getString(it)!! }
     run(promise) { store.removeLocalCopies(list).toMap() }
   }
 
-  /** Resolves `{ done, skipped, failed }`; items without a local copy are skipped. */
+  /** Resolves `{ done, skipped, failed, cancelled }`; items without a local copy are skipped. Reports `export` job progress. */
   @ReactMethod
   fun exportToPhone(ids: ReadableArray, promise: Promise) {
     val list = List(ids.size()) { ids.getString(it)!! }
-    run(promise) { store.exportToPhone(reactApplicationContext.contentResolver, list).toMap() }
+    cancelRequested = false
+    run(promise) {
+      val progress = jobProgress(reactApplicationContext, "export")
+      store.exportToPhone(reactApplicationContext.contentResolver, list, { cancelRequested }, progress::report).toMap()
+    }
+  }
+
+  /** Opens the PDF [id] for the viewer and resolves the size of each page as `{ w, h }`; rejects a protected or damaged file. */
+  @ReactMethod
+  fun openPdf(id: String, promise: Promise) = runPdf(promise) {
+    Arguments.createArray().also { sizes ->
+      pdf.open(id, store.mediaFile(id)).forEach { (w, h) ->
+        sizes.pushMap(Arguments.createMap().apply { putInt("w", w); putInt("h", h) })
+      }
+    }
+  }
+
+  /** Resolves the file URI of page [page] of the open PDF [id], drawn [widthPx] px wide. */
+  @ReactMethod
+  fun renderPdfPage(id: String, page: Int, widthPx: Int, promise: Promise) = runPdf(promise) {
+    "file://${pdf.render(id, page, widthPx).absolutePath}"
+  }
+
+  /** Closes the open PDF and deletes the pages drawn from it. */
+  @ReactMethod
+  fun closePdf(promise: Promise) = runPdf(promise) {
+    pdf.close()
+    null
+  }
+
+  private fun runPdf(promise: Promise, block: () -> Any?) {
+    pdfExecutor.execute {
+      try {
+        promise.resolve(block())
+      } catch (e: Throwable) {
+        promise.reject("E_LIBRARY", e)
+      }
+    }
   }
 
   // Blocks must return null, not Unit: the bridge cannot convert kotlin.Unit and the promise would never settle.

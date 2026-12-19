@@ -7,15 +7,18 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 
+const val R2_DEFAULT_LIMIT_BYTES = 10_000_000_000L
 private const val KEY_ID = "AKIATESTKEYID"
 private const val SECRET = "test-signing-material"
 private const val MIN_PART = 5 * 1024 * 1024
 
 /**
- * An R2 look-alike: one bucket of objects, multipart uploads, ListObjectsV2 and ListParts with a small page size.
- * Every request must carry a valid SigV4 signature for [KEY_ID] and [SECRET], or it gets a 403.
+ * An R2 look-alike: one bucket of objects, multipart uploads, DeleteObjects, ListObjectsV2 and ListParts with a
+ * small page size. Every request must carry a valid SigV4 signature for [KEY_ID] and [SECRET], or it gets a 403.
  */
 class FakeR2(val bucket: String = "vault-bucket", var pageSize: Int = 1000) : Dispatcher() {
   private class Upload(val key: String) {
@@ -31,6 +34,16 @@ class FakeR2(val bucket: String = "vault-bucket", var pageSize: Int = 1000) : Di
 
   /** Requests it matches get a 500 and change nothing. */
   var fail: (RecordedRequest) -> Boolean = { false }
+
+  /** DeleteObjects keeps the keys it matches and answers an error entry for each. */
+  var refuseDelete: (key: String) -> Boolean = { false }
+
+  private fun isDelete(request: RecordedRequest) = request.method == "POST" && "delete" in request.requestUrl!!.queryParameterNames
+
+  fun deleteRequests() = requests.filter(::isDelete)
+
+  /** The number of keys in each DeleteObjects request, in order. */
+  fun deletedKeyCounts() = requests.indices.filter { isDelete(requests[it]) }.map { Regex("<Key>").findAll(String(bodies[it])).count() }
 
   fun endpoint(): HttpUrl = server.url("/")
 
@@ -50,7 +63,8 @@ class FakeR2(val bucket: String = "vault-bucket", var pageSize: Int = 1000) : Di
     if (fail(request)) return MockResponse().setResponseCode(500)
     val url = request.requestUrl!!
     val payload = request.getHeader("x-amz-content-sha256")!!
-    val signed = mapOf("x-amz-content-sha256" to payload, "x-amz-date" to request.getHeader("x-amz-date")!!)
+    val signed = mapOf("x-amz-content-sha256" to payload, "x-amz-date" to request.getHeader("x-amz-date")!!) +
+      listOfNotNull(request.getHeader("Content-MD5")?.let { "content-md5" to it })
     if (payload != "UNSIGNED-PAYLOAD" || request.getHeader("Authorization") != signer.authorization(request.method!!, url, signed, payload)) {
       return error(403, "SignatureDoesNotMatch", "The request signature does not match.")
     }
@@ -70,7 +84,9 @@ class FakeR2(val bucket: String = "vault-bucket", var pageSize: Int = 1000) : Di
         objects[key] = body
         MockResponse()
       }
-      "POST" -> if ("uploads" in names) {
+      "POST" -> if ("delete" in names) {
+        deleteObjects(request.getHeader("Content-MD5"), body)
+      } else if ("uploads" in names) {
         val id = "upload-${uploads.size + 1}"
         uploads[id] = Upload(key)
         xml("<InitiateMultipartUploadResult><UploadId>$id</UploadId></InitiateMultipartUploadResult>")
@@ -86,6 +102,17 @@ class FakeR2(val bucket: String = "vault-bucket", var pageSize: Int = 1000) : Di
   }
 
   private fun etag(bytes: ByteArray) = "\"${sha256Hex(bytes).take(32)}\""
+
+  private fun deleteObjects(md5: String?, body: ByteArray): MockResponse {
+    if (md5 != Base64.getEncoder().encodeToString(MessageDigest.getInstance("MD5").digest(body))) {
+      return error(400, "InvalidDigest", "The Content-MD5 you specified was invalid.")
+    }
+    val keys = Regex("<Object><Key>(.*?)</Key></Object>").findAll(String(body)).map { it.groupValues[1] }.toList()
+    if (keys.size > 1000) return error(400, "MalformedXML", "The XML you provided was not well-formed or did not validate against our published schema.")
+    val refused = keys.filter(refuseDelete)
+    (keys - refused.toSet()).forEach { objects.remove(it) }
+    return xml("<DeleteResult>${refused.joinToString("") { "<Error><Key>$it</Key><Code>AccessDenied</Code><Message>Access Denied.</Message></Error>" }}</DeleteResult>")
+  }
 
   private fun complete(id: String, request: String): MockResponse {
     val upload = uploads.getValue(id)

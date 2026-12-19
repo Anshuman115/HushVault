@@ -10,7 +10,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** A Drive v3 look-alike: folders and files by id, resumable sessions, quota, list, media download, delete. */
+/** A Drive v3 look-alike: folders and files by id, resumable and multipart uploads, quota, list, media download, delete. */
 class FakeDrive(var limit: Long?, var usage: Long = 0) : Dispatcher() {
   class Node(val id: String, val name: String, val parent: String, val folder: Boolean) {
     val bytes = ByteArrayOutputStream()
@@ -48,6 +48,8 @@ class FakeDrive(var limit: Long?, var usage: Long = 0) : Dispatcher() {
 
   fun sessionRequests() = requests.filter { it.method == "PUT" }
 
+  fun multipartRequests() = requests.filter { it.requestUrl!!.queryParameter("uploadType") == "multipart" }
+
   @Synchronized
   override fun dispatch(request: RecordedRequest): MockResponse {
     requests += request
@@ -71,6 +73,7 @@ class FakeDrive(var limit: Long?, var usage: Long = 0) : Dispatcher() {
         val meta = JSONObject(String(body))
         json(JSONObject().put("id", add(meta.getString("name"), meta.getJSONArray("parents").getString(0), true).id))
       }
+      path.startsWith("/upload/drive/v3/files") && query.queryParameter("uploadType") == "multipart" -> multipart(request, body)
       path.startsWith("/upload/drive/v3/files") -> {
         val meta = if (body.isEmpty()) JSONObject() else JSONObject(String(body))
         val target = path.removePrefix("/upload/drive/v3/files").removePrefix("/").ifEmpty { null }?.let { nodes[it] }
@@ -119,6 +122,22 @@ class FakeDrive(var limit: Long?, var usage: Long = 0) : Dispatcher() {
     val parent = Regex("'([^']*)' in parents and trashed=false$").find(q)!!.groupValues[1]
     val found = nodes.values.filter { it.parent == parent && (name == null || it.name == name) }
     return json(JSONObject().put("files", JSONArray(found.map { JSONObject().put("id", it.id).put("name", it.name) })))
+  }
+
+  /** One request with the JSON metadata and the bytes: creates the file, or updates the one the path names. */
+  private fun multipart(request: RecordedRequest, body: ByteArray): MockResponse {
+    val type = request.getHeader("Content-Type")!!
+    check(type.startsWith("multipart/related; boundary=")) { type }
+    // ISO-8859-1 maps every byte to one char, so the binary part survives the split.
+    val parts = String(body, Charsets.ISO_8859_1).split("--" + type.substringAfter("boundary="))
+    val (metadata, media) = listOf(parts[1], parts[2]).map { it.substringAfter("\r\n\r\n").removeSuffix("\r\n") }
+    val meta = JSONObject(metadata)
+    val target = request.requestUrl!!.encodedPath.removePrefix("/upload/drive/v3/files").removePrefix("/").ifEmpty { null }?.let { nodes[it] }
+    val node = target ?: add(meta.getString("name"), meta.getJSONArray("parents").getString(0), false)
+    node.bytes.reset()
+    node.bytes.write(media.toByteArray(Charsets.ISO_8859_1))
+    node.revisions += "rev-${++counter}"
+    return json(JSONObject().put("id", node.id))
   }
 
   private fun upload(session: Session, request: RecordedRequest, body: ByteArray): MockResponse {

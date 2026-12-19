@@ -1,6 +1,6 @@
 ---
 name: HushVault
-description: A calm local-first private vault for photos and videos.
+description: A calm local-first private vault for photos, videos and PDFs.
 colors:
   forest: '#10251f'
   forest-deep: '#0b1915'

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AppState, AppStateStatus } from 'react-native';
 import {
   act,
   fireEvent,
@@ -11,6 +12,7 @@ import { themes } from '../src/theme';
 import { version } from '../package.json';
 import { ThemeProvider } from '../src/components/ThemeProvider';
 import { ToastProvider } from '../src/components/Toast';
+import { loadLibrary } from '../src/platform/libraryStore';
 import { SettingsScreen } from '../src/screens/SettingsScreen';
 import {
   biometricsAreSupported,
@@ -18,7 +20,11 @@ import {
   enableBiometricUnlock,
 } from '../src/domain/vaultSession';
 import { resetCloud, seedSpace } from './support/fakeCloudVault';
-import { resetLibrary, seedItem } from './support/fakeLocalLibrary';
+import {
+  emitLibraryChanges,
+  resetLibrary,
+  seedItem,
+} from './support/fakeLocalLibrary';
 
 jest.mock('../src/domain/vaultSession', () => ({
   biometricsAreSupported: jest.fn(async () => false),
@@ -82,6 +88,9 @@ function Host({ onLock }: { onLock: () => void }) {
 }
 
 async function renderSettings(onLock = jest.fn()) {
+  await act(async () => {
+    await loadLibrary();
+  });
   await renderAsync(<Host onLock={onLock} />);
 }
 
@@ -214,6 +223,17 @@ test('storage summary shows only the phone row when no copies are in spaces', as
   expect(screen.queryByText('phone@example.com')).toBeNull();
 });
 
+test('storage summary follows the library while the screen stays open', async () => {
+  seedItem({ id: 'phone', name: 'Phone', size: 3 * 1_000_000 });
+  await renderSettings();
+  expect(screen.getByText('3.0 MB · 1 item')).toBeTruthy();
+
+  seedItem({ id: 'more', name: 'More', size: 2 * 1_000_000 });
+  act(() => emitLibraryChanges());
+
+  expect(screen.getByText('5.0 MB · 2 items')).toBeTruthy();
+});
+
 test('storage spaces shows how many accounts are connected and refreshes on return', async () => {
   seedSpace({ label: 'one@example.com' });
   seedSpace({ label: 'two@example.com' });
@@ -242,6 +262,28 @@ test('fingerprint unlock is disabled with a hint when the phone has no fingerpri
   expect(
     screen.getByRole('switch', { name: 'Fingerprint unlock' }),
   ).toBeDisabled();
+});
+
+test('fingerprint unlock becomes available when the app returns after enrolling a fingerprint', async () => {
+  let notify: (state: AppStateStatus) => void = () => {};
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_, handler) => {
+    notify = handler as (state: AppStateStatus) => void;
+    return { remove: jest.fn() };
+  });
+  await renderSettings();
+  expect(
+    screen.getByRole('switch', { name: 'Fingerprint unlock' }),
+  ).toBeDisabled();
+
+  jest.mocked(biometricsAreSupported).mockResolvedValueOnce(true);
+  await act(async () => notify('active'));
+
+  expect(
+    screen.getByRole('switch', { name: 'Fingerprint unlock' }),
+  ).toBeEnabled();
+  expect(
+    screen.queryByText('Set up a fingerprint in phone settings'),
+  ).toBeNull();
 });
 
 test('fingerprint unlock starts on when a key is stored and the hardware supports it', async () => {

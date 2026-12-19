@@ -12,7 +12,6 @@ export type Colors = {
   accentSoft: string;
   danger: string;
   dangerSoft: string;
-  success: string;
   scrim: string;
   ripple: string;
 };
@@ -32,7 +31,6 @@ export const themes: Record<'light' | 'dark', Colors> = {
     accentSoft: '#dde8de',
     danger: '#b3382f',
     dangerSoft: '#f4dedb',
-    success: '#3f8a5b',
     scrim: 'rgba(10, 20, 16, 0.45)',
     ripple: 'rgba(23, 34, 30, 0.12)',
   },
@@ -50,13 +48,12 @@ export const themes: Record<'light' | 'dark', Colors> = {
     accentSoft: '#233b2f',
     danger: '#f2887c',
     dangerSoft: '#3b201d',
-    success: '#6bc48a',
     scrim: 'rgba(0, 0, 0, 0.6)',
     ripple: 'rgba(230, 236, 232, 0.12)',
   },
 };
 
-export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
+export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 };
 
 export const typography = {
   title: { fontSize: 20, lineHeight: 28, fontWeight: '500' as const },

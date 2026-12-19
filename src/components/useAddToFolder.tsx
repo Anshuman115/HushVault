@@ -9,11 +9,8 @@ import { useFolderEdit } from './useFolderEdit';
 import { useToast } from './Toast';
 import { useTheme } from './useTheme';
 import { countText } from '../domain/itemActions';
-import {
-  createFolder,
-  LibraryFolder,
-  listLibrary,
-} from '../platform/localLibrary';
+import { useLibraryFolders } from '../platform/libraryStore';
+import { createFolder, LibraryFolder } from '../platform/localLibrary';
 import { size } from '../theme';
 import { errorText } from '../domain/errorText';
 
@@ -23,40 +20,23 @@ type Choice = { ids: string[]; from: string | null };
 /**
  * `chooseFolder(ids)` opens a sheet of the folders and a New folder row, adds `ids` to the one picked and calls
  * `onChanged`, when given, after it. `chooseMoveTarget(ids, from)` does the same but moves `ids` out of the folder
- * `from`, which the sheet leaves out. Each result toast has an Undo; `onUndone`, when given, runs after it.
- * Render `sheet` once.
+ * `from`, which the sheet leaves out. Each result toast has an Undo. Render `sheet` once.
  */
-export function useAddToFolder(onChanged?: () => void, onUndone?: () => void) {
+export function useAddToFolder(onChanged?: () => void) {
   const toast = useToast();
-  const editFolders = useFolderEdit(onUndone);
+  const editFolders = useFolderEdit();
   const { colors } = useTheme();
-  const [choice, setChoice] = useState<
-    (Choice & { folders: LibraryFolder[] }) | null
-  >(null);
+  const folders = useLibraryFolders();
+  const [choice, setChoice] = useState<Choice | null>(null);
   const [naming, setNaming] = useState<Choice | null>(null);
 
-  const choose = useCallback(
-    async (ids: string[], from: string | null) => {
-      try {
-        const folders = (await listLibrary()).folders;
-        setChoice({
-          ids,
-          from,
-          folders: folders.filter(folder => folder.id !== from),
-        });
-      } catch (error) {
-        toast(errorText(error, 'Try again.'));
-      }
-    },
-    [toast],
-  );
   const chooseFolder = useCallback(
-    (ids: string[]) => choose(ids, null),
-    [choose],
+    (ids: string[]) => setChoice({ ids, from: null }),
+    [],
   );
   const chooseMoveTarget = useCallback(
-    (ids: string[], from: string) => choose(ids, from),
-    [choose],
+    (ids: string[], from: string) => setChoice({ ids, from }),
+    [],
   );
 
   async function apply(folder: LibraryFolder, { ids, from }: Choice) {
@@ -100,17 +80,23 @@ export function useAddToFolder(onChanged?: () => void, onUndone?: () => void) {
               setChoice(null);
             }}
           />
-          {choice?.folders.map(folder => (
-            <ListRow
-              key={folder.id}
-              leading={
-                <Icon name="folder" size={size.icon} color={colors.textMuted} />
-              }
-              title={folder.name}
-              secondary={countText(folder.itemIds.length)}
-              onPress={() => pick(folder)}
-            />
-          ))}
+          {folders
+            .filter(folder => folder.id !== choice?.from)
+            .map(folder => (
+              <ListRow
+                key={folder.id}
+                leading={
+                  <Icon
+                    name="folder"
+                    size={size.icon}
+                    color={colors.textMuted}
+                  />
+                }
+                title={folder.name}
+                secondary={countText(folder.itemIds.length)}
+                onPress={() => pick(folder)}
+              />
+            ))}
         </ScrollView>
       </Sheet>
       <FolderNameDialog

@@ -21,7 +21,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
 
   // Native night mode drives the window and system bar backgrounds.
   useEffect(() => {
-    Appearance.setColorScheme(mode === 'system' ? null : mode);
+    Appearance.setColorScheme(mode === 'system' ? 'unspecified' : mode);
   }, [mode]);
 
   const setMode = useCallback((next: ThemeMode) => {

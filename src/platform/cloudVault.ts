@@ -32,11 +32,10 @@ export type UploadStatus = {
   runIds: string[];
   /** Ids of run items already uploaded. */
   sentIds: string[];
-  /** The item being sent; null between runs. */
-  currentId: string | null;
-  /** Bytes sent and total bytes of the current item, so itemSentBytes / itemTotalBytes is its progress. */
-  itemSentBytes: number;
-  itemTotalBytes: number;
+  /** The items being sent now; empty between runs. */
+  currentIds: string[];
+  /** Bytes sent and total bytes of each current item, by id: sent / total is its progress. */
+  itemProgress: Record<string, { sent: number; total: number }>;
   /** Names of items no storage space had room for. */
   noRoom: string[];
   stopped: boolean;
@@ -75,17 +74,30 @@ type NativeCloudVault = {
   downloadStatus(): Promise<DownloadStatus>;
   removeFromCloud(ids: string[]): Promise<RemovalResult>;
   deleteFromBoth(ids: string[]): Promise<RemovalResult>;
+  cancelJob(): Promise<void>;
 };
 
 const native = NativeModules.CloudVault as NativeCloudVault;
 
+// A catalog publish that is still running while the vault locks must keep the native session and its key.
+let sessionGeneration = 0;
+const publishing = new Set<Promise<void>>();
+
 /** Gives the native side the vault key for uploads. The vault config becomes `vault.json` in the cloud. */
 export function setCloudSession(vaultKey: Uint8Array, config: VaultConfig) {
+  sessionGeneration += 1;
   return native.setSession(bytesToBase64(vaultKey), JSON.stringify(config));
 }
 
 export function clearCloudSession() {
-  return native.clearSession();
+  const generation = sessionGeneration;
+  const wait =
+    publishing.size === 0
+      ? Promise.resolve()
+      : Promise.all([...publishing]).then(() => undefined);
+  return wait.then(() => {
+    if (generation === sessionGeneration) return native.clearSession();
+  });
 }
 
 /** The `vault.json` text of every HushVault vault in a connected account. */
@@ -126,19 +138,86 @@ export function changeCloudVaultPassword(
  * without a connected account or while an upload runs, whose own catalog write carries the edit.
  */
 export function publishCatalog() {
-  return native.publishCatalog();
+  const request = native.publishCatalog();
+  const settled = request.then(
+    () => undefined,
+    () => undefined,
+  );
+  publishing.add(settled);
+  settled.then(() => publishing.delete(settled));
+  return request;
 }
 
-const thumbnails = new Map<string, Promise<string>>();
+const MAX_THUMBNAIL_LOADS = 4;
+const resolvedThumbnails = new Map<string, string>();
+const pendingThumbnails = new Map<string, Promise<string>>();
+// Newest request last: it is popped first, because the newest tile is the one the user is looking at.
+const thumbnailQueue: Array<{
+  id: string;
+  start: () => void;
+  drop: () => void;
+}> = [];
+let activeThumbnailLoads = 0;
 
-/** Downloads and decrypts the thumbnail of a Cloud only item and resolves its file URI. One request runs per item. */
-export function loadThumbnail(id: string) {
-  let request = thumbnails.get(id);
-  if (!request) {
-    request = native.loadThumbnail(id).finally(() => thumbnails.delete(id));
-    thumbnails.set(id, request);
+/** The resolved thumbnail URI of an item, or null when it has not loaded yet. */
+export function cachedThumbnail(id: string) {
+  return resolvedThumbnails.get(id) ?? null;
+}
+
+function pumpThumbnailQueue() {
+  while (
+    activeThumbnailLoads < MAX_THUMBNAIL_LOADS &&
+    thumbnailQueue.length > 0
+  ) {
+    activeThumbnailLoads += 1;
+    thumbnailQueue.pop()!.start();
   }
+}
+
+/** Downloads and decrypts the thumbnail of a Cloud only item and resolves its file URI. At most four native loads run at once. */
+export function loadThumbnail(id: string) {
+  const cached = resolvedThumbnails.get(id);
+  if (cached) return Promise.resolve(cached);
+  const existing = pendingThumbnails.get(id);
+  if (existing) return existing;
+  const request = new Promise<string>((resolve, reject) => {
+    const start = () => {
+      native
+        .loadThumbnail(id)
+        .then(
+          uri => {
+            resolvedThumbnails.set(id, uri);
+            pendingThumbnails.delete(id);
+            resolve(uri);
+          },
+          error => {
+            pendingThumbnails.delete(id);
+            reject(error);
+          },
+        )
+        .finally(() => {
+          activeThumbnailLoads -= 1;
+          pumpThumbnailQueue();
+        });
+    };
+    thumbnailQueue.push({
+      id,
+      start,
+      drop: () => reject(new Error('Thumbnail request dropped')),
+    });
+  });
+  pendingThumbnails.set(id, request);
+  pumpThumbnailQueue();
   return request;
+}
+
+/** Drops the queued request of an item whose tile went away; a load that already started finishes. */
+export function cancelThumbnail(id: string) {
+  const index = thumbnailQueue.findIndex(entry => entry.id === id);
+  if (index < 0) return;
+  const [entry] = thumbnailQueue.splice(index, 1);
+  pendingThumbnails.delete(id);
+  entry.drop();
 }
 
 export function listSpaces() {
@@ -165,7 +244,7 @@ export function disconnectSpace(spaceKey: string) {
 }
 
 /**
- * Uploads the On phone items among `ids`; other items are left alone. They go to the space `spaceKey`,
+ * Uploads the Phone only items among `ids`; other items are left alone. They go to the space `spaceKey`,
  * or to the one with the most free space when it is null. Rejects while a run is active.
  */
 export async function startUpload(ids: string[], spaceKey: string | null) {
@@ -203,12 +282,17 @@ export function downloadStatus() {
   return native.downloadStatus();
 }
 
-/** Deletes the cloud copy of Uploaded items; they stay on the phone. Rejects while an upload runs. */
+/** Deletes the cloud copy of Phone and cloud items; they stay on the phone. Rejects while an upload runs. Reports `removeFromCloud` progress. */
 export function removeFromCloud(ids: string[]) {
   return native.removeFromCloud(ids);
 }
 
-/** Deletes items from the cloud when they are there and from the phone. Rejects while an upload runs. */
+/** Deletes items from the cloud when they are there and from the phone. Rejects while an upload runs. Reports `delete` progress. */
 export function deleteFromBoth(ids: string[]) {
   return native.deleteFromBoth(ids);
+}
+
+/** Stops the running removal or delete before its next chunk of items; the chunks it finished stay done. */
+export function cancelJob() {
+  return native.cancelJob();
 }
