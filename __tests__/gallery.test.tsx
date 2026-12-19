@@ -335,6 +335,35 @@ describe('adding media', () => {
     expect(deleteRequestsMade()).toEqual([['content://a', 'content://b']]);
   });
 
+  test('files already in the vault are offered too, and so is every file of a large first import', async () => {
+    const uris = Array.from(
+      { length: 74 },
+      (_, index) => `content://f${index}`,
+    );
+    uris.forEach((uri, index) =>
+      addSource(uri, { name: `f${index}.jpg`, kind: 'photo', digest: uri }),
+    );
+    jest
+      .mocked(pickMedia)
+      .mockResolvedValueOnce(uris)
+      .mockResolvedValueOnce(uris);
+    await renderGallery();
+    await press('Add media');
+
+    expect(screen.getByText('74 added')).toBeTruthy();
+    expect(
+      screen.getByText('Delete 74 originals from your phone?'),
+    ).toBeTruthy();
+
+    await press('Keep');
+    await press('Add media');
+
+    expect(screen.getByText('0 added, 74 skipped')).toBeTruthy();
+    expect(
+      screen.getByText('Delete 74 originals from your phone?'),
+    ).toBeTruthy();
+  });
+
   test('nothing is offered when the import added nothing', async () => {
     jest.mocked(pickMedia).mockResolvedValueOnce(['content://missing']);
     await renderGallery();
