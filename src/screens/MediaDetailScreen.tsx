@@ -65,7 +65,12 @@ export function MediaDetailScreen({
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const runItemAction = useRunItemAction();
-  const { chooseTarget, sheet: uploadTargetSheet } = useUploadTarget();
+  const {
+    chooseTarget,
+    sheet: uploadTargetSheet,
+    canUpload,
+    refreshSpaces,
+  } = useUploadTarget();
   const list = useRef<FlatList<string>>(null);
   const first = useRef(route.params.ids.indexOf(route.params.id));
   const [ids, setIds] = useState(route.params.ids);
@@ -95,8 +100,9 @@ export function MediaDetailScreen({
 
   useEffect(() => {
     refreshUpload();
+    refreshSpaces();
     loadPreferences().then(preferences => setMuted(preferences.muted));
-  }, [refreshUpload]);
+  }, [refreshUpload, refreshSpaces]);
 
   const {
     chooseFolder,
@@ -386,7 +392,10 @@ export function MediaDetailScreen({
                 </>
               ) : null}
               {actions
-                .filter(action => available![action])
+                .filter(
+                  action =>
+                    available![action] && (canUpload || action !== 'upload'),
+                )
                 .map(action => (
                   <ListRow
                     key={action}

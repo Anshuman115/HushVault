@@ -299,8 +299,6 @@ export function lastUploadTarget() {
 
 export async function startUpload(ids: string[], spaceKey: string | null) {
   if (status.running) throw new Error('An upload is already running.');
-  if (!spaces.length)
-    throw new Error('Connect a storage space before uploading.');
   uploadTarget = spaceKey;
   queue = onPhoneAmong(ids);
   if (!queue.length) return;

@@ -640,6 +640,17 @@ describe('arranging', () => {
     ]);
   });
 
+  test('the reorder hint shows only while the sort is Custom', async () => {
+    await renderGallery();
+    expect(screen.queryByText('Hold and drag to reorder')).toBeNull();
+
+    await arrange('Custom');
+    expect(screen.getByText('Hold and drag to reorder')).toBeTruthy();
+
+    await arrange('Name A to Z');
+    expect(screen.queryByText('Hold and drag to reorder')).toBeNull();
+  });
+
   test('custom order is saved and still applies after the screen is reopened', async () => {
     seedItem({ id: 'first', name: 'first.jpg' });
     seedItem({ id: 'second', name: 'second.jpg' });
@@ -985,6 +996,7 @@ describe('selection', () => {
   });
 
   test('the bar offers only actions that apply to something selected', async () => {
+    cloud.seedSpace({ label: 'me@example.com' });
     seedItem({ id: 'up', name: 'up.jpg', ...connected });
     await renderGallery();
 
@@ -1011,6 +1023,7 @@ describe('selection', () => {
   });
 
   test('the bar shows the four primary actions and More, which lists the folder actions and Export', async () => {
+    cloud.seedSpace({ label: 'me@example.com' });
     await renderGallery();
     await longPress('Photo: p1.jpg');
 
@@ -1369,15 +1382,22 @@ describe('upload', () => {
     expect(screen.queryByLabelText('Upload all')).toBeNull();
   });
 
-  test('uploading with no storage space connected says to connect one', async () => {
+  test('with no storage space connected nothing offers Upload', async () => {
     await renderGallery();
 
-    await press('Upload all');
+    expect(screen.queryByLabelText('Upload all')).toBeNull();
+    await longPress('Photo: a.jpg');
+    expect(screen.queryByLabelText('Upload')).toBeNull();
+    expect(screen.getByLabelText('Delete')).toBeTruthy();
+  });
 
-    expect(
-      screen.getByText('Connect a storage space before uploading.'),
-    ).toBeTruthy();
-    expect(screen.getAllByLabelText('On this phone')).toHaveLength(3);
+  test('with a storage space connected Upload all and Upload appear', async () => {
+    cloud.seedSpace({ label: 'me@example.com' });
+    await renderGallery();
+
+    expect(screen.getByLabelText('Upload all')).toBeTruthy();
+    await longPress('Photo: a.jpg');
+    expect(screen.getByLabelText('Upload')).toBeTruthy();
   });
 
   test('selected items upload without a dialog and the others stay out', async () => {
@@ -1451,7 +1471,7 @@ describe('upload', () => {
     expect(screen.getByText('40%')).toBeTruthy();
     expect(screen.getAllByLabelText('Uploading')).toHaveLength(1);
     expect(screen.getAllByLabelText('Waiting')).toHaveLength(2);
-    expect(screen.queryByLabelText('On this phone')).toBeNull();
+    expect(screen.queryByLabelText('Phone only')).toBeNull();
   });
 
   test('parallel uploads show Uploading and their own percent on every in-flight tile', async () => {
@@ -1499,7 +1519,7 @@ describe('upload', () => {
 
     expect(screen.getAllByLabelText('Uploading')).toHaveLength(1);
     expect(screen.getAllByLabelText('Waiting')).toHaveLength(1);
-    expect(screen.queryByLabelText('On this phone')).toBeNull();
+    expect(screen.queryByLabelText('Phone only')).toBeNull();
     expect(screen.getByLabelText('Photo: a.jpg')).toBeTruthy();
   });
 
@@ -1530,7 +1550,7 @@ describe('upload', () => {
     cloud.finishUploads();
     await poll();
 
-    expect(screen.queryByLabelText('On this phone')).toBeNull();
+    expect(screen.queryByLabelText('Phone only')).toBeNull();
     expect(screen.getByText('3 uploaded')).toBeTruthy();
     expect(screen.queryByText(/Uploading \d of/)).toBeNull();
   });
@@ -1544,13 +1564,13 @@ describe('upload', () => {
     await press('Cancel upload');
     await poll();
 
-    expect(screen.getAllByLabelText('On this phone')).toHaveLength(2);
+    expect(screen.getAllByLabelText('Phone only')).toHaveLength(2);
     expect(screen.getByText('1 uploaded. Upload cancelled')).toBeTruthy();
 
     await press('Upload all');
     cloud.finishUploads();
     await poll();
-    expect(screen.queryByLabelText('On this phone')).toBeNull();
+    expect(screen.queryByLabelText('Phone only')).toBeNull();
   });
 
   test('a run that ended while the screen was gone is summarised once on the next focus', async () => {
@@ -1581,7 +1601,7 @@ describe('upload', () => {
     expect(
       screen.getByText('2 uploaded. No storage space has room for c.jpg'),
     ).toBeTruthy();
-    expect(screen.getAllByLabelText('On this phone')).toHaveLength(1);
+    expect(screen.getAllByLabelText('Phone only')).toHaveLength(1);
   });
 });
 

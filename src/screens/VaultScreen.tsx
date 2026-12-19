@@ -12,6 +12,7 @@ import {
   FlatListProps,
   RefreshControl,
   StyleSheet,
+  Text,
   Vibration,
   View,
   useWindowDimensions,
@@ -47,6 +48,7 @@ import { useToast } from '../components/Toast';
 import { useAddToFolder } from '../components/useAddToFolder';
 import { useFolderEdit } from '../components/useFolderEdit';
 import { useRunItemAction } from '../components/useRunItemAction';
+import { useImportMedia } from '../components/useImportMedia';
 import { useUploadTarget } from '../components/useUploadTarget';
 import { useStyles, useTheme } from '../components/useTheme';
 import { dragSelection } from '../domain/dragSelection';
@@ -76,11 +78,6 @@ import {
   skippedText,
 } from '../domain/itemActions';
 import { JobName, jobOf } from '../domain/jobProgress';
-import {
-  deleteSummary,
-  importSummary,
-  originalsText,
-} from '../domain/importSummary';
 import { uploadSummary } from '../domain/uploadSummary';
 import {
   acknowledgeUpload,
@@ -103,20 +100,17 @@ import {
 } from '../platform/libraryStore';
 import {
   deleteFolder,
-  deleteOriginals,
-  importMedia as importLibraryMedia,
   LibraryFolder,
   LibraryItem,
   renameFolder,
   setLibraryOrder,
 } from '../platform/localLibrary';
-import { pickMedia } from '../platform/mediaPicker';
 import {
   currentPreferences,
   saveGalleryView,
   savePreferences,
 } from '../platform/preferences';
-import { Colors, size, space } from '../theme';
+import { Colors, size, space, typography } from '../theme';
 import { errorText } from '../domain/errorText';
 
 type Props = {
@@ -155,8 +149,8 @@ const emptyNouns: Record<TypeFilter, string> = {
 
 const stateOptions: Array<{ label: string; value: StateFilter }> = [
   { label: 'Any', value: 'any' },
-  { label: 'On phone', value: 'onPhone' },
-  { label: 'Uploaded', value: 'uploaded' },
+  { label: 'Phone only', value: 'onPhone' },
+  { label: 'Phone and cloud', value: 'uploaded' },
   { label: 'Cloud only', value: 'cloudOnly' },
 ];
 
@@ -209,7 +203,12 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   const styles = useStyles(makeStyles);
   const toast = useToast();
   const runItemAction = useRunItemAction();
-  const { chooseTarget, sheet: uploadTargetSheet } = useUploadTarget();
+  const {
+    chooseTarget,
+    sheet: uploadTargetSheet,
+    canUpload,
+    refreshSpaces,
+  } = useUploadTarget();
   const [columns, setColumns] = useState<GalleryColumns>(
     () => currentPreferences().galleryColumns,
   );
@@ -225,7 +224,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   );
   const custom = view.sort === 'custom';
   const [refreshing, setRefreshing] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [acting, setBusy] = useState(false);
   // A job over several items shows its progress; one item finishes too fast for a strip.
   const [job, setJob] = useState<JobName | null>(null);
   const [sortOpen, setSortOpen] = useState(false);
@@ -236,8 +235,6 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<Pending | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
-  // The picked URIs whose originals the user is asked to delete after an import.
-  const [originals, setOriginals] = useState<string[] | null>(null);
   const uploading = useUploadStatus(({ status }) => status?.running ?? false);
   const runIds = useUploadStatus(state => state.runIds);
   const selecting = selected.size > 0;
@@ -295,11 +292,12 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
 
   useFocusEffect(
     useCallback(() => {
+      refreshSpaces();
       uploadStatus().then(next => {
         setUploadStatus(next);
         if (!next.running && uploadSummary(next)) showFinishedUpload(next);
       });
-    }, [showFinishedUpload]),
+    }, [showFinishedUpload, refreshSpaces]),
   );
 
   // The upload runs in a native job that outlives this screen, so progress is read from it.
@@ -322,6 +320,13 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     scope.kind === 'folder'
       ? folders.find(candidate => candidate.id === scope.id) ?? null
       : null;
+  const {
+    importMedia,
+    importing,
+    strip: importStrip,
+    dialog: importDialog,
+  } = useImportMedia(folder?.id);
+  const busy = acting || importing;
   // The items of this gallery, before the type and state filters.
   const scoped = useMemo(() => {
     switch (scope.kind) {
@@ -358,35 +363,6 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
       deleteFromBoth: applies('deleteFromBoth'),
     };
   }, [selectedItems, uploading, runIds]);
-
-  async function importMedia() {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const uris = await pickMedia();
-      if (!uris.length) return;
-      if (uris.length > 1) setJob('import');
-      const result = await importLibraryMedia(uris, folder?.id);
-      toast(importSummary(result));
-      if (result.stored.length) setOriginals(result.stored);
-    } catch (error) {
-      toast(errorText(error, 'The file could not be imported.'));
-    } finally {
-      setJob(null);
-      setBusy(false);
-    }
-  }
-
-  async function deletePickedOriginals() {
-    const uris = originals!;
-    setOriginals(null);
-    try {
-      const result = await deleteOriginals(uris);
-      toast(result ? deleteSummary(result) : 'Originals kept');
-    } catch (error) {
-      toast(errorText(error, 'The originals could not be deleted.'));
-    }
-  }
 
   async function saveCustomOrder(order: string[]) {
     try {
@@ -650,7 +626,10 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
     : undefined;
 
   const canUploadAll =
-    !uploading && !selecting && scoped.some(item => item.state === 'onPhone');
+    canUpload &&
+    !uploading &&
+    !selecting &&
+    scoped.some(item => item.state === 'onPhone');
 
   return (
     <View style={styles.root}>
@@ -726,8 +705,12 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
           onPress={() => setSortOpen(true)}
         />
       </View>
+      {custom ? (
+        <Text style={styles.hint}>Hold and drag to reorder</Text>
+      ) : null}
       <UploadStrip />
       {job ? <JobStrip key={job} job={job} /> : null}
+      {importStrip}
       {!loaded ? (
         loadError ? (
           <ErrorState message={loadError} onRetry={loadLibrary} />
@@ -814,6 +797,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
       {selecting ? (
         <ActionBar
           enabled={enabled}
+          canUpload={canUpload}
           inFolder={folder !== null}
           busy={busy}
           onAction={requestAction}
@@ -895,18 +879,7 @@ export function VaultScreen({ scope, onBack, onOpen }: Props) {
         onConfirm={() => runAction(pending!.action, pending!.ids)}
         onClose={() => setPending(null)}
       />
-      <Dialog
-        visible={originals !== null}
-        title={`Delete ${originalsText(
-          originals?.length ?? 0,
-        )} from your phone?`}
-        message="Your copies stay in HushVault. Android asks you to confirm."
-        confirmLabel="Delete"
-        cancelLabel="Keep"
-        destructive
-        onConfirm={deletePickedOriginals}
-        onClose={() => setOriginals(null)}
-      />
+      {importDialog}
       <Dialog
         visible={message !== null}
         title={message?.title ?? ''}
@@ -931,6 +904,12 @@ const makeStyles = (c: Colors) =>
       height: size.touchTarget + space.sm,
     },
     segments: { flex: 1 },
+    hint: {
+      ...typography.caption,
+      color: c.textMuted,
+      paddingHorizontal: space.lg,
+      paddingBottom: space.sm,
+    },
     grid: { flex: 1 },
     content: { flexGrow: 1 },
     column: { gap: TILE_GAP, marginBottom: TILE_GAP },

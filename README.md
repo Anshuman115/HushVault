@@ -16,7 +16,7 @@ HushVault is a private photo, video and PDF vault for Android 14 and later. Medi
 - Open photos, scroll through PDF pages with pinch and double-tap zoom, and play and seek video straight from the stored file; favourite or rename an item, rotate a photo, mute videos.
 - Export items to Pictures/HushVault, Movies/HushVault and Documents/HushVault on the phone.
 - Connect Google Drive accounts and Cloudflare R2 buckets as storage spaces; an R2 space has a size limit, 10 GB by default, that you can change. Each item is uploaded to one space that has room for it, chosen automatically by most free space or by you per upload. Upload runs as a background job with a notification and can be cancelled and resumed.
-- Items show their state: On phone, Uploaded, or Cloud only.
+- Items show their state: Phone only, Phone and cloud, or Cloud only.
 - Download a Cloud only item again by tapping it.
 - Remove an item from the phone (it stays in the cloud as Cloud only), remove it from the cloud (it stays on the phone), or delete it from both.
 - Settings for the lock timeout, locking when leaving the app, the biometrics toggle, the storage spaces and a storage summary, and Change password.

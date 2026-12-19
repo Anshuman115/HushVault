@@ -244,7 +244,7 @@ export function disconnectSpace(spaceKey: string) {
 }
 
 /**
- * Uploads the On phone items among `ids`; other items are left alone. They go to the space `spaceKey`,
+ * Uploads the Phone only items among `ids`; other items are left alone. They go to the space `spaceKey`,
  * or to the one with the most free space when it is null. Rejects while a run is active.
  */
 export async function startUpload(ids: string[], spaceKey: string | null) {
@@ -282,7 +282,7 @@ export function downloadStatus() {
   return native.downloadStatus();
 }
 
-/** Deletes the cloud copy of Uploaded items; they stay on the phone. Rejects while an upload runs. Reports `removeFromCloud` progress. */
+/** Deletes the cloud copy of Phone and cloud items; they stay on the phone. Rejects while an upload runs. Reports `removeFromCloud` progress. */
 export function removeFromCloud(ids: string[]) {
   return native.removeFromCloud(ids);
 }

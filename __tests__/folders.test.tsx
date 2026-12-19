@@ -188,6 +188,20 @@ describe('home', () => {
     list.mockRestore();
   });
 
+  test('an empty vault offers Add photos and videos, which imports and opens the gallery', async () => {
+    resetLibrary();
+    addSource('content://a', { name: 'a.jpg', kind: 'photo', digest: 'da' });
+    jest.mocked(pickMedia).mockResolvedValueOnce(['content://a']);
+    const { onOpen } = await renderHome();
+    expect(screen.queryByLabelText(/, \d+ items?$/)).toBeNull();
+
+    await press('Add photos and videos');
+
+    expect(pickMedia).toHaveBeenCalledTimes(1);
+    expect((await listLibrary()).items).toHaveLength(1);
+    expect(onOpen).toHaveBeenCalledWith({ kind: 'all' });
+  });
+
   test('shows All items and Favourites first, then each folder with its item count', async () => {
     await renderHome();
 
@@ -696,14 +710,14 @@ describe('filters', () => {
     await pickOption(label);
   }
 
-  test('the State filter shows On phone, Uploaded or Cloud only items', async () => {
+  test('the State filter shows Phone only, Phone and cloud or Cloud only items', async () => {
     await renderGallery(ALL);
 
     await chooseState('Cloud only');
     expect(tiles()).toEqual(['Photo: c1.jpg']);
-    await chooseState('Uploaded');
+    await chooseState('Phone and cloud');
     expect(tiles()).toEqual(['Photo: u1.jpg']);
-    await chooseState('On phone');
+    await chooseState('Phone only');
     expect(tiles().sort()).toEqual([
       'Photo: p1.jpg',
       'Photo: p2.jpg',
@@ -716,7 +730,7 @@ describe('filters', () => {
   test('State combines with Type and a filter with no match says so', async () => {
     await renderGallery(ALL);
 
-    await chooseState('On phone');
+    await chooseState('Phone only');
     await pickOption('Videos');
     expect(tiles()).toEqual(['Video: v1.mp4']);
     await chooseState('Cloud only');
@@ -726,7 +740,7 @@ describe('filters', () => {
   test('each folder and All items remember their own filters', async () => {
     const trips = await renderGallery(inFolder('trips'));
     await pickOption('Videos');
-    await chooseState('On phone');
+    await chooseState('Phone only');
     await press('Arrange');
     await pressText('Name Z to A');
     trips.unmount();

@@ -276,7 +276,7 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
     }
   }
 
-  /** Uploads the On phone items among [ids] to the space [spaceKey], or to the one with the most free space when it is null; rejects while a run is active. */
+  /** Uploads the Phone only items among [ids] to the space [spaceKey], or to the one with the most free space when it is null; rejects while a run is active. */
   @ReactMethod
   fun startUpload(ids: ReadableArray, spaceKey: String?, promise: Promise) {
     val wanted = List(ids.size()) { ids.getString(it)!! }.toSet()
@@ -284,7 +284,6 @@ class CloudVaultModule(context: ReactApplicationContext) : ReactContextBaseJavaM
       unlockedSession()
       check(!UploadState.status.running) { "An upload is already running." }
       val spaces = SpaceStore.of(reactApplicationContext).list()
-      check(spaces.isNotEmpty()) { "Connect a storage space before uploading." }
       check(spaceKey == null || spaces.any { it.info.key == spaceKey }) { "That storage space is not connected." }
       val items = LibraryStore.of(reactApplicationContext).state().items.filter { it.spaceKey == null && it.id in wanted }
       if (items.isEmpty()) return@run null

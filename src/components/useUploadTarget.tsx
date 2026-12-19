@@ -16,11 +16,21 @@ type Choice = { spaces: StorageSpace[]; start: (key: string | null) => void };
 /**
  * `chooseTarget(start)` calls `start(null)` at once unless two or more storage spaces are connected.
  * Then `sheet` asks which one and calls `start` with its key, or with null for Automatic. Render `sheet` once.
+ * `canUpload` is whether a space was connected at the last `refreshSpaces`; upload controls show only then.
  */
 export function useUploadTarget() {
   const toast = useToast();
   const { colors } = useTheme();
   const [choice, setChoice] = useState<Choice | null>(null);
+  const [canUpload, setCanUpload] = useState(false);
+
+  const refreshSpaces = useCallback(
+    () =>
+      listSpaces()
+        .then(spaces => setCanUpload(spaces.length > 0))
+        .catch(() => undefined),
+    [],
+  );
 
   const chooseTarget = useCallback(
     async (start: Choice['start']) => {
@@ -62,5 +72,5 @@ export function useUploadTarget() {
       ))}
     </Sheet>
   );
-  return { chooseTarget, sheet };
+  return { chooseTarget, sheet, canUpload, refreshSpaces };
 }

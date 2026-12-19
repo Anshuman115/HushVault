@@ -1,7 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FlatList, StyleSheet, View, useWindowDimensions } from 'react-native';
+import {
+  FlatList,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppBar } from '../components/AppBar';
+import { Button } from '../components/Button';
 import { CustomOrderPanel } from '../components/CustomOrderPanel';
 import { ErrorState } from '../components/ErrorState';
 import { FolderNameDialog } from '../components/FolderNameDialog';
@@ -10,6 +17,7 @@ import { IconButton } from '../components/IconButton';
 import { LoadingState } from '../components/LoadingState';
 import { OptionSheet } from '../components/OptionSheet';
 import { useToast } from '../components/Toast';
+import { useImportMedia } from '../components/useImportMedia';
 import { useStyles } from '../components/useTheme';
 import { arrangeFolders, FolderArrangement } from '../domain/folderOrder';
 import { moveId, sortItems } from '../domain/galleryOrder';
@@ -27,7 +35,7 @@ import {
   setFolderOrder,
 } from '../platform/localLibrary';
 import { loadPreferences, savePreferences } from '../platform/preferences';
-import { Colors, space } from '../theme';
+import { Colors, space, typography } from '../theme';
 import { errorText } from '../domain/errorText';
 
 type Props = {
@@ -69,6 +77,10 @@ export function HomeScreen({ onSearch, onSettings, onOpen }: Props) {
   const [arranging, setArranging] = useState(false);
   const [reordering, setReordering] = useState(false);
   const toast = useToast();
+  const { importMedia, importing, strip, dialog } = useImportMedia(
+    undefined,
+    () => onOpen({ kind: 'all' }),
+  );
 
   useEffect(() => {
     loadPreferences().then(preferences =>
@@ -157,6 +169,15 @@ export function HomeScreen({ onSearch, onSettings, onOpen }: Props) {
         ) : (
           <LoadingState />
         )
+      ) : !items.length && !folders.length ? (
+        <View style={styles.empty}>
+          <Text style={styles.emptyLine}>Your vault is empty</Text>
+          <Button
+            label="Add photos and videos"
+            onPress={importMedia}
+            disabled={importing}
+          />
+        </View>
       ) : (
         <FlatList
           key={columns}
@@ -191,6 +212,8 @@ export function HomeScreen({ onSearch, onSettings, onOpen }: Props) {
           )}
         />
       )}
+      {strip}
+      {dialog}
       <OptionSheet
         visible={arranging}
         title="Arrange folders"
@@ -217,6 +240,14 @@ const makeStyles = (c: Colors) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: c.background },
     content: { padding: GAP },
+    empty: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: space.lg,
+      padding: space.xl,
+    },
+    emptyLine: { ...typography.body, color: c.textMuted },
     row: { gap: GAP, marginBottom: GAP },
     // The panel pads its own rows, so it cancels the grid's padding.
     order: { marginHorizontal: -GAP },

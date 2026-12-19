@@ -160,7 +160,7 @@ test('an upload that finishes turns its items Uploaded on every screen', async (
   cloud.finishUploads();
 
   expect(
-    screen.queryAllByLabelText('On this phone', {
+    screen.queryAllByLabelText('Phone only', {
       includeHiddenElements: true,
     }),
   ).toHaveLength(1);

@@ -443,6 +443,7 @@ describe('actions', () => {
   });
 
   test('the More sheet lists only the actions that apply to the item', async () => {
+    cloud.seedSpace({ label: 'me' });
     seedItem({ id: 'p', name: 'p.jpg' });
     seedItem({ id: 'u', name: 'u.jpg', ...uploaded });
     seedItem({
@@ -522,6 +523,16 @@ describe('actions', () => {
 
     expect(cloud.lastUploadTarget()).toBeNull();
     expect(screen.getByText('Uploading 1 item')).toBeTruthy();
+  });
+
+  test('without a connected storage space there is no Upload', async () => {
+    seedItem({ id: 'p', name: 'p.jpg' });
+    await renderViewer('p', ['p']);
+
+    await press('More');
+
+    expect(screen.queryByText('Upload')).toBeNull();
+    expect(screen.getByText('Delete')).toBeTruthy();
   });
 
   test('an item in the running upload offers only Cancel upload', async () => {
@@ -647,7 +658,7 @@ describe('actions', () => {
     expect(screen.getByText('1 removed from phone')).toBeTruthy();
     expect(screen.getByLabelText('Download')).toBeTruthy();
     expect(screen.getByLabelText('Cloud only')).toBeTruthy();
-    expect(screen.queryByLabelText('On phone and in cloud')).toBeNull();
+    expect(screen.queryByLabelText('Phone and cloud')).toBeNull();
   });
 });
 
@@ -657,13 +668,13 @@ describe('storage state in the bar', () => {
     seedItem({ id: 'u', name: 'u.jpg', ...uploaded });
     seedItem({ id: 'c', name: 'c.jpg', state: 'cloudOnly' });
     await renderViewer('p', ['p', 'u', 'c']);
-    expect(screen.getByLabelText('On this phone')).toBeTruthy();
+    expect(screen.getByLabelText('Phone only')).toBeTruthy();
 
-    await press('On this phone');
-    expect(screen.getAllByText('On this phone')).toHaveLength(1);
+    await press('Phone only');
+    expect(screen.getAllByText('Phone only')).toHaveLength(1);
 
     await swipeTo(1);
-    expect(screen.getByLabelText('On phone and in cloud')).toBeTruthy();
+    expect(screen.getByLabelText('Phone and cloud')).toBeTruthy();
     await swipeTo(2);
     expect(screen.getByLabelText('Cloud only')).toBeTruthy();
   });
@@ -737,7 +748,7 @@ describe('details', () => {
     expect(screen.getByText('u.jpg')).toBeTruthy();
     expect(screen.getByText('2.0 MB')).toBeTruthy();
     expect(screen.getByText('image/jpeg')).toBeTruthy();
-    expect(screen.getByText('Uploaded')).toBeTruthy();
+    expect(screen.getByText('Phone and cloud')).toBeTruthy();
     expect(screen.getByText('me')).toBeTruthy();
     expect(screen.getByText(/2024/)).toBeTruthy();
     expect(screen.queryByText('Duration')).toBeNull();
@@ -756,7 +767,7 @@ describe('details', () => {
     await press('Details');
 
     expect(screen.getByText('1:23')).toBeTruthy();
-    expect(screen.getByText('On phone')).toBeTruthy();
+    expect(screen.getByText('Phone only')).toBeTruthy();
   });
 });
 

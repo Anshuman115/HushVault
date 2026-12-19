@@ -150,7 +150,7 @@ export function setLibraryOrder(ids: string[]) {
   return edited(native.setOrder(ids));
 }
 
-/** Deletes the local file of Uploaded items and keeps their thumbnails; they become Cloud only. */
+/** Deletes the local file of Phone and cloud items and keeps their thumbnails; they become Cloud only. */
 export function removeFromPhone(ids: string[]) {
   return native.removeFromPhone(ids);
 }
