@@ -79,6 +79,15 @@ Run the tests with `npm test`; the other checks are in the `scripts` of `package
 
 A release build needs your own keystore: `android/app/keystore.properties` and `android/app/release.keystore`. Both are gitignored.
 
+To publish a release, raise `version` in `package.json` and `versionCode` in `android/app/build.gradle`, commit to `main`, then push a tag with the same version:
+
+```bash
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+GitHub Actions tests, builds, signs and publishes the APK. The key is in the repository secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`.
+
 Google sign-in uses Google Play services authorization with the `drive.file` scope. In your own build it only works if you create a Google Cloud OAuth client of type Android for your package name and signing key, and enable the Google Drive API.
 
 ## Docs

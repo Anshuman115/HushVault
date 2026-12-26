@@ -28,6 +28,7 @@ Private photo and video vault for Android, built with React Native 0.89 (new arc
 - Encryption associated-data labels (`hushvault-*`) and storage keys are part of the data format. Change them only as a deliberate format change.
 - Keep OAuth scopes minimal: Google `drive.file`, Dropbox app folder, OneDrive `Files.ReadWrite.AppFolder`. Broader scopes trigger Play Store restricted-scope review.
 - Release signing reads `android/app/keystore.properties` and `android/app/release.keystore`. Both are gitignored; leave them untouched and never print their contents.
+- Publish by pushing a version tag (see the README). `.github/workflows/release.yml` signs with the key in the repository secrets. Do not build and upload a release APK by hand, and never create a new key.
 
 ## Code style
 
