@@ -278,6 +278,10 @@ export function MediaDetailScreen({
           windowSize={3}
           scrollEnabled={zoomedId !== currentId}
           showsHorizontalScrollIndicator={false}
+          // Turning the phone changes the page width but not the scroll offset, which then points at another item.
+          onContentSizeChange={() =>
+            list.current?.scrollToIndex({ index, animated: false })
+          }
           onMomentumScrollEnd={event =>
             setIndex(
               Math.round(event.nativeEvent.contentOffset.x / viewport.width),

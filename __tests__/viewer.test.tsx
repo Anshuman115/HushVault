@@ -150,6 +150,34 @@ describe('paging', () => {
     expect(screen.getByText('a.jpg')).toBeTruthy();
   });
 
+  test('turning the phone keeps the shown item', async () => {
+    const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex');
+    ['a', 'b', 'c'].forEach(id => seedItem({ id, name: `${id}.jpg` }));
+    await renderViewer('a', ['a', 'b', 'c']);
+    await swipeTo(2);
+
+    act(() => {
+      fireEvent(screen.root!, 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 800, height: WIDTH } },
+      });
+    });
+    act(() => {
+      fireEvent(
+        screen.UNSAFE_getByType(FlatList),
+        'contentSizeChange',
+        2400,
+        WIDTH,
+      );
+    });
+
+    expect(scrollToIndex).toHaveBeenLastCalledWith({
+      index: 2,
+      animated: false,
+    });
+    await press('Details');
+    expect(screen.getByText('c.jpg')).toBeTruthy();
+  });
+
   test('a video plays from its stored file', async () => {
     seedItem({
       id: 'v',
