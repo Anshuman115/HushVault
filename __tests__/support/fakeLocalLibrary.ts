@@ -31,6 +31,7 @@ let sharedUris: string[] = [];
 const sharedListeners = new Set<() => void>();
 let mediaStoreUris = new Set<string>();
 let declineDelete = false;
+let locationKept = true;
 let deleteRequests: string[][] = [];
 let version = 0;
 let published: Library = { version, items: [], order: [], folders: [] };
@@ -90,6 +91,7 @@ export function resetLibrary() {
   sharedListeners.clear();
   mediaStoreUris = new Set();
   declineDelete = false;
+  locationKept = true;
   deleteRequests = [];
   sources = new Map();
   items = [];
@@ -131,6 +133,11 @@ export function onSharedUris(listener: () => void) {
 /** Makes the original of a picked URI deletable; others cannot be mapped to the media store. */
 export function addMediaStoreOriginal(uri: string) {
   mediaStoreUris.add(uri);
+}
+
+/** The user refuses the media location permission. */
+export function refuseMediaLocation() {
+  locationKept = false;
 }
 
 /** The user declines Android's delete confirmation. */
@@ -317,7 +324,7 @@ export async function importMedia(uris: string[], folderId?: string) {
     added.push(items[items.length - 1]);
   }
   emitLibraryChanges();
-  return { added, stored, skipped, failed: 0, cancelled: 0 };
+  return { added, stored, skipped, failed: 0, cancelled: 0, locationKept };
 }
 
 export async function listLibrary() {

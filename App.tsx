@@ -317,9 +317,6 @@ function App() {
                       ref={navigationRef}
                       theme={navigationTheme}
                     >
-                      {session ? (
-                        <SharedImport onImported={showSharedItems} />
-                      ) : null}
                       <Stack.Navigator screenOptions={{ headerShown: false }}>
                         <Stack.Screen name="Home">
                           {props => (
@@ -414,6 +411,7 @@ function App() {
                           )}
                         </Stack.Screen>
                       </Stack.Navigator>
+                      <SharedImport onImported={showSharedItems} />
                     </NavigationContainer>
                   )}
                 </View>

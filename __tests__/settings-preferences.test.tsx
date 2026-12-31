@@ -11,6 +11,7 @@ jest.mock(
   'react-native-safe-area-context',
   () => require('react-native-safe-area-context/jest/mock').default,
 );
+jest.mock('../src/platform/mediaPicker', () => ({ pickMedia: jest.fn() }));
 jest.mock('../src/platform/secureConfig', () => ({
   loadVaultConfig: jest.fn().mockResolvedValue({}),
 }));

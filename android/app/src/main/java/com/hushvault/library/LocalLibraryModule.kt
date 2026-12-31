@@ -1,6 +1,7 @@
 package com.hushvault.library
 
 import android.app.Activity
+import android.content.ContentUris
 import android.content.Intent
 import android.net.Uri
 import android.provider.MediaStore
@@ -87,8 +88,8 @@ class LocalLibraryModule(
   }
 
   /**
-   * Deletes the originals of the picked [uris] through one system request that the user confirms.
-   * Resolves `{ deleted, notDeleted }`; a URI that cannot be mapped to the media store is not deleted.
+   * Deletes the originals of the picked or shared [uris] through one system request that the user confirms.
+   * Resolves `{ deleted, notDeleted }`; a URI that is not a photo or video of the media store is not deleted.
    * Rejects with `E_CANCELLED` when the user declines the request.
    */
   @ReactMethod
@@ -96,7 +97,7 @@ class LocalLibraryModule(
     val picked = List(uris.size()) { uris.getString(it)!! }
     executor.execute {
       try {
-        val mapped = mappable(picked) { MediaStore.getMediaUri(reactApplicationContext, Uri.parse(it)) }
+        val mapped = mappable(picked, ::originalUri).distinct()
         if (mapped.isEmpty()) {
           promise.resolve(deleteCounts(0, picked.size))
           return@execute
@@ -110,6 +111,19 @@ class LocalLibraryModule(
         promise.reject("E_LIBRARY", e)
       }
     }
+  }
+
+  // Android refuses a whole delete request over one URI that is not in the image or video collection.
+  private fun originalUri(uri: String): Uri? {
+    val source = Uri.parse(uri)
+    val row = mediaRow(uri) ?: mediaRow(MediaStore.getMediaUri(reactApplicationContext, source).toString()) ?: return null
+    val type = reactApplicationContext.contentResolver.getType(source).orEmpty()
+    val collection = when {
+      type.startsWith("image/") -> MediaStore.Images.Media.getContentUri(row.volume)
+      type.startsWith("video/") -> MediaStore.Video.Media.getContentUri(row.volume)
+      else -> return null
+    }
+    return ContentUris.withAppendedId(collection, row.id)
   }
 
   private fun deleteCounts(deleted: Int, notDeleted: Int): WritableMap = Arguments.createMap().apply {

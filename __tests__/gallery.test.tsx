@@ -1330,7 +1330,14 @@ describe('selection', () => {
     await press('Cancel');
     expect(library.cancelJob).toHaveBeenCalledTimes(1);
     await act(async () =>
-      finish({ added: [], stored: [], skipped: 0, failed: 0, cancelled: 2 }),
+      finish({
+        added: [],
+        stored: [],
+        skipped: 0,
+        failed: 0,
+        cancelled: 2,
+        locationKept: true,
+      }),
     );
 
     expect(screen.queryByText(/Importing/)).toBeNull();

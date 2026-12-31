@@ -8,8 +8,11 @@ import {
 } from '@testing-library/react-native';
 import App from '../App';
 import {
+  addMediaStoreOriginal,
   addSource,
+  deleteRequestsMade,
   listLibrary,
+  refuseMediaLocation,
   resetLibrary,
   shareUris,
 } from './support/fakeLocalLibrary';
@@ -27,6 +30,7 @@ jest.mock('../src/platform/cloudVault', () =>
 jest.mock('../src/platform/localLibrary', () =>
   require('./support/fakeLocalLibrary'),
 );
+jest.mock('../src/platform/mediaPicker', () => ({ pickMedia: jest.fn() }));
 jest.mock('../src/domain/vaultSession', () => ({
   biometricUnlockIsAvailable: jest.fn().mockResolvedValue(false),
   unlockVaultSession: jest.fn().mockResolvedValue({}),
@@ -135,6 +139,70 @@ test('shares in a row leave one All items gallery above Home', async () => {
   const hidden = { includeHiddenElements: true };
   expect(screen.getAllByText('gallery: all', hidden)).toHaveLength(1);
   expect(screen.getAllByText('home', hidden)).toHaveLength(1);
+});
+
+test('a share offers to delete the originals and Delete makes one request', async () => {
+  addMediaStoreOriginal('content://a');
+  addMediaStoreOriginal('content://b');
+  await renderAsync(<App />);
+  await unlock();
+  await act(async () => {
+    shareUris(['content://a', 'content://unreadable', 'content://b']);
+  });
+
+  expect(screen.getByText('Delete 2 originals from your phone?')).toBeTruthy();
+  expect(deleteRequestsMade()).toEqual([]);
+
+  await act(async () => {
+    fireEvent.press(screen.getByText('Delete'));
+  });
+
+  expect(deleteRequestsMade()).toEqual([['content://a', 'content://b']]);
+  expect(screen.getByText('2 originals deleted')).toBeTruthy();
+});
+
+test('without the location permission the offer says the copies have no location', async () => {
+  await renderAsync(<App />);
+  await unlock();
+  await act(async () => {
+    shareUris(['content://a']);
+  });
+  expect(screen.queryByText(/without the location/)).toBeNull();
+  await act(async () => {
+    fireEvent.press(screen.getByText('Keep'));
+  });
+
+  refuseMediaLocation();
+  await act(async () => {
+    shareUris(['content://b']);
+  });
+  expect(screen.getByText(/without the location/)).toBeTruthy();
+});
+
+test('the offer waits behind the lock screen and also covers a share made meanwhile', async () => {
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_, handler) => {
+    const listener = handler as (state: AppStateStatus) => void;
+    listeners.add(listener);
+    return { remove: () => listeners.delete(listener) } as never;
+  });
+  await renderAsync(<App />);
+  await unlock();
+  await act(async () => {
+    shareUris(['content://a']);
+  });
+  expect(screen.getByText('Delete 1 original from your phone?')).toBeTruthy();
+
+  await act(async () => listeners.forEach(listener => listener('background')));
+  expect(screen.queryByText(/^Delete/)).toBeNull();
+  await act(async () => {
+    shareUris(['content://b']);
+  });
+
+  await act(async () => listeners.forEach(listener => listener('active')));
+  await unlock();
+  expect(screen.getByText('Delete 2 originals from your phone?')).toBeTruthy();
+  jest.restoreAllMocks();
 });
 
 test('items shared while the lock screen covers the open vault wait for unlock', async () => {

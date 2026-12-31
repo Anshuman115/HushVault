@@ -1,36 +1,41 @@
-import { useEffect } from 'react';
-import { useToast } from './Toast';
-import { importSummary } from '../domain/importSummary';
-import {
-  importMedia,
-  onSharedUris,
-  takeSharedUris,
-} from '../platform/localLibrary';
-import { errorText } from '../domain/errorText';
+import React, { useEffect } from 'react';
+import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useImportMedia } from './useImportMedia';
+import { useLocked } from './useLocked';
+import { useTheme } from './useTheme';
+import { onSharedUris, takeSharedUris } from '../platform/localLibrary';
 
 type Props = { onImported: () => void };
 
 /**
- * Imports the photos, videos and PDFs other apps share to HushVault into All items. It is mounted only while the
- * vault is unlocked; shares made while it is locked wait natively until the next mount takes them.
+ * Imports the photos, videos and PDFs other apps share to HushVault into All items. Shares made while the vault is
+ * locked wait natively until it is unlocked. It stays mounted behind the lock screen, so an import that ends there
+ * still offers to delete the originals after the unlock.
  */
 export function SharedImport({ onImported }: Props) {
-  const toast = useToast();
+  const locked = useLocked();
+  const { colors } = useTheme();
+  const { bottom } = useSafeAreaInsets();
+  const { importFrom, strip, dialog } = useImportMedia(undefined, onImported);
 
   useEffect(() => {
-    async function importShared() {
-      try {
-        const uris = await takeSharedUris();
-        if (!uris.length) return;
-        toast(importSummary(await importMedia(uris)));
-        onImported();
-      } catch (error) {
-        toast(errorText(error, 'The shared items could not be imported.'));
-      }
-    }
+    if (locked) return undefined;
+    const importShared = () => importFrom(takeSharedUris);
     importShared();
     return onSharedUris(importShared);
-  }, [toast, onImported]);
+  }, [locked, importFrom]);
 
-  return null;
+  return (
+    <>
+      {strip ? (
+        <View
+          style={{ backgroundColor: colors.background, paddingBottom: bottom }}
+        >
+          {strip}
+        </View>
+      ) : null}
+      {dialog}
+    </>
+  );
 }

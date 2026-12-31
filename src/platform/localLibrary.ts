@@ -1,4 +1,9 @@
-import { AppState, DeviceEventEmitter, NativeModules } from 'react-native';
+import {
+  AppState,
+  DeviceEventEmitter,
+  NativeModules,
+  PermissionsAndroid,
+} from 'react-native';
 import type { Rotation } from '../domain/rotation';
 import type { RemovalResult } from '../domain/removalResult';
 import { publishCatalog } from './cloudVault';
@@ -95,9 +100,20 @@ const native = NativeModules.LocalLibrary as NativeLocalLibrary;
  * New items go into the folder `folderId` when it is given. `stored` lists the picked URIs whose content is in
  * the vault, added now or already there; unsupported and unreadable ones are not in it. `cancelled` counts the
  * picked URIs not started after `cancelJob`. Reports `import` progress.
+ * Without the media location permission Android blanks the GPS location in the files it hands over, so it is asked
+ * for first; `locationKept` is false when the user refuses.
  */
-export function importMedia(uris: string[], folderId?: string) {
-  return native.importUris(uris, folderId ?? null);
+export async function importMedia(uris: string[], folderId?: string) {
+  const answer = await withSystemDialog(() =>
+    PermissionsAndroid.request(
+      PermissionsAndroid.PERMISSIONS.ACCESS_MEDIA_LOCATION,
+    ),
+  );
+  const result = await native.importUris(uris, folderId ?? null);
+  return {
+    ...result,
+    locationKept: answer === PermissionsAndroid.RESULTS.GRANTED,
+  };
 }
 
 /** The photos, videos and PDFs other apps shared to HushVault since the last call; they are forgotten once returned. */
@@ -115,8 +131,8 @@ export function onSharedUris(listener: () => void) {
 }
 
 /**
- * Asks Android to delete the picked originals in one request that the user confirms. Originals that cannot be
- * mapped to the media store are counted as not deleted; resolves null when the user declines the request.
+ * Asks Android to delete the picked or shared originals in one request that the user confirms. Originals that are
+ * not photos or videos of the media store are counted as not deleted; resolves null when the user declines the request.
  */
 export async function deleteOriginals(uris: string[]) {
   try {
